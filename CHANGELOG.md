@@ -62,7 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **New and Edit use the Overview's layout, and Edit shows only on the Overview tab,** with the dialog's other actions.
 - **A work item's dependencies, blocked items and attachments take one line each, and long lists show the first five.**
 - **A work item that is done leaves the selected work items of chats and external agents by itself.**
-- **Add several work items in a row from the keyboard: arrows and Enter pick a search result, and the search box stays ready for the next one.**
+- **Pick several selected work items in a row from the keyboard: arrows and Enter pick a search result, and the search box stays ready for the next one.**
 - **A working chat shows the same pulsing dot in the chat list as in the conversation, and "Needs you" is an amber "!".** Clicking it takes you to the request waiting for your decision.
 - **Chat and the Action thread no longer pull you to the bottom while you read earlier messages.** Scrolled up, you stay put and a "↓ New messages" button takes you back down.
 - **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**
@@ -92,7 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Open in VS Code is only offered where it can work, and says why when it cannot open.**
 - **A run sees the repository's current git tags, so an agent finds the latest release.**
 - **A check no longer fails when a temporary file disappears just before it starts.**
-- **A request to create a work item shows its base branch when not the default, and its branch name.**
+- **A request to create a work item shows its base branch also when it names no branch of its own.**
 - **The Files tab no longer sometimes shows "Internal Server Error" after a restart on Docker or Podman.**
 - **On Kubernetes, an install that worked no longer fails when its installer pod cannot be removed.**
 - **A resumed run no longer hangs when the WorkItem Server stops answering just as it starts.**
@@ -102,7 +102,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Agents' screenshots show proportional text, emoji and symbols instead of monospace and boxes.**
 - **Selections, follows and requests no longer apply to another WorkItem Server's items.**
 - **The first page load on a new instance no longer fails when several requests save a setting at once.**
-- **The Merge button names the step the run goes to after a merge, and says it stops only when it does.**
 - **The health check answers 503 and says the database is unhealthy when it cannot be reached.**
 - **A step waits for its agent CLI to be installed, and Retry works on a run that started without it.**
 - **Changing a repository's remote provider in its form is now saved.**

@@ -597,25 +597,24 @@ first install step, and a `cwd` inside one is allowed.
 Where the folder is depends on the repository's **Keep preview data between
 runs** setting (Settings → Repositories, next to the custom `.env`; off by default). It
 is read when a run starts, and when a preview or a Start node's install begins;
-changing it does not affect a run or preview that is already running.
+changing it does not affect a preview that is already running.
 
 - **Off:** each volume is a fresh folder under the run's `${STATE_DIR}`. It
   survives restarts of that preview and is deleted with the run's worktree.
 - **On:** the repository keeps its volumes under
   `.preview-volumes/<repository id>/<name>` in the worktrees directory, which no
   run ever sees. Each run works on its own copy, made from that folder when the
-  run starts and put back when the run ends, so whatever one run's preview wrote
-  is there for the next run, including on a new work item. A run that ends any
-  other way (its container or pod stopped or gone) leaves the stored copy as it
-  was, and so does a copy that cannot be put back. When runs overlap, the last to
-  end wins. A run that started before the setting was turned on, and a chat, get
+  run starts and put back at its cleanup, so whatever one run's preview wrote
+  is there for the next run, including on a new work item. A run whose
+  container or pod is stopped or gone by then leaves the stored copy as it
+  was, and so does a copy that cannot be put back. When runs overlap, the last
+  cleanup wins. A run that started before the setting was turned on, and a chat, get
   fresh volumes of their own instead.
 
 Switching the setting moves no data: turning it on starts from an empty
 repository folder, and turning it off leaves that folder where it is.
 
-**One preview per repository while it is on.** Previews sharing a folder would
-write over each other, so while the setting is on a preview, a single service or
+**One preview per repository while it is on.** While the setting is on, a preview, a single service or
 a Start node's install is not started while a preview of another work item of the
 repository is running. It fails with _"A preview is already running for work
 item 305 (Title). Stop it before starting this one."_ — in the Preview panel, as
@@ -634,8 +633,8 @@ data** entry on the Storage settings page, which also lists folders whose
 repository is deleted or has the setting off. Both refuse while a preview of the
 repository is running, and neither is available to an agent.
 
-The shared folder is as reachable by every run's agent as the worktrees beside
-it, so treat it like a worktree: no secrets. ILD does not provide a database
+Every run of the repository gets a copy of this data, so
+treat it like a worktree: no secrets. ILD does not provide a database
 either; a preview that needs one brings its own through the `.env`.
 
 ### Example
@@ -921,15 +920,15 @@ docker compose build --build-arg NODE_RUNTIME_VERSION=latest ild
 docker compose up -d
 ```
 
-| Build arg                  | Purpose                                                                                                         |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Build arg                  | Purpose                                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `WITH_CERTS`               | `1` imports the `.crt` files in `certs/` into ILD's image (not the runner image); `.env` sets it too |
-| `DOTNET_VERSION`           | Tag of the .NET images both of ILD's services are built and run on (default `10.0`)                             |
-| `NODE_VERSION`             | Tag of the Node image the frontend is built with (default `26-alpine`)                                          |
-| `NODE_RUNTIME_VERSION`     | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                            |
-| `NPM_VERSION`              | npm installed over the one Node ships (default `12.2.3`; see below)                                             |
-| `ILD_UID` / `ILD_GID`      | uid and gid of the `ild` user ILD runs as (default 10001)                                                       |
-| `RUNNER_WITH_BROWSER_LIBS` | `runner` target only: `0` builds it without the libraries and fonts a browser needs (default `1`)               |
+| `DOTNET_VERSION`           | Tag of the .NET images both of ILD's services are built and run on (default `10.0`)                  |
+| `NODE_VERSION`             | Tag of the Node image the frontend is built with (default `26-alpine`)                               |
+| `NODE_RUNTIME_VERSION`     | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                 |
+| `NPM_VERSION`              | npm installed over the one Node ships (default `12.2.3`; see below)                                  |
+| `ILD_UID` / `ILD_GID`      | uid and gid of the `ild` user ILD runs as (default 10001)                                            |
+| `RUNNER_WITH_BROWSER_LIBS` | `runner` target only: `0` builds it without the libraries and fonts a browser needs (default `1`)    |
 
 ILD's image is the ASP.NET runtime with git, Node and npm, and `gosu`. It has no
 .NET SDK, Chrome or second user: agents never run in it

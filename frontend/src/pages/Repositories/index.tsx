@@ -614,9 +614,9 @@ export default function Repositories() {
                   </span>
                 )}
                 <span className="repo-hint">
-                  Set as environment variables when a preview installs and starts,
-                  never written into the worktree. Overrides the env in ild.config.json. Clear the
-                  field to remove it.
+                  Set as environment variables when a preview installs and starts, never written
+                  into the worktree. Overrides the env in ild.config.json. Clear the field to remove
+                  it.
                 </span>
               </div>
               <div className="form-group">
@@ -630,10 +630,10 @@ export default function Repositories() {
                   Keep preview data between runs
                 </label>
                 <span className="repo-hint" id="repoKeepPreviewDataHint">
-                  The volumes in ild.config.json become one folder for every work item and run of
-                  this repository, so their data carries over from one preview to the next. Only one
-                  preview of the repository runs at a time while this is on. Turning it off leaves
-                  the data in place.
+                  Each run gets a copy of the stored data of the ild.config.json volumes and stores
+                  it back when the run is cleaned up; the last one wins. Only one preview of the
+                  repository runs at a time while this is on. Turning it off leaves the data in
+                  place.
                 </span>
                 {editingRepo && (
                   <PreviewDataDelete
