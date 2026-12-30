@@ -664,8 +664,8 @@ export default function Repositories() {
                   }
                 />
                 <span className="repo-hint" id="repoParallelismHint">
-                  How many of this repository's work items run at once. The rest wait in Ready until
-                  one is Done.
+                  How many of this repository's work items run at once, counting those waiting for
+                  you. The rest wait in Ready.
                 </span>
               </div>
               <div className="form-group">

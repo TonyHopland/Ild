@@ -111,8 +111,8 @@ export default function StorageSettings() {
           </button>
         </div>
         <p className="settings-card-note">
-          Worktrees exist only for runs still in progress or pinned: a run's worktree is removed
-          when the run ends.
+          A run's worktree is removed when it completes or is cancelled. Failed runs keep theirs
+          until their work item is Done, pinned runs until unpinned.
         </p>
         {overview.loading && (
           <p className="settings-card-note" role="status">
