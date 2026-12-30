@@ -6,6 +6,7 @@ using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 
 namespace ILD.Api.Configuration;
@@ -124,10 +125,16 @@ public static class TemplateSeeder
         _ => node.ToJsonString(),
     };
 
-    public static async Task SeedWorkItemServerAsync(IAppSettingStore settingStore)
+    public static async Task SeedWorkItemServerAsync(IAppSettingStore settingStore, IProcessEnvironment? environment = null)
     {
-        var serverUrl = Environment.GetEnvironmentVariable("ILD_WORKITEM_SERVER_URL");
-        var apiKey = Environment.GetEnvironmentVariable("ILD_WORKITEM_SERVER_API_KEY");
+        environment ??= ProcessEnvironment.Current;
+        var serverUrl = environment.Get("ILD_WORKITEM_SERVER_URL");
+        var apiKey = environment.Get("ILD_WORKITEM_SERVER_API_KEY");
+        // WORKITEM_API_KEYS is the server's list, split as ApiKeyOptions.ParseKeys splits it; ILD needs one of them.
+        if (string.IsNullOrEmpty(apiKey))
+            apiKey = environment.Get("WORKITEM_API_KEYS")?
+                .Split([',', ' ', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault();
 
         if (string.IsNullOrEmpty(serverUrl) || string.IsNullOrEmpty(apiKey))
             return;

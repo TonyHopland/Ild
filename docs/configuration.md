@@ -1,6 +1,6 @@
 # Configuration
 
-Remote providers, the WorkItem Server connection, repositories, AI providers, and runtime polling settings are managed from the UI and persisted in the ILD database. The settings below are environment- and build-time configuration. Compose passes a service only the variables `docker-compose.yml` names; to set another one there, add it to that service's `environment`.
+Remote providers, the WorkItem Server connection, repositories, AI providers, and runtime polling settings are managed from the UI and persisted in the ILD database. The settings below are environment- and build-time configuration. Compose passes a service only the variables `docker-compose.yml` names; to set another one there, add it to that service's `environment`. `.env` cannot set the following. Compose or the image fixes `ILD_DB_CONNECTION_STRING`, `WORKITEM_DB_CONNECTION_STRING`, `ILD_DATA_PATH`, `ILD_WORKTREES_PATH`, `WORKITEM_DATA_PATH`, `ASPNETCORE_URLS`, `ILD_IMAGE`, `ILD_CONTAINER_SOCKET`, `ILD_CONTAINER_ILD_CONTAINER`, `ILD_NETWORK_PROXY_PORT`, `ILD_UID` and `ILD_GID`. Compose does not pass on the Kubernetes host's `ILD_K8S_*`, `ILD_AGENT_ENV_DENYLIST`, `Mcp__LoopbackUrl` or `ILD_API_PROXY_TARGET`.
 
 ## Environment variables
 
@@ -21,7 +21,7 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 | `ILD_SECRET_KEY`                             | Optional [encryption-at-rest key](#secret-encryption-at-rest) for stored credentials and settings                                                                                                                                                                                                                                                         |
 | `ILD_SESSION_TOKEN_PEPPER`                   | Key of the stored [session-token hashes](#session-token-pepper); required under compose                                                                                                                                                                                                                                                                   |
 | `ILD_WORKITEM_SERVER_URL`                    | With the key below, seeds the WorkItem Server connection at startup while no URL is saved                                                                                                                                                                                                                                                                 |
-| `ILD_WORKITEM_SERVER_API_KEY`                | The key seeded with that URL; compose defaults it to `WORKITEM_API_KEYS`                                                                                                                                                                                                                                                                                  |
+| `ILD_WORKITEM_SERVER_API_KEY`                | The key seeded with that URL; unset, the first key in `WORKITEM_API_KEYS`                                                                                                                                                                                                                                                                                              |
 | `ILD_API_URL`                                | Base URL agents and the MCP server use to call back into the ILD API; from ILD's image, the address runs reach ILD at                                                                                                                                                                                                                                     |
 | `ILD_ALLOWED_ORIGINS`                        | Comma-separated CORS origins allowed to call the ILD API (default `http://localhost:3000` and `http://localhost:5173`)                                                                                                                                                                                                                                    |
 | `ILD_PUBLIC_URL`                             | The address people and AI sessions outside ILD reach it at, e.g. `https://ild.example.com`. `GET /api/v1/agent/_about` names it; unset, it reads the request's own address, or the `X-Forwarded-Proto`/`X-Forwarded-Host` of a request from an `ILD_TRUSTED_PROXIES` proxy. Other ILDs on the same board link to it from the items this one has claimed   |
@@ -372,7 +372,9 @@ GitOps image bump — it parks the runs it is driving instead of dying with its
 agent CLIs mid-step, and picks exactly those runs up again on the next start.
 `ILD_SHUTDOWN_DRAIN_SECONDS` is how long it may spend doing so. Anything
 malformed or non-positive falls back to the 20s default; `0` in particular would
-silently restore the hard kill this replaces.
+silently restore the hard kill this replaces. Under compose, when you raise it,
+also set `stop_grace_period` in `docker-compose.yml` to more than the drain plus
+5s; it is a fixed 30s.
 
 **The sequence.** `ApplicationStopping` fires once, before any hosted service
 stops, and raises a single flag every component reads at the same moment. From
@@ -628,7 +630,9 @@ setting off, previews run side by side as before.
 **Reset and cleanup.** A preview inherits whatever an earlier work item, or an
 abandoned branch, left in the shared folder. **Reset preview data** on the
 repository (next to the setting) empties it, after a confirmation that it wipes
-the preview data of every work item in the repository. Nothing else removes it:
+the preview data of every work item in the repository. A run that took its copy
+before the reset does not put it back at its cleanup; a run that starts after it
+does, as usual. Nothing else removes it:
 not Done, the end of a run, run or worktree cleanup, the retention sweep, deleting work items or the
 repository, nor turning the setting off. The only other way is the **Preview
 data** entry on the Storage settings page, which also lists folders whose
@@ -833,7 +837,9 @@ Three things to know:
 - **The forward is transport, not permission.** In `whitelist` mode with
   `postgres` unlisted, the connection is refused immediately (rather than hanging)
   and logged as blocked; the row's **Allow** button adds the whitelist entry, and
-  the next attempt succeeds with no restart.
+  the next attempt succeeds with no restart. In `blacklist` mode there is no
+  **Allow**: the row names the block rules that stop the forward, and removing
+  them under **Rules** is what lets it through.
 - **`SSL Mode=Verify-Full` works on the real-name form**, since the client connects to
   `postgres` and checks the certificate for that name. On the loopback form
   (`127.0.0.1`) it fails, so use the real name wherever it is answered.
@@ -924,7 +930,7 @@ docker compose up -d
 
 | Build arg                  | Purpose                                                                                              |
 | -------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `WITH_CERTS`               | `1` imports the `.crt` files in `certs/` into ILD's image (not the runner image); `.env` sets it too |
+| `WITH_CERTS`               | `1` imports the `.crt` and `.pem` files in `certs/` into ILD's image (not the runner image); `.env` sets it too |
 | `DOTNET_VERSION`           | Tag of the .NET images both of ILD's services are built and run on (default `10.0`)                  |
 | `NODE_VERSION`             | Tag of the Node image the frontend is built with (default `26-alpine`)                               |
 | `NODE_RUNTIME_VERSION`     | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                 |

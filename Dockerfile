@@ -149,11 +149,14 @@ RUN apt-get update && \
   rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /certs /tmp/extra-certs
+# update-ca-certificates reads only *.crt, so a .pem is copied as x.pem.crt, which no x.crt beside it clashes with.
 RUN if [ "$WITH_CERTS" = "1" ]; then \
       copied=0; \
       for cert in /tmp/extra-certs/*.crt /tmp/extra-certs/*.pem; do \
         [ -e "$cert" ] || continue; \
-        cp "$cert" /usr/local/share/ca-certificates/; \
+        name="${cert##*/}"; \
+        case "$name" in *.pem) name="$name.crt" ;; esac; \
+        cp "$cert" "/usr/local/share/ca-certificates/$name"; \
         copied=1; \
       done; \
       if [ "$copied" -eq 1 ]; then update-ca-certificates; fi; \

@@ -1,3 +1,4 @@
+using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.Backup;
 using ILD.Core.Services.Backup;
@@ -67,6 +68,7 @@ public sealed class StorageService : IStorageService
         scan.Add(reposStore, notAClone, clones.Shared);
 
         var previewDataRoot = PreviewVolumes.Root(_config);
+        scan.Add(Path.Combine(previewDataRoot, PreviewDataStore.ResetsDirectory), other.Entry("all", other.Label), other.Shared);
         var notPreviewData = previewData.Entry("unowned", "Not a repository's preview data");
         foreach (var directory in Subdirectories(previewDataRoot, notPreviewData))
             if (Guid.TryParseExact(Path.GetFileName(directory), "D", out var repositoryId))

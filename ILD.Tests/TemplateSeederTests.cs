@@ -1,5 +1,6 @@
 using ILD.Api.Configuration;
 using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Interfaces;
 using ILD.Data.Enums;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,6 +11,24 @@ namespace ILD.Tests;
 
 public class TemplateSeederTests
 {
+    [Theory]
+    [InlineData(null, "first-key")]
+    [InlineData("explicit,as-is", "explicit,as-is")]
+    public async Task The_WorkItem_Server_is_seeded_with_one_key_of_the_list_unless_one_is_set(string? explicitKey, string expected)
+    {
+        using var db = new TestDb();
+        var environment = new TestProcessEnvironment
+        {
+            { "ILD_WORKITEM_SERVER_URL", "http://workitems.example" },
+            { "ILD_WORKITEM_SERVER_API_KEY", explicitKey },
+            { "WORKITEM_API_KEYS", " first-key, second-key" },
+        };
+
+        await TemplateSeeder.SeedWorkItemServerAsync(db.Settings, environment);
+
+        Assert.Equal(expected, (await db.Settings.GetByKeyAsync(AppSettingKeys.WorkItemServerApiKey, TestContext.Current.CancellationToken))?.Value);
+    }
+
     [Fact]
     public async Task SeedAsync_seeds_the_example_loops()
     {

@@ -129,6 +129,18 @@ else
   fail "compose does not pass ILD_CONTAINER_SOCKET_GID"
 fi
 
+# 8. Documented settings reach ILD from .env, as bare keys so that their defaults stay in the code.
+for name in ILD_RUN_TOOLCHAINS ILD_RUN_TOOLCHAINS_REFRESH ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE ILD_RUN_TOOLCHAINS_UNUSED_DAYS \
+    ILD_CHAT_IDLE_TIMEOUT_MINUTES ILD_SHUTDOWN_DRAIN_SECONDS ILD_PREVIEW_PUBLIC_HOST ILD_EXTERNAL_AGENT_REQUESTS_PER_MINUTE \
+    ILD_GATEWAY_TLS_PORT ILD_NETWORK_PROBE_TARGET ILD_AGY_RELEASE_MANIFEST_URL ILD_CONTAINER_INSTANCE \
+    ILD_CONTAINER_SUBNET_POOL ILD_CONTAINER_TOOLS_VOLUME ILD_CONTAINER_SWEEP_INTERVAL_MINUTES ILD_CONTAINER_READY_TIMEOUT_SECONDS; do
+  if printf '%s\n' "$ild_section" | grep -q "^      - $name$"; then
+    pass "compose passes $name on when it is set"
+  else
+    fail "the ild service does not name $name as a bare key"
+  fi
+done
+
 echo
 if [ "$failures" -gt 0 ]; then echo "$failures failure(s)"; exit 1; fi
 echo "all passed"

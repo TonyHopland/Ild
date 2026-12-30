@@ -631,6 +631,21 @@ describe("Network settings", () => {
     expect(await (await forwardTable()).findByText("Listening")).toBeTruthy();
   });
 
+  test("a forward a blacklist blocks names the rules to remove instead of offering Allow", async () => {
+    mockServices(enforced, "blacklist", [{ ...postgres, decision: "Blocked" }]);
+    const rule = { ...evil, id: "b1", host: ".postgres", aiProviderId: null };
+    vi.spyOn(services.networkService, "getEntries").mockResolvedValue([
+      rule,
+      { ...rule, id: "b2", host: "postgres" },
+      { ...rule, id: "b3", host: "postgres", aiProviderId: "p1" },
+    ]);
+    render(<NetworkSettings />, { wrapper: Providers });
+
+    const row = await forwardRow("postgres");
+    expect(await row.findByText(/remove under Rules: \.postgres, postgres\./)).toBeTruthy();
+    expect(row.queryByRole("button", { name: "Add postgres to whitelist" })).toBeNull();
+  });
+
   test("adds a forward and reports the server's reason when one is refused", async () => {
     mockServices();
     const add = vi

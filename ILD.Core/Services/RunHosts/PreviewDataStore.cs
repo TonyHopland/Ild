@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.Implementations.Storage;
 using ILD.Core.Services.RunHosts.Local;
@@ -9,7 +10,8 @@ namespace ILD.Core.Services.RunHosts;
 /// The lasting copy of the preview data each repository keeps between runs: a folder per repository on ILD's own
 /// disk, a volume per subfolder. A run never sees it. Its host fills the run's own copy from it when the run is made
 /// (<see cref="PackAsync"/>) and puts that copy back when the run ends cleanly (<see cref="ReplaceAsync"/>); ILD
-/// moves the data itself, never a command in a run. When runs overlap, the last to end wins.
+/// moves the data itself, never a command in a run. When runs overlap, the last to end wins, but a copy taken before a
+/// <see cref="ResetAsync"/> is never put back.
 /// </summary>
 public sealed class PreviewDataStore(string root, ILogger? logger = null)
 {
@@ -19,27 +21,67 @@ public sealed class PreviewDataStore(string root, ILogger? logger = null)
     /// </summary>
     internal const string GenerationFile = ".ild-generation";
 
-    private const int MaxGenerationLength = 64;
+    /// <summary>Beside the stored copies: a folder per repository that was ever reset, which outlasts its copy.</summary>
+    internal const string ResetsDirectory = ".resets";
+
+    /// <summary>In that folder, and in every copy taken since: the id of the repository's last reset.</summary>
+    private const string ResetFile = ".ild-reset";
+
+    private const int MaxIdLength = 64;
+
+    // Static, since a host may make a store per call.
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(StringComparer.Ordinal);
 
     /// <summary>The longest archive <see cref="ReplaceAsync"/> takes: what it is given is a copy the run could have filled without end.</summary>
     public long MaxArchiveBytes { get; init; } = RunReadLimits.Default.MaxPreviewDataBytes;
 
     public string FolderOf(Guid repositoryId) => Path.Combine(root, repositoryId.ToString("D"));
 
-    /// <summary>Writes the stored copy of <paramref name="repositoryId"/> to <paramref name="sink"/> as a tar archive; an empty one when nothing is stored yet.</summary>
-    public Task PackAsync(Guid repositoryId, Stream sink, CancellationToken ct = default) => PackFolderAsync(FolderOf(repositoryId), sink, ct);
+    private string ResetFileOf(Guid repositoryId) => Path.Combine(root, ResetsDirectory, repositoryId.ToString("D"), ResetFile);
+
+    /// <summary>Writes the stored copy of <paramref name="repositoryId"/> to <paramref name="sink"/> as a tar archive; it has no data when nothing is stored yet.</summary>
+    public async Task PackAsync(Guid repositoryId, Stream sink, CancellationToken ct = default)
+    {
+        using var gate = await LockAsync(repositoryId, ct);
+        var reset = ResetFileOf(repositoryId);
+        await PackFolderAsync(FolderOf(repositoryId), sink, ct, File.Exists(reset) ? reset : null);
+    }
+
+    /// <summary>Deletes the stored copy of <paramref name="repositoryId"/> and keeps copies taken before from being put back. False when not all of it could be deleted.</summary>
+    public async Task<bool> ResetAsync(Guid repositoryId)
+    {
+        // Not cancellable: a delete stopped halfway leaves the next preview a half-emptied folder.
+        using var gate = await LockAsync(repositoryId, CancellationToken.None);
+        // The delete comes first: a full disk must not keep the reset from freeing space.
+        var deleted = await AgentWritableFiles.DeleteAsync([FolderOf(repositoryId)]);
+        var reset = ResetFileOf(repositoryId);
+        try
+        {
+            await AgentWritableFiles.CreateDirectoryAsync(Path.GetDirectoryName(reset)!, CancellationToken.None);
+            await WriteNewIdAsync(reset, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger?.LogWarning(ex, "Could not record the reset of the preview data of repository {Repository}", repositoryId);
+            return false;
+        }
+        return deleted;
+    }
 
     /// <summary>
-    /// Writes <paramref name="folder"/> to <paramref name="sink"/> as a tar archive, links as links; an empty one when there is no
-    /// such folder. Refuses a folder that is itself a link, which the agent could have pointed at a folder only ILD may read.
+    /// Writes <paramref name="folder"/> to <paramref name="sink"/> as a tar archive, links as links, with <paramref name="alsoFile"/>
+    /// at its top when given; with no such folder, the archive holds that file alone or is empty. Refuses a folder that is itself a link, which the agent could have pointed at a folder only ILD may read.
     /// </summary>
-    internal static async Task PackFolderAsync(string folder, Stream sink, CancellationToken ct = default)
+    internal static async Task PackFolderAsync(string folder, Stream sink, CancellationToken ct = default, string? alsoFile = null)
     {
         var (code, error) = await RunAsync(
             """
             if [ -L "$1" ]; then echo "$1 is a link" >&2; exit 1; fi
-            if [ -d "$1" ]; then exec tar -c -C "$1" .; else exec tar -c -T /dev/null; fi
-            """, [folder], null, sink, ct);
+            file=${2-}
+            if [ -d "$1" ]; then set -- -C "$1" .; else set -- -T /dev/null; fi
+            if [ -n "$file" ]; then set -- "$@" -C "${file%/*}" "./${file##*/}"; fi
+            exec tar -c "$@"
+            """, alsoFile is null ? [folder] : [folder, alsoFile], null, sink, ct);
         if (code != 0) throw new IOException($"could not pack {folder}: {error.Trim()}");
     }
 
@@ -56,7 +98,7 @@ public sealed class PreviewDataStore(string root, ILogger? logger = null)
     /// <summary>
     /// Replaces the stored copy of <paramref name="repositoryId"/> with <paramref name="archive"/>, a run's copy. It is
     /// unpacked next to the stored copy first and swapped in by renames, so an archive that is cut off or cannot be
-    /// unpacked leaves the stored copy as it was. False when that happened.
+    /// unpacked leaves the stored copy as it was, as does one taken before the last reset. False when that happened.
     /// </summary>
     public async Task<bool> ReplaceAsync(Guid repositoryId, Stream archive, CancellationToken ct = default)
     {
@@ -82,14 +124,20 @@ public sealed class PreviewDataStore(string root, ILogger? logger = null)
 
         await DropEscapingLinksAsync(incoming, repositoryId, ct);
 
+        using var gate = await LockAsync(repositoryId, ct);
+        var reset = Path.Combine(incoming, ResetFile);
+        if (ReadId(reset) != ReadId(ResetFileOf(repositoryId)))
+        {
+            logger?.LogWarning("The preview data of repository {Repository} was reset after this run took its copy; the run's copy is not stored", repositoryId);
+            await AgentWritableFiles.DeleteAsync([incoming], CancellationToken.None);
+            return false;
+        }
+        await AgentWritableFiles.DeleteAsync([reset], ct);
+
         var generation = Path.Combine(incoming, GenerationFile);
-        if (ReadGeneration(generation) != ReadGeneration(Path.Combine(target, GenerationFile)))
+        if (ReadId(generation) != ReadId(Path.Combine(target, GenerationFile)))
             logger?.LogWarning("The preview data of repository {Repository} was stored by another run after this one took its copy; this run's copy replaces it", repositoryId);
-        // What the run left under the name may be a link or a folder; it is removed, not written through.
-        await AgentWritableFiles.DeleteAsync([generation], ct);
-        await using (var written = new FileStream(generation, FileMode.CreateNew, FileAccess.Write))
-        await using (var text = new StreamWriter(written))
-            await text.WriteAsync(Guid.NewGuid().ToString("N"));
+        await WriteNewIdAsync(generation, ct);
 
         var previous = Path.Combine(root, $".{repositoryId:D}.previous-{Guid.NewGuid():N}");
         var hadPrevious = AgentWritableFiles.EntryExists(target);
@@ -159,12 +207,33 @@ public sealed class PreviewDataStore(string root, ILogger? logger = null)
         return resolved == root || resolved.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
-    /// <summary>The generation in the file, read without following a link; null when there is none.</summary>
-    private static string? ReadGeneration(string path)
+    private async Task<IDisposable> LockAsync(Guid repositoryId, CancellationToken ct)
+    {
+        var gate = Gates.GetOrAdd(FolderOf(repositoryId), _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        return new Release(gate);
+    }
+
+    private sealed class Release(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
+    }
+
+    private static async Task WriteNewIdAsync(string path, CancellationToken ct)
+    {
+        // What a run left under the name may be a link or a folder; it is removed, not written through.
+        await AgentWritableFiles.DeleteAsync([path], ct);
+        await using var written = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        await using var text = new StreamWriter(written);
+        await text.WriteAsync(Guid.NewGuid().ToString("N"));
+    }
+
+    /// <summary>The id in the file, read without following a link; null when there is none.</summary>
+    private static string? ReadId(string path)
     {
         // Only a regular file is opened: the run unpacked this, and a pipe there would hold the read for ever.
         if (FileStatus.TryGet(path, out var status) != 0 || status.Kind != FileKind.File) return null;
-        if (new FileInfo(path).Length > MaxGenerationLength) return null;
+        if (new FileInfo(path).Length > MaxIdLength) return null;
         return File.ReadAllText(path).Trim();
     }
 

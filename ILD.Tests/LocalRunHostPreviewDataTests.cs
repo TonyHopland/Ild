@@ -25,7 +25,7 @@ public sealed class LocalRunHostPreviewDataTests : IDisposable
         .AddInMemoryCollection(new Dictionary<string, string?> { ["App:WorktreesPath"] = Path.Combine(_root, "worktrees") })
         .Build();
 
-    private string StoredFolder => PreviewVolumes.RepositoryFolder(Configuration, _repository);
+    private string StoredFolder => new PreviewDataStore(PreviewVolumes.Root(Configuration)).FolderOf(_repository);
 
     private readonly Mock<IRepositoryManager> _worktrees = Worktrees();
 
@@ -82,6 +82,25 @@ public sealed class LocalRunHostPreviewDataTests : IDisposable
 
         Assert.Equal("changed in the run", File.ReadAllText(Path.Combine(StoredFolder, "data", "seed")));
         Assert.False(Directory.Exists(copy));
+    }
+
+    [Fact]
+    public async Task A_copy_taken_before_a_reset_is_not_put_back_and_one_taken_after_it_is()
+    {
+        Store("data/seed", "old");
+        var host = Host();
+        var before = await RunAsync(host, "wt-before");
+
+        Assert.True(await new PreviewDataStore(PreviewVolumes.Root(Configuration)).ResetAsync(_repository));
+        Assert.False(Directory.Exists(StoredFolder));
+        var after = await RunAsync(host, "wt-after");
+        File.WriteAllText(Path.Combine(Copy(after), "new"), "from after the reset");
+
+        await host.DeleteAsync(new RunEnvironment(_runs[after], after, _repository), Ct);
+        await host.DeleteAsync(new RunEnvironment(_runs[before], before, _repository), Ct);
+
+        Assert.Equal("from after the reset", File.ReadAllText(Path.Combine(StoredFolder, "new")));
+        Assert.False(File.Exists(Path.Combine(StoredFolder, "data", "seed")));
     }
 
     [Fact]
