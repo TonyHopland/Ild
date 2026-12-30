@@ -169,7 +169,7 @@ describe("the agent versions", () => {
     await act(async () => read.resolve([agent()]));
 
     expect(
-      within(screen.getByRole("list", { name: "Pi in the tool store" })).getByText("0.79.0"),
+      within(screen.getByRole("list", { name: "Pi in the toolchain store" })).getByText("0.79.0"),
     ).toBeTruthy();
     const entries = [...screen.getByRole("list", { name: "Agents" }).children];
     expect(entries.map((entry) => entry.querySelector(".tool-name")?.textContent)).toEqual([

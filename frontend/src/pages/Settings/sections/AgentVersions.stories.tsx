@@ -79,7 +79,7 @@ export const Statuses: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("Not installed")).toBeVisible();
     await expect(
-      within(canvas.getByRole("list", { name: "Claude Code in the tool store" })).getByText(
+      within(canvas.getByRole("list", { name: "Claude Code in the toolchain store" })).getByText(
         "Until clean-up",
       ),
     ).toBeVisible();

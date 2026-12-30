@@ -75,7 +75,7 @@ function statusLines(agent: ManagedAgentStatus): string[] {
 }
 
 interface AgentVersionsProps {
-  /** What the tool store holds of the agents and of what runs them. */
+  /** What the toolchain store holds of the agents and of what runs them. */
   stored: StoreInventoryItem[];
   /** Whether the page above has its height, so that a link here lands where it should. */
   settled: boolean;
@@ -239,10 +239,10 @@ export default function AgentVersions({ stored, settled }: AgentVersionsProps) {
         {held.length > 0 && (
           <ul
             className="tool-list agent-stored"
-            aria-label={`${agent.displayName} in the tool store`}
+            aria-label={`${agent.displayName} in the toolchain store`}
           >
             {held.map((item) => (
-              <StoredItem key={storedKey(item)} item={item} name="In the tool store" />
+              <StoredItem key={storedKey(item)} item={item} name="In the toolchain store" />
             ))}
           </ul>
         )}
