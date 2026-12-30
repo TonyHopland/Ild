@@ -928,7 +928,7 @@ docker compose up -d
 
 | Build arg                  | Purpose                                                                                              |
 | -------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `WITH_CERTS`               | `1` imports the `.crt` files in `certs/` into ILD's image (not the runner image); `.env` sets it too |
+| `WITH_CERTS`               | `1` imports the `.crt` and `.pem` files in `certs/` into ILD's image (not the runner image); `.env` sets it too |
 | `DOTNET_VERSION`           | Tag of the .NET images both of ILD's services are built and run on (default `10.0`)                  |
 | `NODE_VERSION`             | Tag of the Node image the frontend is built with (default `26-alpine`)                               |
 | `NODE_RUNTIME_VERSION`     | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                 |

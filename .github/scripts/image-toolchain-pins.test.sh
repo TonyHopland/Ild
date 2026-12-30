@@ -107,6 +107,22 @@ else
   pass "the Dockerfile puts no credential provider in an image"
 fi
 
+# --- 7. The image trusts .pem certificates like .crt ones. -------------------
+# The Dockerfile's own copy step, run on temporary folders with update-ca-certificates stubbed.
+certs="$(mktemp -d)"
+trap 'rm -rf "$certs"' EXIT
+mkdir "$certs/in" "$certs/trusted"
+touch "$certs/in/a.crt" "$certs/in/a.pem" "$certs/in/b.pem"
+copy_step="$(sed -n '/^RUN if \[ "$WITH_CERTS"/,/rm -rf \/tmp\/extra-certs/p' "$dockerfile" |
+  sed -e 's/^RUN //' -e "s#/tmp/extra-certs#$certs/in#g" -e "s#/usr/local/share/ca-certificates#$certs/trusted#g")"
+(update-ca-certificates() { :; }; WITH_CERTS=1; eval "$copy_step")
+trusted="$(cd "$certs/trusted" && echo *)"
+if [ "$trusted" = "a.crt a.pem.crt b.pem.crt" ]; then
+  pass "the certificates in certs/ all end up as .crt files, the only ones update-ca-certificates reads"
+else
+  fail "a.crt, a.pem and b.pem were copied as '$trusted'"
+fi
+
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed"
   exit 1
