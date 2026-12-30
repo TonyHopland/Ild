@@ -39,20 +39,32 @@ export default function AttachmentList({
   // whether or not the reread arrives, and must not still be offered here.
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set());
 
-  // The image being previewed, as an object URL that is released when it closes or this unmounts.
-  const [preview, setPreview] = useState<{ url: string; fileName: string } | null>(null);
+  // The image being previewed: its object URL, or a message while there is none to show. The URL
+  // is released on stepping, closing and unmounting.
+  const [preview, setPreview] = useState<{
+    id: string;
+    fileName: string;
+    url?: string;
+    message?: string;
+  } | null>(null);
   const previewUrl = useRef<string | null>(null);
-  const unmounted = useRef(false);
+  // Raised whenever another image, or none, is asked for: a download that started under an
+  // earlier number is dropped.
+  const previewRequest = useRef(0);
+  const releasePreviewUrl = () => {
+    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+    previewUrl.current = null;
+  };
   useEffect(
     () => () => {
-      unmounted.current = true;
-      if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
+      previewRequest.current++;
+      releasePreviewUrl();
     },
     [],
   );
   const closePreview = () => {
-    if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
-    previewUrl.current = null;
+    previewRequest.current++;
+    releasePreviewUrl();
     setPreview(null);
   };
 
@@ -93,15 +105,52 @@ export default function AttachmentList({
       saveBlob(blob, attachment.fileName);
     });
 
+  /** The image's object URL, or null when another one has been asked for meanwhile. */
+  const fetchPreviewUrl = async (attachment: WorkItemAttachment) => {
+    const request = ++previewRequest.current;
+    const blob = await workItemService.downloadAttachment(workItem.id, attachment.id);
+    if (request !== previewRequest.current) return null;
+    if (!blob.type.startsWith("image/")) throw new Error(`Can't preview ${attachment.fileName}.`);
+    releasePreviewUrl();
+    previewUrl.current = URL.createObjectURL(blob);
+    return previewUrl.current;
+  };
+
   const showPreview = (attachment: WorkItemAttachment) =>
     act(attachment, `Failed to load ${attachment.fileName}.`, async () => {
-      const blob = await workItemService.downloadAttachment(workItem.id, attachment.id);
-      if (unmounted.current) return;
-      if (!blob.type.startsWith("image/")) throw new Error(`Can't preview ${attachment.fileName}.`);
-      if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
-      previewUrl.current = URL.createObjectURL(blob);
-      setPreview({ url: previewUrl.current, fileName: attachment.fileName });
+      const url = await fetchPreviewUrl(attachment);
+      if (url) setPreview({ id: attachment.id, fileName: attachment.fileName, url });
     });
+
+  const stepTo = async (attachment: WorkItemAttachment) => {
+    const { id, fileName } = attachment;
+    releasePreviewUrl();
+    setPreview({ id, fileName, message: "Loading image…" });
+    const loading = fetchPreviewUrl(attachment);
+    const request = previewRequest.current;
+    try {
+      const url = await loading;
+      if (url) setPreview({ id, fileName, url });
+    } catch {
+      if (request === previewRequest.current) failPreview(id, fileName);
+    }
+  };
+
+  const failPreview = (id: string, fileName: string) => {
+    releasePreviewUrl();
+    setPreview({ id, fileName, message: `Couldn't load ${fileName}.` });
+  };
+
+  const images = attachments.filter((attachment) => attachment.contentType.startsWith("image/"));
+  const previewIndex = images.findIndex((image) => image.id === preview?.id);
+  const stepper = (index: number) => {
+    const image = images[index];
+    return image && (() => void stepTo(image));
+  };
+  const previewSteps =
+    previewIndex >= 0 && images.length > 1
+      ? { onPrevious: stepper(previewIndex - 1), onNext: stepper(previewIndex + 1) }
+      : undefined;
 
   const remove = (attachment: WorkItemAttachment) =>
     act(attachment, `Failed to remove ${attachment.fileName}.`, async () => {
@@ -177,7 +226,14 @@ export default function AttachmentList({
             </li>
           ))}
           {preview && (
-            <ImageLightbox url={preview.url} alt={preview.fileName} onClose={closePreview} />
+            <ImageLightbox
+              url={preview.url}
+              alt={preview.fileName}
+              message={preview.message}
+              steps={previewSteps}
+              onError={() => failPreview(preview.id, preview.fileName)}
+              onClose={closePreview}
+            />
           )}
         </ul>
       )}

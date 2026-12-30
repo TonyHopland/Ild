@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Step through a work item's images in the full screen preview with arrows or the arrow keys.**
 - **Tell agents how your team does common ILD tasks, in Settings → Agent instructions.**
 - **A chat can read ILD's own documentation, and knows which Settings section you have open.**
 - **Review a co-worker's branch with the new Review loop and post the findings on their pull request.**
