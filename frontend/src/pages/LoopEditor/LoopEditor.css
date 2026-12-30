@@ -564,6 +564,10 @@
   color: var(--text);
 }
 
+.loop-group-btn-main:hover {
+  color: var(--on-accent);
+}
+
 .loop-group-name-input {
   padding: 0.15rem 0.4rem;
   background: var(--surface);
@@ -806,6 +810,7 @@
 
 .connect-edge-btn:hover {
   background: var(--success-fill);
+  color: var(--on-fill);
 }
 
 .connect-edge-btn:disabled {
@@ -881,6 +886,7 @@
 
 .clone-confirm-btn:hover {
   background: var(--success-fill);
+  color: var(--on-fill);
 }
 
 .version-history-list {
@@ -1067,7 +1073,8 @@
 }
 
 .node-settings-btn-delete:hover {
-  background: var(--danger-soft);
+  background: var(--danger-fill);
+  color: var(--on-fill);
 }
 
 .node-settings-btn-cancel {
@@ -1204,7 +1211,8 @@
 }
 
 .delete-edge-btn:hover {
-  background: var(--danger-soft);
+  background: var(--danger-fill);
+  color: var(--on-fill);
 }
 
 .config-help-text {
@@ -1389,7 +1397,8 @@
 }
 
 .match-rule-add:hover {
-  border-color: var(--text-3);
+  border-color: var(--accent);
+  color: var(--text);
 }
 
 /* One Set Variable assignment: a name row with its remove button, then the
@@ -1445,7 +1454,8 @@
 }
 
 .assignment-add:hover {
-  border-color: var(--text-3);
+  border-color: var(--accent);
+  color: var(--text);
 }
 
 /* Quick-add chips for the PR node's reserved heartbeat edges. */
@@ -1596,15 +1606,15 @@
 }
 
 .edge-type-dot--success {
-  background: var(--success);
+  background: var(--edge-success);
 }
 
 .edge-type-dot--failure {
-  background: var(--danger);
+  background: var(--edge-failure);
 }
 
 .edge-type-dot--respond {
-  background: var(--attention);
+  background: var(--edge-custom);
 }
 
 /* Handle labels */
@@ -1972,8 +1982,8 @@
   min-width: 22px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--info);
-  color: var(--text);
+  background: var(--info-fill);
+  color: var(--on-fill);
   font-size: 0.7rem;
   font-weight: 700;
   text-align: center;

@@ -21,11 +21,11 @@ function parse(value: string): Rgba {
   return [short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : value, 1];
 }
 
-/** The text and fill pairs the stylesheets draw, each at least 4.5:1 in every built-in theme. */
 const SURFACES = ["bg", "surface", "surface-2", "surface-3", "surface-sunken"];
+/** Text and fill pairs drawn across rules, each at least 4.5:1 in every built-in theme. */
 const PAIRS: [string, string[]][] = [
   ["text", [...SURFACES, "surface-hover", "surface-selected"]],
-  ["text-2", SURFACES],
+  ["text-2", [...SURFACES, "surface-hover"]],
   ["text-3", SURFACES],
   ["accent-text", [...SURFACES, "accent-soft"]],
   ["on-accent", ["accent", "accent-hover", "accent-strong"]],
@@ -133,16 +133,69 @@ test("colours that are hard to read are warned about", () => {
   expect(contrastWarnings({ ...colors, text: "#33333f" })[0]).toMatch(/hard to read/);
 });
 
-test.each(PRESETS)("the $label theme keeps the changed words of a diff readable", (preset) => {
+test.each(PRESETS)("the $label theme keeps text on mixed fills readable", (preset) => {
   const vars = { ...defaults, ...themeOf({ preset: preset.id }).vars };
+  const ratio = (text: string, fill: string) => contrast(parse(vars[`--${text}`])[0], fill);
 
-  for (const [tone, text] of [
+  for (const [tone, words] of [
     ["success", "diff-add-word-text"],
     ["danger", "diff-del-word-text"],
   ]) {
-    // workitem-v2.css: the changed line is tinted 18%, and the changed words 54% over that.
+    // workitem-v2.css: a changed line is tinted 18%, and its changed words 42% over that.
     const line = mix(vars["--surface"], vars[`--${tone}`], 0.18);
-    const words = mix(line, vars[`--${tone}`], 0.42);
-    expect(contrast(parse(vars[`--${text}`])[0], words), text).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(words, mix(line, vars[`--${tone}`], 0.42)), words).toBeGreaterThanOrEqual(4.5);
+    expect(ratio("text-2", line), `gutter on ${tone}`).toBeGreaterThanOrEqual(4.5);
   }
+  // workitem-v2.css: the turn variables button, expanded.
+  const open = mix(vars["--violet-soft"], vars["--violet-text"], 0.16);
+  expect(ratio("violet-text", open), "expanded violet").toBeGreaterThanOrEqual(4.5);
+});
+
+const stylesheets = import.meta.glob("../**/*.css", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
+type Rule = { color?: string; background?: string };
+
+/** The tokens each selector sets as text and fill. */
+function rulesOf(sheet: string): Map<string, Rule> {
+  const rules = new Map<string, Rule>();
+  for (const [, selectors, body] of sheet
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const own: Rule = {};
+    for (const [, property, token] of body.matchAll(
+      /(?<![-\w])(color|background|background-color):\s*var\((--[\w-]+)\)\s*(?:!important\s*)?;/g,
+    )) {
+      own[property === "color" ? "color" : "background"] = token;
+    }
+    for (const selector of selectors.split(",").map((part) => part.trim())) {
+      rules.set(selector, { ...rules.get(selector), ...own });
+    }
+  }
+  return rules;
+}
+
+test.each(PRESETS)("every rule's own text reads on its fill in the $label theme", (preset) => {
+  const vars = { ...defaults, ...themeOf({ preset: preset.id }).vars };
+  const unreadable = Object.entries(stylesheets).flatMap(([path, sheet]) => {
+    const rules = rulesOf(sheet);
+    return [...rules].flatMap(([selector, own]) => {
+      if (selector.includes(":disabled")) return [];
+      // A state such as :hover keeps what it does not set itself.
+      const base = selector.replace(/(:hover(:not\([^)]*\))?|\[aria-[^\]]+\])$/, "");
+      const { color, background } = { ...rules.get(base), ...own };
+      if (!color || !background || !vars[color] || !vars[background]) return [];
+      const [fill, opacity] = parse(vars[background]);
+      const under = mix(vars["--surface"], fill, opacity);
+      const ratio = contrast(parse(vars[color])[0], under);
+      return ratio < 4.5
+        ? [`${path} ${selector}: ${color} on ${background} ${ratio.toFixed(2)}`]
+        : [];
+    });
+  });
+
+  expect(unreadable).toEqual([]);
 });

@@ -9,7 +9,8 @@ import { useSyncExternalStore } from "react";
  *
  * Until the server has answered, `loaded` is false, so nothing is drawn from a
  * default that the user's own choice would then replace. A read that fails
- * still loads, with no choices: every setting shows its default.
+ * still loads, with no choices: every setting shows its default, except the
+ * theme, which keeps the one cached in the browser (theme/useThemeSync.ts).
  */
 export const PreferenceKeys = {
   NotificationsEnabled: "notifications.enabled",

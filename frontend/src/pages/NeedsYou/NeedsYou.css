@@ -90,7 +90,7 @@
 }
 
 .needs-you-row:hover {
-  border-color: var(--border-strong);
+  border-color: var(--text-3);
 }
 
 .needs-you-row--selected {

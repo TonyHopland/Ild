@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { setPreviewTheme } from "../../../theme/applyTheme";
 import { contrastWarnings } from "../../../theme/derive";
 import type { ThemeChoice } from "../../../theme/themeChoice";
@@ -31,14 +31,15 @@ export default function ThemeEditor({ choice, onSave, onCancel }: Props) {
 
   const preset = presetOf(base)!;
   const unchanged = COLOR_KEYS.every((key) => colors[key] === preset.colors[key]);
-  const result: ThemeChoice = unchanged ? { preset: base } : { preset: "custom", base, colors };
+  const result = useMemo<ThemeChoice>(
+    () => (unchanged ? { preset: base } : { preset: "custom", base, colors }),
+    [unchanged, base, colors],
+  );
   const warnings = contrastWarnings(colors);
 
   useEffect(() => {
-    if (edited) {
-      setPreviewTheme(unchanged ? { preset: base } : { preset: "custom", base, colors });
-    }
-  }, [edited, unchanged, base, colors]);
+    if (edited) setPreviewTheme(result);
+  }, [edited, result]);
   useEffect(() => () => setPreviewTheme(null), []);
 
   const start = (id: string) => {

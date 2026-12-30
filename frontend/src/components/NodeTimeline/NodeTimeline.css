@@ -93,7 +93,7 @@
 }
 
 .livestream-container {
-  background: var(--surface-sunken);
+  background: var(--terminal-bg);
   border: 1px solid var(--border-strong);
   border-radius: 0.25rem;
   box-sizing: content-box;

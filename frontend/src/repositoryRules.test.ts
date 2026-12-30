@@ -92,17 +92,55 @@ const COLOR_EXCEPTIONS: Record<string, string[]> = {
   "./components/PromptEditor.tsx": ["#123"],
   // What a colour input shows for "no colour chosen"; it takes nothing but a hex value.
   "./pages/LoopEditor/components/NodeSettingsModal.tsx": ["#000000"],
+  // Names of the preview dot's tones, which its stylesheet draws from tokens.
+  "./components/WorkItemCard.tsx": ["green", "red"],
+  // The names of xterm's theme keys.
+  "./theme/terminalTheme.ts": [
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+  ],
+  // A mask, where only the opacity counts.
+  "./components/workitem-v2/workitem-v2.css": ["black"],
 };
 
-const NAMED = "white|black|red|green|blue|gr[ae]y|orange|yellow|purple|pink|silver|gold|crimson";
+// The CSS named colours.
+const NAMED = [
+  "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown",
+  "burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan",
+  "darkgoldenrod darkgr[ae]y darkgreen darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred",
+  "darksalmon darkseagreen darkslateblue darkslategr[ae]y darkturquoise darkviolet deeppink deepskyblue",
+  "dimgr[ae]y dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod",
+  "gr[ae]y green greenyellow honeydew hotpink indianred indigo ivory khaki lavender lavenderblush",
+  "lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgr[ae]y lightgreen",
+  "lightpink lightsalmon lightseagreen lightskyblue lightslategr[ae]y lightsteelblue lightyellow lime",
+  "limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen",
+  "mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose",
+  "moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen",
+  "paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red",
+  "rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue",
+  "slategr[ae]y snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white",
+  "whitesmoke yellow yellowgreen",
+]
+  .join(" ")
+  .split(" ")
+  .join("|");
+const NAME = `(?<![-\\w.#])(?:${NAMED})(?![-\\w(])`;
 const COLOR_LITERALS = [
   /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/gi,
   /\b(?:rgba?|hsla?|hwb|oklab|oklch|lab|lch)\(\s*[\d.]+[^)]*\)/gi,
-  // A named colour, in a CSS declaration or a quoted style value.
+  // In the value of a colour declaration or of a gradient.
   new RegExp(
-    `(?<=(?:color|background|border[\\w-]*|outline|fill|stroke|shadow)\\s*[:=]\\s*["']?[^;{}"'\\n]*)(?<![-\\w.])(?:${NAMED})(?![-\\w(])`,
+    `(?<=(?:(?:color|background|border[\\w-]*|outline|fill|stroke|shadow)\\s*[:=]\\s*["'{]*|gradient\\()[^;{}"'\\n]*)${NAME}`,
     "gi",
   ),
+  // A string that is nothing but a colour, as in `ok ? "red" : "blue"`.
+  new RegExp(`(?<=["'\`])(?:${NAMED})(?=["'\`])`, "g"),
 ];
 
 test("colours are written only in the theme definitions", () => {

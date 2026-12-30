@@ -511,12 +511,12 @@
 }
 
 .wiv2-turn-vars-toggle:hover {
-  background: var(--violet-soft);
+  background: color-mix(in srgb, var(--violet-text) 10%, var(--violet-soft));
 }
 
 .wiv2-turn-vars-toggle[aria-expanded="true"] {
-  background: var(--violet-soft);
-  border-color: var(--violet-border);
+  background: color-mix(in srgb, var(--violet-text) 16%, var(--violet-soft));
+  border-color: var(--violet-text);
 }
 
 .wiv2-turn-vars-icon {
@@ -790,7 +790,7 @@
   text-transform: uppercase;
   letter-spacing: 0.03em;
   color: var(--violet-text);
-  background-color: var(--violet-fill);
+  background-color: var(--violet-soft);
   border-radius: 0.25rem;
   padding: 0.05rem 0.3rem;
 }
@@ -2069,6 +2069,12 @@
 
 .wiv2-diff-text {
   white-space: pre;
+}
+
+/* The faint number does not read on a changed line's tint. */
+.wiv2-diff-add .wiv2-diff-gutter,
+.wiv2-diff-del .wiv2-diff-gutter {
+  color: var(--text-2);
 }
 
 /* Light tier: the whole changed line, so the changed region stays visible in

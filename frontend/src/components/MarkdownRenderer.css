@@ -57,7 +57,7 @@
 }
 
 .markdown-body a:hover {
-  color: var(--accent-text);
+  color: var(--text);
 }
 
 /* Code */

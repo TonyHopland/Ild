@@ -16,7 +16,7 @@
 }
 
 .chat-bubble-fab:hover {
-  background: var(--accent);
+  background: var(--accent-hover);
 }
 
 .chat-bubble-fab:active {
@@ -294,6 +294,19 @@
   color: var(--on-accent);
 }
 
+/* Markdown draws with the page's colours, which do not read on the accent. */
+.chat-msg-user .markdown-body {
+  --text: var(--on-accent);
+  --text-2: var(--on-accent);
+  --text-3: var(--on-accent);
+  --accent-text: var(--on-accent);
+  --attention-text: var(--on-accent);
+  --info: var(--on-accent);
+  --surface: transparent;
+  --surface-sunken: transparent;
+  --border-strong: color-mix(in srgb, var(--on-accent) 40%, transparent);
+}
+
 .chat-msg-assistant {
   align-self: flex-start;
   background: var(--surface-2);
@@ -418,6 +431,7 @@
 
 .chat-danger:hover {
   color: var(--danger-text);
+  text-decoration: underline;
 }
 
 .chat-history-list {
@@ -457,6 +471,10 @@
 .chat-history-open[aria-current="true"] {
   background: var(--surface-hover);
   box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.chat-history-open[aria-current="true"] .chat-history-date {
+  color: var(--text-2);
 }
 
 .chat-history-unread .chat-history-name {
@@ -741,7 +759,7 @@ textarea.chat-input {
   color: var(--accent-text);
 }
 
-/* Reach icons are grey; only editing any work item stands out, in the ILD logo's colour (the middle of its gradient). */
+/* Reach icons are grey; only editing any work item stands out, in the danger tone. */
 .chat-status-icon[data-reach] {
   color: var(--text-2);
 }
@@ -758,7 +776,7 @@ textarea.chat-input {
 }
 
 .chat-status-icon[data-runs="runs"] .chat-status-flame {
-  background-color: var(--border-strong);
+  background-color: var(--text-3);
   mask: url("/ild.svg") center / contain no-repeat;
 }
 

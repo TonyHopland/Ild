@@ -46,8 +46,5 @@ export const LowContrast: Story = {
     await userEvent.click(canvas.getByText("Customize colours"));
     await fireEvent.input(canvas.getByLabelText("Text"), { target: { value: "#33333f" } });
     await expect(await canvas.findByRole("alert")).toHaveTextContent("hard to read");
-    // Leaves the preview behind for no other story.
-    await userEvent.click(canvas.getByText("Cancel"));
-    await userEvent.click(canvas.getByText("Customize colours"));
   },
 };

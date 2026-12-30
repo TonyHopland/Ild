@@ -1,5 +1,6 @@
 import type { Page } from "playwright/test";
 import { expect, Refusal, test, type FakeServer } from "./support/app";
+import { chatMessage, chatSession } from "./support/data";
 
 const KEY = "appearance.theme";
 const DEFAULT_BG = "rgb(19, 19, 28)";
@@ -57,12 +58,16 @@ test.describe("theme", () => {
   test("custom colours preview, cancel, save and reset", async ({ server, page }) => {
     const stored = keepPreferences(server);
     await page.goto("/settings/user");
+    const cached = () => page.evaluate(() => localStorage.getItem("ild.theme"));
 
     await page.getByRole("button", { name: "Customize colours" }).click();
+    const before = await cached();
     await page.getByLabel("Background").fill("#200030");
     await expect(background(page)).toHaveCSS("background-color", "rgb(32, 0, 48)");
+    expect(await cached()).toBe(before);
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect(background(page)).toHaveCSS("background-color", DEFAULT_BG);
+    expect(await cached()).toBe(before);
     expect(stored[KEY]).toBeUndefined();
 
     await page.getByRole("button", { name: "Customize colours" }).click();
@@ -77,7 +82,30 @@ test.describe("theme", () => {
     // Leaving the page drops the preview for the saved theme.
     await page.getByRole("navigation").getByRole("link", { name: "Analytics" }).click();
     await expect(background(page)).toHaveCSS("background-color", "rgb(32, 0, 48)");
+
+    await page.goto("/settings/user");
+    await page.getByRole("button", { name: "Customize colours" }).click();
+    await page.getByRole("button", { name: "Reset to Default" }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("button", { name: "Default" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(JSON.parse(stored[KEY])).toEqual({ v: 1, preset: "default" });
+    await expect(background(page)).toHaveCSS("background-color", DEFAULT_BG);
   });
+});
+
+test("the loop canvas follows the chosen theme, not its own light default", async ({
+  server,
+  page,
+}) => {
+  keepPreferences(server, { [KEY]: forest });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/loop-editor");
+  await page.getByText("Feature loop").first().click();
+
+  await expect(page.locator(".react-flow")).toHaveCSS("color-scheme", "dark");
 });
 
 test("an open terminal takes the server's theme over the cached one, without reconnecting", async ({
@@ -111,4 +139,24 @@ test("an open terminal takes the server's theme over the cached one, without rec
   await expect(screen).not.toHaveCSS("background-color", "rgb(15, 15, 31)");
   await expect(background(page)).toHaveCSS("background-color", FOREST_BG);
   expect(connections).toBe(1);
+});
+
+test("markdown in the user's own chat bubble reads in the light theme", async ({
+  server,
+  page,
+}) => {
+  keepPreferences(server, { [KEY]: JSON.stringify({ v: 1, preset: "light" }) });
+  const text = "## Heading\n\n[link](https://example.com)\n\n> quoted\n\n|a|\n|-|\n|1|\n|2|";
+  server.chats = [{ ...chatSession(), messages: [chatMessage(1, text)] }];
+  await page.goto("/chat/chat-1");
+
+  const bubble = page.locator(".chat-msg-user");
+  const colour = await bubble.evaluate((el) => getComputedStyle(el).color);
+  for (const part of ["h2", "a", "blockquote", "th"]) {
+    await expect(bubble.locator(part)).toHaveCSS("color", colour);
+  }
+  await expect(bubble.locator("tr:nth-child(even)")).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
 });
