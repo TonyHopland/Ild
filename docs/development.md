@@ -26,7 +26,7 @@ below, or to attach a psql/GUI client.
 set -a; . ./.env; set +a   # compose reads .env itself; your shell does not
 export ILD_PASSWORD=letmein
 export ILD_DB_CONNECTION_STRING="Host=localhost;Port=5432;Database=IldCore;Username=ild_core;Password=$ILD_DB_PASSWORD"
-export ILD_WORKITEM_SERVER_URL=http://localhost:8081 ILD_WORKITEM_SERVER_API_KEY="$WORKITEM_API_KEYS"
+export ILD_WORKITEM_SERVER_URL=http://localhost:8081 ILD_WORKITEM_SERVER_API_KEY="${WORKITEM_API_KEYS%%,*}"
 dotnet run --project ILD.Api
 ```
 
