@@ -26,6 +26,7 @@ below, or to attach a psql/GUI client.
 set -a; . ./.env; set +a   # compose reads .env itself; your shell does not
 export ILD_PASSWORD=letmein
 export ILD_DB_CONNECTION_STRING="Host=localhost;Port=5432;Database=IldCore;Username=ild_core;Password=$ILD_DB_PASSWORD"
+export ILD_WORKITEM_SERVER_URL=http://localhost:8081 ILD_WORKITEM_SERVER_API_KEY="$WORKITEM_API_KEYS"
 dotnet run --project ILD.Api
 ```
 
@@ -42,8 +43,7 @@ export WORKITEM_DB_CONNECTION_STRING="Host=localhost;Port=5432;Database=IldWorki
 dotnet run --project ILD.WorkItemServer
 ```
 
-`WORKITEM_API_KEYS` comes from `.env` too — the sourcing line above already exported
-it, and it has to be the same value the ILD app was given.
+`WORKITEM_API_KEYS` comes from `.env` too — the sourcing line above already exported it.
 
 ## Frontend
 
@@ -63,7 +63,7 @@ A compiler, analyzer or lint warning fails the build, so fix it rather than supp
 
 ```bash
 dotnet build ILD.sln
-dotnet test ILD.Tests/ILD.Tests.csproj
+dotnet test --project ILD.Tests/ILD.Tests.csproj
 dotnet ILD.Tests/bin/Debug/net10.0/ILD.Tests.dll -class "*.MyTests"   # one class, after a build
 
 cd frontend
@@ -117,10 +117,11 @@ vp exec playwright show-trace e2e-artifacts/<test>/trace.zip   # needs a desktop
 Migrations are scaffolded from model changes, which `MigrationRuleTests` checks:
 
 ```bash
-dotnet ef migrations add <MigrationName> --project <project-with-dbcontext>
-dotnet ef database update --project <project-with-dbcontext>
+dotnet tool install --global dotnet-ef   # once
+dotnet ef migrations add <MigrationName> --project ILD.Data   # or ILD.WorkItemServer
+dotnet ef database update --project ILD.Data                  # needs that database's connection string, as above
 ```
 
 ## Preview
 
-If a repository defines `preview.profiles` in `ild.config.json`, ILD can start and manage long-running QA services inside a worktree. The work-item modal exposes preview controls, and the same API surface is available to AI tools. `POST /api/v1/workitems/{id}/preview/start` accepts optional `profileName`, `skipInstall`, `publicHost`, `portOverrides`, and `timeoutSeconds` values.
+If a repository defines `preview.profiles` in `ild.config.json`, ILD can start and manage long-running QA services inside a worktree. The work item dialog exposes preview controls, and the same API surface is available to AI tools. `POST /api/v1/workitems/{id}/preview/start` accepts optional `profileName`, `skipInstall`, `publicHost`, `portOverrides`, and `wait` values.

@@ -47,6 +47,22 @@ through `8080` on wildcard subdomains rather than on ports of their own — see
 
 ### Upgrading an existing stack
 
+[Back up](#backup-and-restore), then pull the release and rebuild:
+
+```bash
+git pull
+docker compose up -d --build    # or: podman compose up -d --build
+```
+
+A stack still on PostgreSQL 17 (release 0.32.0 and earlier) follows [Upgrading PostgreSQL 17 to 19](#upgrading-postgresql-17-to-19) instead. If `.env` sets `ILD_CONTAINER_RUNNER_IMAGE` to a published image, change its tag to the new version too.
+
+Also after 0.32.0:
+
+- Chrome is no longer in the runner image. Add it in **Settings → Tools** with the [Chrome script](configuration.md#chrome), and give a chrome-devtools MCP server `--executable-path=/opt/ild-user-tools/chrome/current/chrome`.
+- `NODE_VERSION`, `DOTNET_VERSION`, `NODE_RUNTIME_VERSION` and `NPM_VERSION` in `.env` are ignored; see [Build-time container options](configuration.md#build-time-container-options). `RUNNER_WITH_CHROME` is now `RUNNER_WITH_BROWSER_LIBS`.
+- ILD no longer reads your `.gitconfig`; set the commit identity [in `.env`](#volumes).
+- AI provider settings are converted, and an older ILD cannot read them. Keep `ILD_SECRET_KEY`.
+
 The database passwords are written into the `ild_core` and `ild_workitems` roles the
 first time the `postgres-data` volume is initialised, so a stack created before these
 variables existed still has the old shipped values, and putting new ones in `.env` does
@@ -75,7 +91,7 @@ ILD does not start otherwise. After that upgrade:
 - On Kubernetes, apply the RBAC and create the tools claim from
   [Kubernetes run host](#kubernetes-run-host) before starting the new version.
 
-The release in which several ILDs can work one board changes what a work item stores: the
+The release after 0.32.0 lets several ILDs work one board, which changes what a work item stores: the
 address of its repository ([ADR-0057](adr/0057-a-work-item-names-its-repository-by-address.md)),
 the name of its loop ([ADR-0058](adr/0058-a-work-item-stores-the-name-of-its-loop.md)) and the
 ILD that has claimed it ([ADR-0059](adr/0059-a-claim-on-a-work-item-belongs-to-one-ild.md)).
@@ -140,21 +156,8 @@ is emptied as each session converts, and older releases read only that column.
 
 Once every installation has logged `Session snapshot conversion finished: … none left`, a
 later release adds an EF migration that drops `AdapterSessionSnapshots.SessionJson` and
-removes the code that only exists for unconverted rows. Each such place carries the marker
-`Legacy (remove with migration B)`, so `grep -rn "Legacy (remove with migration B)"` lists
-them:
-
-- `AdapterSessionSnapshot.LegacySessionJsonColumn` and its mapping in `AppDbContext`
-- `SessionSnapshotContentMigrator`, `SessionSnapshotMigrationService` and its registration
-- in `AdapterSessionSnapshotStore`: the conversion in `GetMetadataAsync`, the old-column check
-  in `AppendAsync`, emptying the old column in `ReplaceWithinAsync`, and `Unconverted` in
-  `ToMetadata`
-- `SessionSnapshotMetadata.Unconverted`
-- the `Unconverted` handling in `LoopRunsController` (the sessions list and the preview's
-  `converting` response), and in the frontend the `converting` field, its message and the
-  nullable session metadata
-- the test helpers that seed legacy rows (`SessionSnapshotTestSupport.SeedLegacyAsync` and
-  those beside it) and the tests that use them
+removes the code that only exists for unconverted rows. `grep -rn "Legacy (remove with migration B)"`
+lists it.
 
 ## Worktree preview proxy
 
@@ -290,15 +293,8 @@ in a cluster, and neither can be created from here:
 2. **A wildcard SAN** (`*.<base host>`) on the certificate the ingress serves, if
    previews are on HTTPS.
 
-Until both are in place, preview hostnames will not resolve in a browser and
-nothing about the proxy will appear to work. Note again that this is about
+The Ingress needs the wildcard host and ILD `ILD_PREVIEW_PROXY_BASE`. This is about
 usability, not access control — see [Security](#security).
-
-The Kubernetes manifests on `feature/flux-example-setup` also still need updating:
-a wildcard host on the Ingress, `ILD_PREVIEW_PROXY_BASE` in the Deployment,
-`ILD_ALLOWED_ORIGINS` extended to cover preview origins, and removal of the
-per-preview `containerPort`/`servicePort` entries that this feature makes
-unnecessary.
 
 ### Hot module reload
 
@@ -345,7 +341,7 @@ When ILD's image runs in a Kubernetes cluster, it runs each loop run in a pod of
 ### Setup
 
 1. Pick a namespace for the run objects. The examples use `ild-runs`, and ILD in `ild`.
-2. Apply the manifests in [`docs/kubernetes`](kubernetes/): the ServiceAccount, the Role with its RoleBinding (pods, pods/exec, volume claims, ConfigMaps and network policies in the run namespace, and nothing else), the run namespace's `pod-security.kubernetes.io/enforce: restricted` label (in `role.yaml`), the [default-deny policy](#default-deny-in-the-run-namespace), and optionally the ClusterRole that lets ILD read StorageClasses for the reclaim-policy warning.
+2. Apply the manifests in [`docs/kubernetes`](kubernetes/): the ServiceAccount, the Role with its RoleBinding (pods, pods/exec, volume claims, ConfigMaps and network policies in the run namespace, and nothing else), the run namespace's `pod-security.kubernetes.io/enforce: restricted` label (in `role.yaml`), the [default-deny policy](#default-deny-in-the-run-namespace), and optionally the two `*-reader-optional.yaml` files (StorageClasses for the reclaim-policy warning, and the API server's addresses for the egress proxy to refuse).
 3. Set `serviceAccountName: ild` on the ILD Deployment, and:
 
    ```yaml
@@ -358,7 +354,7 @@ When ILD's image runs in a Kubernetes cluster, it runs each loop run in a pod of
 
    The runner image is published with the same tags as the ILD image: replace `X.Y.Z` with the version of the ILD image you run, and change both together when you upgrade. ILD's pods need the label `app.kubernetes.io/name=ild`, or set `ILD_K8S_ILD_POD_SELECTOR` to the labels they have (ILD refuses to start on an empty or malformed selector, since an empty one selects every pod). The runs' policies admit ILD's pods only from ILD's own namespace: ILD reads it from its service account, and `ILD_K8S_ILD_NAMESPACE` sets it (required with `ILD_K8S_KUBECONFIG`).
 
-   `ild-tools` is a **ReadWriteMany** claim you create in the run namespace (NFS, CephFS, Longhorn's RWX volumes, a cloud file share). It holds the [toolchain store](configuration.md#run-toolchains), in folders (`ild`, `toolchains`, `repo-tools/<repository id>`, `user-tools/<id>`) that pods mount as `subPath`s, so a run never mounts the claim's root: ILD fills it from a short-lived pod labelled `ild/role=tools`, which needs egress only to ILD's egress proxy port: ILD gives each such pod a NetworkPolicy for that, and a namespace that denies egress by default needs no rule for it. The provider sign-in terminal's short-lived pod, labelled `ild/role=signin`, needs to reach the internet for the OAuth flow: ILD gives it a NetworkPolicy that allows all egress and no ingress, made before the pod and deleted after it. A pod for **Configure in CLI** carries the same label, and unless the network mode is `Off` its policy allows egress to ILD only. Without a ReadWriteMany class, build a runner image of your own `FROM ghcr.io/tonyhopland/ild-runner` with the toolchains and agent CLIs your runs need, and set `ILD_RUN_TOOLCHAINS=off`.
+   `ild-tools` is a **ReadWriteMany** claim you create in the run namespace (NFS, CephFS, Longhorn's RWX volumes, a cloud file share). It holds the [toolchain store](configuration.md#run-toolchains); pods mount folders of it as `subPath`s, never its root. ILD fills it from short-lived pods labelled `ild/role=tools`, which need egress only to ILD's egress proxy port, and ILD gives each a NetworkPolicy for that. The sign-in terminal's pod (`ild/role=signin`) needs the internet for the OAuth flow, and ILD's policy for it allows that. Without a ReadWriteMany class, build a runner image of your own `FROM ghcr.io/tonyhopland/ild-runner` with the toolchains and agent CLIs your runs need, and set `ILD_RUN_TOOLCHAINS=off`.
 
 4. The preview proxy forwards to the pod's address, so ILD must be able to reach pod IPs, as any pod in the cluster can.
 
@@ -401,7 +397,7 @@ Whoever holds the socket controls every container on the host: it can start a pr
 - A named volume for its files, an `internal` network of its own, and a container from the runner image started with `sleep infinity` as uid 10001, all capabilities dropped, `no-new-privileges`, the engine's default seccomp profile, and the CPU and memory limits of `ILD_RUN_CPU_LIMIT` / `ILD_RUN_MEMORY_LIMIT` and the process limit of `ILD_RUN_PIDS_LIMIT`. The three are made at Start and deleted at Cleanup; the container stays up while a Human node waits, so previews keep working.
 - The network is `internal`, so the container cannot reach the internet or the host's other networks. ILD connects its own container (`ILD_CONTAINER_ILD_CONTAINER`) to the network, so the run reaches ILD and nothing else: the model gateway, the MCP endpoint and the egress proxy. Anything else the agent connects to goes through the egress proxy and its [limits](configuration.md#agent-network-limits).
 - The container is given the host name in `ILD_API_URL` as ILD's address on its own network. The code goes in and out as bundles over exec, so the container never holds the git credential or the mirror.
-- The toolchains its repository needs and the agents ILD has installed, from the [toolchain store](configuration.md#run-toolchains): the `ild-tools-agents`, `ild-tools-toolchains`, for a repository's own tools `ild-tools-repo-<repository id>`, and for each [tool listed in Settings](configuration.md#tools), `ild-tools-user-<id>` volumes, mounted read-only. The first run that needs a version installs it, in a short-lived `ild-tools-…` container of the runner image on a network of its own that reaches only ILD's egress proxy, mounting only the volume it writes; later runs reuse it. The first two are shared by every run, a repository's only by its own runs. What goes unused is [pruned](configuration.md#run-toolchains).
+- The toolchains its repository needs, the agents ILD has installed and the [tools listed in Settings](configuration.md#tools), mounted read-only from the [toolchain store](configuration.md#run-toolchains)'s `ild-tools-…` volumes.
 - When ILD stops, the container is stopped, and started again when the run next needs it ([What happens to the containers and pods ILD made](#what-happens-to-the-containers-and-pods-ild-made)).
 - Every object is labelled `app.kubernetes.io/managed-by=ild`, `ild/instance=<ILD_CONTAINER_INSTANCE>` and `ild/run=<run id>`. There are no owner references on a single host, so Cleanup deletes the container, the volume and the network explicitly, and the sweeper (once at startup, then every `ILD_CONTAINER_SWEEP_INTERVAL_MINUTES`) deletes the labelled objects of runs that are finished or gone. It only touches its own instance. An ILD that is killed mid-run leaves nothing behind after its next start.
 
@@ -423,7 +419,7 @@ Once ILD is up, its log says `Container engine socket /run/container.sock: ild c
 
 Keep ILD's port the same outside its container as inside (`8080:8080` and the default `ILD_PREVIEW_PROXY_BASE=http://ild.localhost:8080`). A preview URL is used by your browser outside the container and by a chat's browser inside it, where `*.localhost` is ILD's container itself; mapped to another port outside (`8090:8080`), one of the two cannot load it. To move ILD to another port, move it inside too: `ASPNETCORE_URLS=http://+:8090`, `ILD_API_URL=http://ild:8090`, `8090:8090` and the proxy base on `8090`.
 
-The first run of a repository installs its toolchains and ILD's agents into the store's volumes before it starts, which takes from seconds to a few minutes; later runs reuse them. With a local model (LM Studio, Ollama) behind the provider, the agent nodes take as long as the model does.
+The first run of a repository installs its toolchains into the store before it starts, which takes from seconds to a few minutes; later runs reuse them. With a local model (LM Studio, Ollama) behind the provider, the agent nodes take as long as the model does.
 
 ### Which socket
 
@@ -452,6 +448,7 @@ On a Podman machine, compose talks to whichever of the two engines the machine f
 | `ild-worktrees` | Per-run git worktrees                                                                                                                                                            |
 | `ild-config`    | The provider logins, ILD's alone                                                                                                                                                 |
 | `workitem-data` | Additional WorkItem Server runtime files under `/data`                                                                                                                           |
+| `ild-tools-*`   | The [toolchain store](configuration.md#run-toolchains), made by ILD rather than compose; what it holds can be downloaded again                                                   |
 
 Agents commit in the run's container as `ILD Developer <ild@localhost>`. To use another identity, change `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL` in your `.env`, and change the `GIT_COMMITTER_*` lines too, or remove them so the committer follows the author; ILD passes them to every run and chat.
 
@@ -459,9 +456,9 @@ For host bind mounts instead of named volumes:
 
 ```yaml
 volumes:
-  - ./.local/ild-data:/data
-  - ./.local/ild-worktrees:/worktrees
-  - ./.local/workitem-data:/data
+  - ./.local/ild-data:/data # ild
+  - ./.local/ild-worktrees:/worktrees # ild
+  - ./.local/workitem-data:/data # workitem-server
 ```
 
 ## Backup and restore
@@ -471,11 +468,11 @@ volumes:
 - **ILD data** (`IldCore`): templates, runs, chats, providers, settings, users.
 - **Work item data** (`IldWorkitems`): the built-in WorkItem Server's work items, history and attachments. With an external tracker this reads "This tracker does not support backup" and has no controls.
 
-A backup is one encrypted file. Its passphrase (at least 12 characters) is never stored: without it the file cannot be read, and ILD cannot recover it. Files on disk that are not in a database (run worktrees, repository clones, preview data, the ILD's `instance-id`) are not included.
+A backup is one encrypted file. Its passphrase (at least 12 characters) is never stored: without it the file cannot be read, and ILD cannot recover it. Files on disk that are not in a database (run worktrees, repository clones, preview data, the ILD's `instance-id`, the provider logins in `ild-config`) are not included.
 
 **Keep `.env` safe, separately.** A backup never contains `ILD_SECRET_KEY`, `ILD_SESSION_TOKEN_PEPPER` or the database passwords. A restore of ILD data needs the same `ILD_SECRET_KEY` the backup was made with, or the credentials it holds could not be read: a restore with a different key (or a key onto an instance without one) is refused before anything changes. A backup made without a key stores those credentials in plain text inside the encrypted file, and the UI asks you to acknowledge that before it creates one. A different `ILD_SESSION_TOKEN_PEPPER` only signs everyone out. ILD's saved WorkItem Server connection, API key included, comes back with the ILD data, so `WORKITEM_API_KEYS` in the new `.env` has to hold that key. The database passwords are those of the new cluster, set by its init script from `.env`.
 
-**Taking a backup.** Pause the scheduler (the scheduler chip on the Taskboard) and let the runs finish, then back up the work items and the ILD data. The browser holds the whole file in memory while it downloads and uploads it, so a backup of many gigabytes (mostly attachments) can fail in the browser; there is no command-line alternative.
+**Taking a backup.** Pause the scheduler (the **Scheduler** chip in the header) and let the runs finish, then back up the work items and the ILD data. The browser holds the whole file in memory while it downloads and uploads it, so a backup of many gigabytes (mostly attachments) can fail in the browser; there is no command-line alternative.
 
 **Restoring.** A restore replaces all current data in that database, and restoring one database without the other can leave them inconsistent. Restore both, in this order, with the scheduler paused:
 
@@ -505,9 +502,9 @@ What changed in the image, already handled by the compose file:
 
 Dump with the **19** tools: 19 does not load some dumps written by older `pg_dump`, and its release notes ask for the new tools. The same dump restores into 17 if you roll back. ILD needs no code change: Npgsql works with 19 and the EF migrations run as before. The roles use SCRAM passwords, so 19's warning about md5 passwords does not appear.
 
-It takes a few minutes for a few hundred megabytes, and ILD and the WorkItem Server are down from step 2 to step 7. Run the commands from the directory with `docker-compose.yml` and `.env`, with `docker compose` or `podman compose`. Set `B` to a new, empty directory outside the repository for the dumps, for example `B=$HOME/ild-pg17-backup`. `ild` below is the compose project name, which is the name of the checkout's directory unless you set it.
+It takes a few minutes for a few hundred megabytes, and ILD and the WorkItem Server are down from step 2 to step 7. Run the commands from the directory with `docker-compose.yml` and `.env`, with `docker compose` or `podman compose` (on Podman, `podman` wherever a command says `docker`). Set `B` to a new, empty directory outside the repository for the dumps, for example `B=$HOME/ild-pg17-backup`. `ild` below is the compose project name, which is the name of the checkout's directory unless you set it.
 
-1. **Before you pull the release**, pause the scheduler on the Taskboard and let running runs finish. Pausing is optional, since stopping ILD parks runs and they resume, but a quiet stack is easier to check afterwards.
+1. **Before you pull the release**, pause the scheduler (the chip in the header) and let running runs finish. Pausing is optional, since stopping ILD parks runs and they resume, but a quiet stack is easier to check afterwards.
 
 2. Stop the two services that write. Postgres keeps running on 17:
 
@@ -569,31 +566,31 @@ It takes a few minutes for a few hundred megabytes, and ILD and the WorkItem Ser
 7. Start the rest and check:
 
    ```sh
-   docker compose up -d
+   docker compose up -d --build
    docker compose exec postgres psql -U postgres -Atc "select usename, datname, count(*) from pg_stat_activity where usename like 'ild_%' group by 1, 2;"
    ```
 
-   Both roles should hold connections, and `/health` on both services should return 200. Sign in, open a work item and a run, run a provider connection test, and unpause the scheduler.
+   Both roles should hold connections, and `/api/v1/health` on ILD (`8080`) and `/health` on the WorkItem Server (`8081`) should return 200. Sign in, open a work item and a run, test a repository's connection, and unpause the scheduler.
 
 8. When you are satisfied, delete `$B`. It holds the old data, and it is no use once the new data has moved on.
 
-**Rolling back**, while you still have `$B`: stop everything, empty the volume and go back to the previous release's compose file, then start 17 and restore the same dumps as in step 6:
+**Rolling back**, while you still have `$B`: stop everything, empty the volume and check out the previous release, then start 17 and restore the same dumps as in step 6:
 
 ```sh
 docker compose down
 docker volume rm ild_postgres-data
-git checkout <previous release tag> -- docker-compose.yml
+git checkout <previous release tag>
 docker compose up -d --no-deps postgres
 for db in IldCore IldWorkitems; do
   docker compose exec -T postgres pg_restore -U postgres -d $db --exit-on-error < "$B/$db.dump"
   docker compose exec -T postgres psql -U postgres -d $db -Atqc 'ANALYZE;'
 done
-docker compose up -d
+docker compose up -d --build
 ```
 
 You get the data as it was at step 2. Anything written on 19 since then is not in it.
 
-**Without a shell on the host**, the **Backup and restore** page above can do steps 4 and 6 instead. On 17, back up the work items and the ILD data. Remove the volume and start every service on 19 (`docker compose up -d`). Then restore the work items, then the ILD data. It is slower, there are no counts to compare, and the browser holds each file in memory, so use the commands when you can.
+**Without a shell on the host**, the **Backup and restore** page above can do steps 4 and 6 instead. On 17, back up the work items and the ILD data. Remove the volume and start every service on 19 (`docker compose up -d --build`). Then restore the work items, then the ILD data. It is slower, there are no counts to compare, and the browser holds each file in memory, so use the commands when you can.
 
 ## Images
 
@@ -681,12 +678,11 @@ starts again never sweeps it. Remove it by its label, on the engine ILD used:
 docker rm -f $(docker ps -aq --filter label=app.kubernetes.io/managed-by=ild)
 docker volume rm $(docker volume ls -q --filter label=app.kubernetes.io/managed-by=ild)
 docker network rm $(docker network ls -q --filter label=app.kubernetes.io/managed-by=ild)
-docker volume rm ild-tools-agents ild-tools-toolchains ild-tools   # the toolchain store (and each ild-tools-repo-<repository id> and ild-tools-user-<id>)
 ```
 
-(`podman` takes the same commands.) On Kubernetes, run
-`kubectl delete pods,pvc,configmaps,networkpolicies -l app.kubernetes.io/managed-by=ild`
-in the run namespace, then delete the `ILD_K8S_TOOLS_CLAIM` claim if you made one.
+The volumes include the toolchain store. (`podman` takes the same commands.) On Kubernetes, run
+`kubectl -n <run namespace> delete pods,pvc,configmaps,networkpolicies -l app.kubernetes.io/managed-by=ild`,
+then delete the `ILD_K8S_TOOLS_CLAIM` claim if you made one.
 
 ## First-startup behavior
 

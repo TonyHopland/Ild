@@ -1,5 +1,7 @@
 # ADR-0046: A work item links one issue; agents read it through tools and comment on it only as far as `issueComments` allows
 
+> **Amended by [ADR-0048](./0048-every-ask-is-one-request.md).** A comment under Ask is a request, not a proposal of its own kind.
+
 Amends [ADR-0025](0025-workitem-server-contract-is-tracker-mappable.md): the linked issue is stored with the work item.
 
 A work item often starts from an issue. Agents need to read that issue and sometimes to answer on it, but a comment posted under a provider's credentials speaks for a person. The issue is not always where the code is: a team keeps its backlog in Azure DevOps after moving the code to GitHub, or has its tasks in one tool and its code in another.

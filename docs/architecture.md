@@ -10,7 +10,7 @@ Browser (React 19 + Vite+)
             - WorkItemManager (remote-backed)
             - RepositoryManager
             - RecoveryManager
-            - RemoteWorkItemPoller / Coordinator / StartupReconciler
+            - WorkItemScheduler / RemoteWorkItemCoordinator / RemoteWorkItemStartupReconciler
             - Adapter registry + AI node executors
        -> ILD.Data (EF Core stores)
        -> PostgreSQL in the supported compose stack
@@ -32,7 +32,7 @@ ILD.McpServer -> local ILD API for agent-facing work-item tools
 
 ## Realtime channel
 
-State changes reach the browser over the SignalR hubs mapped in `ILD.Api/Program.cs`, as `{ type, payload, timestamp }`. The events and their payload types are the `SignalREventPayloads` map in `frontend/src/types/signalr.ts`. Delivery is best-effort: an event is a hint, and clients recover from a snapshot read ([ADR-0021](./adr/0021-client-state-scoped-to-its-entity.md)). ILD asks the WorkItem Server every 15 seconds what others changed on the board, and announces those items like its own changes.
+State changes reach the browser over the SignalR hubs mapped in `ILD.Api/Program.cs`, each as a named event with a payload. The events and their payload types are the `SignalREventPayloads` map in `frontend/src/types/signalr.ts`. Delivery is best-effort: an event is a hint, and clients recover from a snapshot read ([ADR-0021](./adr/0021-client-state-scoped-to-its-entity.md)). ILD asks the WorkItem Server every 15 seconds what others changed on the board, and announces those items like its own changes.
 
 ## Why it's shaped this way
 

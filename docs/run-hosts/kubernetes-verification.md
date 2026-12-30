@@ -74,7 +74,7 @@ Run [section 3c of the container verification](./container-verification.md#3c-th
 This makes ILD fail to delete a run, then lets the sweep clean up.
 
 1. Start a run and wait for its pod to be `Running`.
-2. Take the `delete` verb off the Role: `kubectl -n ild-runs edit role ild-run-host`, and remove `delete` from the `configmaps` rule (the pods and claims rule too, for the check below).
+2. Take the `delete` verb off the Role: `kubectl -n ild-runs edit role ild-run-host`, and remove `delete` from the rule for `pods`, `persistentvolumeclaims` and `configmaps`.
 3. Cancel the run and clean its worktree up in the UI. ILD cannot delete the ConfigMap and logs a failure; the objects are still there.
 4. Put the `delete` verb back, then kill ILD without a graceful stop: `kubectl -n ild delete pod <ild pod> --grace-period=0 --force`.
 5. When ILD is back, the startup sweep has removed them: `kubectl -n ild-runs get configmap,pvc,pod,networkpolicy -l ild/instance=<instance>` lists nothing for the cancelled run, and ILD's log says `Removed the leftover <run>, which is finished or gone`.
@@ -89,7 +89,7 @@ This makes ILD fail to delete a run, then lets the sweep clean up.
 
 ## 5. Two installs in one namespace
 
-Start a second ILD with `ILD_K8S_INSTANCE=other` and the same namespace, start a run on each, and kill one ILD. After its restart only that instance's finished runs are swept; `kubectl get pod -l ild/instance=<the other>` still lists the other install's pod.
+Start a second ILD with `ILD_K8S_INSTANCE=other` and the same namespace, start a run on each, and kill one ILD. After its restart only that instance's finished runs are swept; `kubectl -n ild-runs get pod -l ild/instance=<the other>` still lists the other install's pod.
 
 ## What to report
 

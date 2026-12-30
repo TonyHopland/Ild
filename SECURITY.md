@@ -31,8 +31,8 @@ instance. Understanding the trust boundaries matters when deploying it:
   write the database without also holding the key. Without it, running from source, the
   hash is an unkeyed SHA-256 and anyone who can write the sessions table can mint a
   sign-in; startup warns when this is the case. All API and SignalR endpoints require
-  authentication except health, metrics, login, the runtime log-level endpoint and the
-  webhook routes, which take no ILD token and admit a caller on a provider's webhook
+  authentication except health, metrics, login, the runtime log-level endpoint, the
+  agent API's `_about` description and the webhook routes, which take no ILD token and admit a caller on a provider's webhook
   secret alone.
 - **The application executes commands and external agent CLIs by design.** `Cmd` nodes
   and preview commands in loop templates run shell commands inside per-item git worktrees,
@@ -40,8 +40,8 @@ instance. Understanding the trust boundaries matters when deploying it:
   authenticated admin) can run arbitrary commands there, and through ILD's egress proxy
   reach whatever its network limits allow. **Do not expose ILD to untrusted users, and do
   not import loop templates from untrusted sources.**
-- **Secrets at rest.** Provider API keys, webhook secrets and the CLI settings
-  of AI providers and agents are encrypted with AES-256-GCM when `ILD_SECRET_KEY` is
+- **Secrets at rest.** Provider API keys, webhook secrets, repository `.env`
+  files, package feed tokens and the settings of AI providers and agents are encrypted with AES-256-GCM when `ILD_SECRET_KEY` is
   set; otherwise they are stored in plaintext. See
   [docs/configuration.md](docs/configuration.md#secret-encryption-at-rest). API keys and
   webhook secrets are masked (`***`) in API responses.
@@ -57,8 +57,7 @@ instance. Understanding the trust boundaries matters when deploying it:
   destination switched off in Settings → Network is no longer refused. The connection strings,
   `ILD_SECRET_KEY` and `ILD_SESSION_TOKEN_PEPPER` never reach an agent's environment, and
   the database passwords are per deployment rather than constants shipped in this
-  repository. Add any new orchestrator secret to `ILD_AGENT_ENV_DENYLIST` or the built-in
-  scrub list. ILD started with `dotnet run` runs agents as its own processes, with none of
+  repository. ILD started with `dotnet run` runs agents as its own processes, with none of
   this isolation; it is for development only.
 - **The container engine socket is root-equivalent on a rootful engine.** ILD holds the
   Docker or Podman socket it is given, and whoever holds it controls every container on

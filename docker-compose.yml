@@ -70,10 +70,8 @@ services:
     # privilege.
     security_opt:
       - "no-new-privileges:true"
-    # Worktree previews no longer need a published port each: they are served
-    # through 8080 on wildcard subdomains of ILD_PREVIEW_PROXY_BASE below. The
-    # old 3100/5100 mappings only ever worked for the two ports this repo's own
-    # preview profile happened to suggest, and never for a second concurrent run.
+    # Worktree previews need no ports of their own: they are served through 8080
+    # on wildcard subdomains of ILD_PREVIEW_PROXY_BASE below.
     ports:
       - "8080:8080"
     environment:
