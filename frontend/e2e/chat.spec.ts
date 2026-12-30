@@ -227,11 +227,11 @@ test("working, unread and needs you are three different marks in the chat list",
   const unread = row("Unread chat").getByRole("img", { name: "Unread reply" });
   const needsYou = row("Waiting chat").getByRole("button", { name: /^Needs you:/ });
 
-  await expect(working).toHaveCSS("background-color", "rgb(112, 112, 144)");
+  await expect(working).toHaveCSS("background-color", "rgb(154, 154, 179)");
   await expect(working).toHaveCSS("animation-name", "chat-working-pulse");
   await expect(unread).toHaveCSS("background-color", "rgb(239, 68, 68)");
   await expect(unread).toHaveCSS("animation-name", "none");
   await expect(needsYou).toHaveText("!");
-  await expect(needsYou.locator("span")).toHaveCSS("color", "rgb(245, 158, 11)");
+  await expect(needsYou.locator("span")).toHaveCSS("color", "rgb(252, 211, 77)");
   for (const mark of [working, unread, needsYou]) await expectInside(mark, list);
 });

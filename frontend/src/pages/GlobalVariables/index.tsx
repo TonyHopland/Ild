@@ -232,12 +232,12 @@ export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
 
         .gv-intro,
         .gv-empty {
-          color: #a0a0b0;
+          color: var(--text-2);
           font-size: 0.875rem;
         }
 
         .gv-error {
-          color: #f87171;
+          color: var(--danger-text);
           font-size: 0.875rem;
           margin: 0.5rem 0;
         }
@@ -257,7 +257,7 @@ export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
         }
 
         .gv-new-title {
-          color: #e0e0e0;
+          color: var(--text);
           font-size: 1rem;
         }
 
@@ -265,8 +265,8 @@ export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
           display: flex;
           align-items: flex-start;
           gap: 0.75rem;
-          background-color: #1e1e30;
-          border: 1px solid #2d2d44;
+          background-color: var(--surface);
+          border: 1px solid var(--border);
           border-radius: 0.5rem;
           padding: 0.75rem 1rem;
         }
@@ -286,12 +286,12 @@ export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
         .gv-name {
           min-width: 0;
           overflow-wrap: anywhere;
-          color: #e0e0e0;
+          color: var(--text);
           font-weight: 600;
         }
 
         .gv-updated {
-          color: #a0a0b0;
+          color: var(--text-2);
           font-size: 0.75rem;
         }
 
@@ -303,18 +303,18 @@ export default function GlobalVariables({ onClose }: { onClose?: () => void }) {
         .gv-value {
           white-space: pre-wrap;
           word-break: break-word;
-          color: #d0d0e0;
+          color: var(--text);
           font-size: 0.85rem;
           margin: 0.5rem 0;
         }
 
         .gv-used-by {
-          color: #a0a0b0;
+          color: var(--text-2);
           font-size: 0.8rem;
         }
 
         .gv-used-by a {
-          color: #a5b4fc;
+          color: var(--accent-text);
         }
 
         .gv-value-input {

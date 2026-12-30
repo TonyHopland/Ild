@@ -264,7 +264,7 @@ export default function InstalledAgentsMenu() {
         }
 
         .ap-agent-row + .ap-agent-row {
-          border-top: 1px solid #2d2d44;
+          border-top: 1px solid var(--border);
         }
 
         .ap-agent-id {
@@ -284,27 +284,27 @@ export default function InstalledAgentsMenu() {
         .ap-agent-name {
           font-size: 0.85rem;
           font-weight: 600;
-          color: #e0e0e0;
+          color: var(--text);
         }
 
         .ap-agent-meta {
           font-size: 0.72rem;
-          color: #707090;
+          color: var(--text-3);
         }
 
         .ap-agent-status {
           font-size: 0.72rem;
-          color: #a0a0b8;
+          color: var(--text-2);
         }
 
         .ap-agent-warn {
           font-size: 0.7rem;
-          color: #d9a441;
+          color: var(--attention-text);
         }
 
         .ap-agent-error {
           font-size: 0.7rem;
-          color: #ef4444;
+          color: var(--danger-text);
         }
 
         .ap-popover-backdrop {
@@ -320,24 +320,24 @@ export default function InstalledAgentsMenu() {
           width: 380px;
           max-width: calc(100vw - 2rem);
           z-index: 40;
-          background-color: #1e1e30;
-          border: 1px solid #2d2d44;
+          background-color: var(--surface);
+          border: 1px solid var(--border);
           border-radius: 0.5rem;
-          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+          box-shadow: 0 10px 30px var(--shadow-color);
           overflow: hidden;
         }
 
         .ap-popover-note {
           font-size: 0.7rem;
-          color: #707090;
+          color: var(--text-3);
           padding: 0.55rem 0.85rem;
-          border-bottom: 1px solid #2d2d44;
+          border-bottom: 1px solid var(--border);
           line-height: 1.4;
           margin: 0;
         }
 
         .ap-popover-note code {
-          background-color: #15151e;
+          background-color: var(--surface-sunken);
           padding: 0 0.25rem;
           border-radius: 0.25rem;
         }

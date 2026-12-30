@@ -9,7 +9,8 @@ import { useSyncExternalStore } from "react";
  *
  * Until the server has answered, `loaded` is false, so nothing is drawn from a
  * default that the user's own choice would then replace. A read that fails
- * still loads, with no choices: every setting shows its default.
+ * still loads, with no choices: every setting shows its default, except the
+ * theme, which keeps the one cached in the browser (theme/useThemeSync.ts).
  */
 export const PreferenceKeys = {
   NotificationsEnabled: "notifications.enabled",
@@ -22,6 +23,7 @@ export const PreferenceKeys = {
   ChatSidebarOpen: "chat.sidebar-open",
   ChatSidebarWidthBubble: "chat.sidebar-width.bubble",
   ChatSidebarWidthPage: "chat.sidebar-width.page",
+  Theme: "appearance.theme",
 } as const;
 
 /**
@@ -50,6 +52,8 @@ const BROWSER_KEYS: Record<string, string> = {
 const service = async () => (await import("../services/auth")).preferencesService;
 
 interface State {
+  /** The read failed, so the server's values are unknown. */
+  failed?: boolean;
   loaded: boolean;
   values: Readonly<Record<string, string>>;
 }
@@ -126,7 +130,7 @@ export async function loadPreferences(): Promise<void> {
     console.error("Failed to load preferences:", error);
     // Without the server's answer nothing is known to be missing there, so the
     // browser's copies stay where they are for the next sign-in to carry over.
-    if (mine === generation) publish({ loaded: true, values: state.values });
+    if (mine === generation) publish({ loaded: true, failed: true, values: state.values });
     return;
   }
   if (mine !== generation) return;
@@ -200,6 +204,11 @@ export function seedPreferences(values: Record<string, string> = {}): void {
 /** The user's value for a key, kept live as it changes; undefined when unset. */
 export function usePreference(key: string): string | undefined {
   return useSyncExternalStore(subscribePreferences, () => state.values[key]);
+}
+
+/** Whether the server's answer is in: loaded, and not by a read that failed. */
+export function usePreferencesRead(): boolean {
+  return useSyncExternalStore(subscribePreferences, () => state.loaded && !state.failed);
 }
 
 /** Whether the user's preferences have been read since they signed in. */

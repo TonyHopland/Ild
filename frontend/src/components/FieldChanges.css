@@ -2,7 +2,7 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.75rem;
   line-height: 1.45;
-  background: #1e1e1e;
+  background: var(--surface);
   border-radius: 4px;
   max-height: 16rem;
   overflow: auto;
@@ -26,13 +26,13 @@
 }
 
 .edit-proposal-diff-add {
-  background: rgba(46, 160, 67, 0.12);
-  color: #56d364;
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success-text);
 }
 
 .edit-proposal-diff-del {
-  background: rgba(248, 81, 73, 0.11);
-  color: #f85149;
+  background: color-mix(in srgb, var(--danger) 11%, transparent);
+  color: var(--danger-text);
 }
 
 .edit-proposal-tags {
@@ -45,17 +45,17 @@
   font-size: 0.7rem;
   padding: 0.1rem 0.4rem;
   border-radius: 0.25rem;
-  background: #2d2d44;
-  color: #a0a0b0;
+  background: var(--surface-3);
+  color: var(--text-2);
 }
 
 .edit-proposal-tag--added {
-  background: rgba(46, 160, 67, 0.2);
-  color: #56d364;
+  background: color-mix(in srgb, var(--success) 20%, transparent);
+  color: var(--success-text);
 }
 
 .edit-proposal-tag--removed {
-  background: rgba(248, 81, 73, 0.18);
-  color: #f85149;
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  color: var(--danger-text);
   text-decoration: line-through;
 }

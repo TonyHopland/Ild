@@ -280,10 +280,10 @@ export default function PackageFeedsSettings() {
 
       <style>{`
         .feed-banner {
-          background-color: #3b2f12;
-          border: 1px solid #a16207;
+          background-color: var(--attention-soft);
+          border: 1px solid var(--attention-border);
           border-radius: 0.375rem;
-          color: #fde68a;
+          color: var(--attention-text);
           font-size: 0.8rem;
           padding: 0.5rem 0.75rem;
           margin-bottom: 1rem;
@@ -292,18 +292,18 @@ export default function PackageFeedsSettings() {
         .feed-table th {
           text-align: left;
           font-weight: 500;
-          color: #707090;
+          color: var(--text-3);
           font-size: 0.7rem;
           text-transform: uppercase;
           letter-spacing: 0.05em;
           padding: 0 0.4rem 0.35rem;
         }
-        .feed-table td { padding: 0.45rem 0.4rem; border-top: 1px solid #2d2d44; color: #c0c0d0; vertical-align: top; }
+        .feed-table td { padding: 0.45rem 0.4rem; border-top: 1px solid var(--border); color: var(--text-2); vertical-align: top; }
         .feed-url { font-family: monospace; word-break: break-all; }
         .feed-hint { font-family: monospace; white-space: nowrap; }
         .feed-actions { text-align: right; white-space: nowrap; }
-        .feed-actions .btn { padding: 0.25rem 0.6rem; font-size: 0.75rem; background-color: #2d2d44; color: #c0c0d0; margin-left: 0.35rem; }
-        .feed-actions .btn:hover { background-color: #3a3a5c; }
+        .feed-actions .btn { padding: 0.25rem 0.6rem; font-size: 0.75rem; background-color: var(--surface-3); color: var(--text-2); margin-left: 0.35rem; }
+        .feed-actions .btn:hover { background-color: var(--surface-hover); }
         .feed-form-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem; }
       `}</style>
     </>

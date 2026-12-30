@@ -53,7 +53,7 @@
 
 .permissions-option.is-selected {
   background: var(--accent);
-  color: var(--on-fill);
+  color: var(--on-accent);
   font-weight: 600;
 }
 

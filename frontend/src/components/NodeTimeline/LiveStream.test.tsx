@@ -4,6 +4,7 @@ import { render, screen, cleanup, act } from "@testing-library/react";
 // Capture the xterm instance the component creates so we can assert on writes.
 const writes: string[] = [];
 const terminalMock = {
+  options: {} as { theme?: { background?: string } },
   loadAddon: vi.fn(),
   open: vi.fn(),
   write: vi.fn((s: string) => writes.push(s)),
@@ -26,6 +27,7 @@ vi.mock("@xterm/addon-fit", () => ({
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 
 import LiveStream from "./LiveStream";
+import { setPreviewTheme } from "../../theme/applyTheme";
 
 afterEach(() => {
   cleanup();
@@ -38,6 +40,17 @@ describe("LiveStream", () => {
     render(<LiveStream text="" />);
     expect(screen.getByText("Waiting for output...")).toBeTruthy();
     expect(terminalMock.open).not.toHaveBeenCalled();
+  });
+
+  test("keeps an open terminal in the theme's colours", () => {
+    document.documentElement.style.setProperty("--terminal-bg", "#000001");
+    render(<LiveStream text="hello" />);
+    expect(terminalMock.options.theme?.background).toBe("#000001");
+
+    act(() => setPreviewTheme({ preset: "forest" }));
+
+    expect(terminalMock.options.theme?.background).not.toBe("#000001");
+    act(() => setPreviewTheme(null));
   });
 
   test("mounts a read-only terminal and writes the initial output once text arrives", () => {

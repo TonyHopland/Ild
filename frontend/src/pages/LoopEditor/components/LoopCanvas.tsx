@@ -248,8 +248,8 @@ export function LoopCanvas({
                   pannable
                   zoomable
                   nodeColor={miniMapColor}
-                  bgColor="#151526"
-                  maskColor="rgba(10, 10, 20, 0.7)"
+                  bgColor="var(--surface)"
+                  maskColor="color-mix(in srgb, var(--bg) 70%, transparent)"
                   className="loop-minimap"
                 />
                 <LoopHighlightLayer />

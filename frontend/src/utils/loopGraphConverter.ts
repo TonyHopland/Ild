@@ -231,10 +231,10 @@ export function templateToEdges(template: Pick<LoopTemplate, "edges">): Edge[] {
   return template.edges.map((edge) => {
     const strokeStyle =
       edge.edgeType === EdgeType.OnSuccess
-        ? { stroke: "#10b981" as const }
+        ? { stroke: "var(--edge-success)" as const }
         : edge.edgeType === EdgeType.OnFailure
-          ? { stroke: "#ef4444" as const, strokeDasharray: "8 4" as const }
-          : { stroke: "#f59e0b" as const, strokeDasharray: "4 4" as const };
+          ? { stroke: "var(--edge-failure)" as const, strokeDasharray: "8 4" as const }
+          : { stroke: "var(--edge-custom)" as const, strokeDasharray: "4 4" as const };
 
     // Custom edges read by their name so overlapping outlets stay readable;
     // default/fallback edges keep their fixed role labels.

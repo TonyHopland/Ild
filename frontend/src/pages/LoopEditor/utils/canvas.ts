@@ -30,7 +30,9 @@ export function canvasFingerprintOf(template: LoopTemplate): string {
 }
 
 export function miniMapColor(node: Node): string {
-  return isGroupNode(node) ? "#3b3f5c" : nodeStyleOf((node.data as { type: string }).type).border;
+  return isGroupNode(node)
+    ? "var(--node-group)"
+    : nodeStyleOf((node.data as { type: string }).type).border;
 }
 
 export const paletteItems = [

@@ -5,18 +5,18 @@
   height: 3.25rem;
   border-radius: 50%;
   border: none;
-  background: #6366f1;
-  color: #fff;
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: 1.4rem;
   cursor: grab;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 14px var(--shadow-color);
   z-index: var(--z-chat);
   touch-action: none;
   user-select: none;
 }
 
 .chat-bubble-fab:hover {
-  background: #818cf8;
+  background: var(--accent-hover);
 }
 
 .chat-bubble-fab:active {
@@ -29,7 +29,7 @@
   right: 0.1rem;
   width: 0.8rem;
   height: 0.8rem;
-  border: 2px solid #1e1e30;
+  border: 2px solid var(--border);
 }
 
 /* Shown only during a drag, over the dragged icon, centred on the spot where letting go removes it. */
@@ -54,9 +54,9 @@
 
 .chat-remove-target.is-armed {
   border-style: solid;
-  border-color: #fff;
-  background: #b91c1c;
-  color: #fff;
+  border-color: var(--on-fill);
+  background: var(--danger-fill);
+  color: var(--on-fill);
 }
 
 .chat-removed-notice {
@@ -81,10 +81,10 @@
      can be anchored to the dragged icon and resized. */
   display: flex;
   flex-direction: column;
-  background: #1e1e30;
-  border: 1px solid #2d2d44;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 0.6rem;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 28px var(--shadow-color);
   z-index: var(--z-chat);
   overflow: hidden;
 }
@@ -111,8 +111,8 @@
   bottom: 3px;
   width: 7px;
   height: 7px;
-  border-right: 2px solid #707090;
-  border-bottom: 2px solid #707090;
+  border-right: 2px solid var(--text-3);
+  border-bottom: 2px solid var(--text-3);
 }
 
 .chat-panel-header {
@@ -120,8 +120,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 0.6rem 0.85rem;
-  background: #2a2a40;
-  border-bottom: 1px solid #2d2d44;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
   cursor: move;
   touch-action: none;
   user-select: none;
@@ -142,7 +142,7 @@
 
 .chat-panel-title {
   font-weight: 600;
-  color: #e0e0e0;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -157,19 +157,19 @@
 .chat-link-btn {
   background: transparent;
   border: none;
-  color: #a0a0b0;
+  color: var(--text-2);
   cursor: pointer;
   font-size: 0.85rem;
   padding: 0.15rem 0.35rem;
 }
 
 .chat-link-btn:hover {
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .chat-error {
-  background: #7f1d1d;
-  color: #fee2e2;
+  background: var(--danger-soft);
+  color: var(--danger-text);
   padding: 0.4rem 0.85rem;
   font-size: 0.85rem;
 }
@@ -180,9 +180,9 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 0.85rem;
-  border-top: 1px solid #3a3a5c;
+  border-top: 1px solid var(--border-strong);
   font-size: 0.85rem;
-  color: #f59e0b;
+  color: var(--attention-text);
 }
 
 .chat-agent-gone .chat-select {
@@ -195,7 +195,7 @@
 }
 
 .chat-agent-gone-error {
-  color: #ef4444;
+  color: var(--danger-text);
 }
 
 .chat-panel-body {
@@ -221,22 +221,22 @@
 }
 
 .chat-muted {
-  color: #707090;
+  color: var(--text-3);
   font-size: 0.85rem;
 }
 
 .chat-field-label {
-  color: #a0a0b0;
+  color: var(--text-2);
   font-size: 0.8rem;
   margin-top: 0.5rem;
 }
 
 .chat-select,
 .chat-input {
-  background: #2a2a40;
-  border: 1px solid #3a3a5c;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
   border-radius: 0.35rem;
-  color: #e0e0e0;
+  color: var(--text);
   padding: 0.45rem 0.55rem;
   font-size: 0.9rem;
 }
@@ -248,10 +248,10 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #2a2a40;
-  border: 1px solid #3a3a5c;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
   border-radius: 0.35rem;
-  color: #ef4444;
+  color: var(--danger-text);
   padding: 0.45rem 0.6rem;
   cursor: pointer;
   line-height: 0;
@@ -262,11 +262,11 @@
 }
 
 .chat-stop-btn:hover {
-  background: #33334d;
+  background: var(--surface-hover);
 }
 
 .chat-stop-btn:focus-visible {
-  outline: 2px solid #6366f1;
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
@@ -290,14 +290,27 @@
 
 .chat-msg-user {
   align-self: flex-end;
-  background: #4338ca;
-  color: #eef;
+  background: var(--accent-strong);
+  color: var(--on-accent);
+}
+
+/* Markdown draws with the page's colours, which do not read on the accent. */
+.chat-msg-user .markdown-body {
+  --text: var(--on-accent);
+  --text-2: var(--on-accent);
+  --text-3: var(--on-accent);
+  --accent-text: var(--on-accent);
+  --attention-text: var(--on-accent);
+  --info: var(--on-accent);
+  --surface: transparent;
+  --surface-sunken: transparent;
+  --border-strong: color-mix(in srgb, var(--on-accent) 40%, transparent);
 }
 
 .chat-msg-assistant {
   align-self: flex-start;
-  background: #2a2a40;
-  color: #e0e0e0;
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .chat-msg-streaming {
@@ -308,7 +321,7 @@
   display: inline-block;
   margin-top: 0.2rem;
   font-size: 0.7rem;
-  color: #fca5a5;
+  color: var(--danger-text);
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }
@@ -326,8 +339,8 @@
   display: flex;
   gap: 0.4rem;
   padding: 0.6rem;
-  border-top: 1px solid #2d2d44;
-  background: #20203250;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 30%, transparent);
 }
 
 .chat-input {
@@ -359,8 +372,8 @@
   flex-shrink: 0;
   padding: 0.6rem;
   overflow-y: auto;
-  border-right: 1px solid #2d2d44;
-  background: #1a1a2a;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
 }
 
 /* One line however tall the list is: the rule above stretches a chat input, which
@@ -389,8 +402,8 @@
   min-width: 1rem;
   padding: 0 0.25rem;
   border-radius: 0.5rem;
-  background: #ef4444;
-  color: #fff;
+  background: var(--danger-fill);
+  color: var(--on-fill);
   font-size: 0.68rem;
   font-weight: 600;
   line-height: 1rem;
@@ -408,16 +421,17 @@
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  color: #fca5a5;
+  color: var(--danger-text);
   font-size: 0.8rem;
 }
 
 .chat-danger {
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .chat-danger:hover {
-  color: #fca5a5;
+  color: var(--danger-text);
+  text-decoration: underline;
 }
 
 .chat-history-list {
@@ -443,7 +457,7 @@
   background: transparent;
   border: none;
   border-radius: 0.35rem;
-  color: #e0e0e0;
+  color: var(--text);
   cursor: pointer;
   text-align: left;
   padding: 0.4rem 0.5rem;
@@ -451,12 +465,16 @@
 }
 
 .chat-history-open:hover {
-  background: #2a2a40;
+  background: var(--surface-2);
 }
 
 .chat-history-open[aria-current="true"] {
-  background: #33335a;
-  box-shadow: inset 2px 0 0 #6366f1;
+  background: var(--surface-hover);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.chat-history-open[aria-current="true"] .chat-history-date {
+  color: var(--text-2);
 }
 
 .chat-history-unread .chat-history-name {
@@ -465,7 +483,7 @@
 
 .chat-starred {
   flex-shrink: 0;
-  color: #facc15;
+  color: var(--attention-text);
   font-size: 0.8rem;
 }
 
@@ -533,17 +551,17 @@
   flex-direction: column;
   min-width: 8.5rem;
   padding: 0.25rem;
-  background: #2a2a40;
-  border: 1px solid #3a3a5c;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
   border-radius: 0.4rem;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 6px 18px var(--shadow-color);
 }
 
 .chat-row-menu-item {
   background: transparent;
   border: none;
   border-radius: 0.3rem;
-  color: #e0e0e0;
+  color: var(--text);
   cursor: pointer;
   font-size: 0.85rem;
   padding: 0.35rem 0.5rem;
@@ -553,11 +571,11 @@
 
 .chat-row-menu-item:hover,
 .chat-row-menu-item:focus-visible {
-  background: #33335a;
+  background: var(--surface-hover);
 }
 
 .chat-row-menu-item.chat-danger {
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .chat-row-menu-item:disabled {
@@ -607,7 +625,7 @@
 }
 
 .chat-history-date {
-  color: #707090;
+  color: var(--text-3);
   font-size: 0.75rem;
 }
 
@@ -637,17 +655,17 @@
 .chat-rename-input {
   flex: 1;
   min-width: 6rem;
-  background: #2a2a40;
-  border: 1px solid #3a3a5c;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
   border-radius: 0.35rem;
-  color: #e0e0e0;
+  color: var(--text);
   padding: 0.3rem 0.45rem;
   font-size: 0.88rem;
 }
 
 .chat-rename-error {
   flex-basis: 100%;
-  color: #f87171;
+  color: var(--danger-text);
   font-size: 0.78rem;
 }
 
@@ -659,7 +677,7 @@
 }
 
 .chat-msg-user .chat-msg-meta {
-  color: color-mix(in srgb, var(--on-fill) 70%, transparent);
+  color: color-mix(in srgb, var(--on-accent) 80%, transparent);
 }
 
 /* A table in a reply keeps short cells whole and scrolls sideways when it is
@@ -718,7 +736,7 @@ textarea.chat-input {
 .chat-sidebar-handle:hover,
 .chat-sidebar-handle:focus-visible,
 .chat-sidebar-handle.is-dragging {
-  background: rgba(99, 102, 241, 0.5);
+  background: color-mix(in srgb, var(--accent) 50%, transparent);
 }
 
 /* A chat says what it may do and whether it follows work items, in the header beside its name and in the list beside its date. */
@@ -728,7 +746,7 @@ textarea.chat-input {
   align-items: center;
   gap: 0.25rem;
   white-space: nowrap;
-  color: #fcd34d;
+  color: var(--attention-text);
 }
 
 .chat-status-icon {
@@ -738,16 +756,16 @@ textarea.chat-input {
 
 .chat-status-icon--follow,
 .chat-status-icon--schedule {
-  color: #a5b4fc;
+  color: var(--accent-text);
 }
 
-/* Reach icons are grey; only editing any work item stands out, in the ILD logo's colour (the middle of its gradient). */
+/* Reach icons are grey; only editing any work item stands out, in the danger tone. */
 .chat-status-icon[data-reach] {
-  color: #b8b8c8;
+  color: var(--text-2);
 }
 
 .chat-status-icon[data-reach="edit-all"] {
-  color: #d97e6c;
+  color: var(--danger-text);
 }
 
 /* The ILD logo: grey when the chat manages runs, in its own colours when it also overrides work item permissions. */
@@ -758,7 +776,7 @@ textarea.chat-input {
 }
 
 .chat-status-icon[data-runs="runs"] .chat-status-flame {
-  background-color: #9a9aac;
+  background-color: var(--text-3);
   mask: url("/ild.svg") center / contain no-repeat;
 }
 
@@ -768,14 +786,14 @@ textarea.chat-input {
 
 /* The settings of the open chat: a toggle above its transcript that opens them over it. */
 .chat-settings {
-  border-bottom: 1px solid #2d2d44;
+  border-bottom: 1px solid var(--border);
   padding: 0.3rem 0.75rem;
   font-size: 0.85rem;
 }
 
 .chat-settings > summary {
   cursor: pointer;
-  color: #a0a0b0;
+  color: var(--text-2);
 }
 
 .chat-settings-body {
@@ -810,9 +828,9 @@ textarea.chat-input {
   max-height: max(0px, calc(100cqh - 2.25rem));
   overflow-y: auto;
   padding: 0 0.75rem;
-  background: #1e1e30;
-  border-bottom: 1px solid #3d3d5c;
-  box-shadow: 0 10px 18px rgba(0, 0, 0, 0.5);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-strong);
+  box-shadow: 0 10px 18px var(--shadow-color);
 }
 
 .chat-listed-item {
@@ -825,7 +843,7 @@ textarea.chat-input {
 
 .chat-listed-id {
   font-weight: 600;
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .chat-listed-title {
@@ -841,7 +859,7 @@ textarea.chat-input {
 
 .chat-listed-gone .chat-listed-title {
   font-style: italic;
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .chat-listed-item .dependency-remove-btn {
@@ -864,7 +882,7 @@ textarea.chat-input {
   padding: 0;
   max-height: 11rem;
   overflow-y: auto;
-  border: 1px solid #3a3a5c;
+  border: 1px solid var(--border-strong);
   border-radius: 0.35rem;
 }
 
@@ -872,26 +890,26 @@ textarea.chat-input {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-  background: #2a2a40;
-  color: #e0e0e0;
+  background: var(--surface-2);
+  color: var(--text);
   padding: 0.35rem 0.5rem;
   cursor: pointer;
   font-size: 0.82rem;
 }
 
 .chat-picker-result:hover {
-  background: #3a3a5c;
+  background: var(--surface-hover);
 }
 
 /* The result Enter picks. */
 .chat-picker-result[aria-selected="true"] {
-  background: #4b4b8f;
-  box-shadow: inset 3px 0 0 #a5b4fc;
-  color: #fff;
+  background: var(--surface-selected);
+  box-shadow: inset 3px 0 0 var(--accent-pale);
+  color: var(--text);
 }
 
 .chat-picker-result[aria-selected="true"] .chat-picker-status {
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .chat-picker-id {
@@ -910,13 +928,13 @@ textarea.chat-input {
 .chat-picker-status {
   flex-shrink: 0;
   font-size: 0.7rem;
-  color: #a0a0b0;
+  color: var(--text-2);
 }
 
 /* A line in the transcript saying what the operator changed, and when. */
 .chat-setting-change {
   align-self: center;
-  color: #a0a0b0;
+  color: var(--text-2);
   font-size: 0.78rem;
   text-align: center;
   padding: 0.15rem 0.5rem;
@@ -926,8 +944,8 @@ textarea.chat-input {
 .chat-msg-event {
   align-self: stretch;
   background: transparent;
-  border: 1px dashed #4a4a68;
-  color: #b8b8c8;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-2);
   font-size: 0.82rem;
 }
 
@@ -941,5 +959,5 @@ textarea.chat-input {
 
 .chat-start-hint {
   padding: 0.85rem;
-  border-top: 1px solid #2a2a40;
+  border-top: 1px solid var(--border);
 }

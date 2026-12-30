@@ -1072,10 +1072,10 @@ export default function NetworkSettings() {
 
       <style>{`
         .net-banner {
-          background-color: #3b2f12;
-          border: 1px solid #a16207;
+          background-color: var(--attention-soft);
+          border: 1px solid var(--attention-border);
           border-radius: 0.375rem;
-          color: #fde68a;
+          color: var(--attention-text);
           font-size: 0.8rem;
           padding: 0.5rem 0.75rem;
         }
@@ -1084,27 +1084,27 @@ export default function NetworkSettings() {
         .net-table th {
           text-align: left;
           font-weight: 500;
-          color: #707090;
+          color: var(--text-3);
           font-size: 0.7rem;
           text-transform: uppercase;
           letter-spacing: 0.05em;
           padding: 0 0.4rem 0.35rem;
         }
-        .net-table td { padding: 0.45rem 0.4rem; border-top: 1px solid #2d2d44; color: #c0c0d0; vertical-align: top; }
+        .net-table td { padding: 0.45rem 0.4rem; border-top: 1px solid var(--border); color: var(--text-2); vertical-align: top; }
         .net-log td { vertical-align: baseline; }
         .net-row-idle { opacity: 0.55; }
-        .net-idle-note { font-size: 0.7rem; color: #707090; margin-left: 0.4rem; }
-        .net-host { font-family: monospace; color: #e0e0e0; }
-        .net-port { color: #707090; }
-        .net-sub { display: block; font-size: 0.72rem; color: #707090; }
+        .net-idle-note { font-size: 0.7rem; color: var(--text-3); margin-left: 0.4rem; }
+        .net-host { font-family: monospace; color: var(--text); }
+        .net-port { color: var(--text-3); }
+        .net-sub { display: block; font-size: 0.72rem; color: var(--text-3); }
         td.net-sub { display: table-cell; }
         .net-sub .net-host { font-size: 0.72rem; }
         .net-count {
           margin-left: 0.4rem;
           padding: 0.05rem 0.35rem;
           border-radius: 999px;
-          background-color: #2d2d44;
-          color: #a0a0b0;
+          background-color: var(--surface-3);
+          color: var(--text-2);
           font-size: 0.7rem;
         }
         .net-pill {
@@ -1115,11 +1115,11 @@ export default function NetworkSettings() {
           text-transform: uppercase;
           letter-spacing: 0.04em;
         }
-        .net-pill-whitelist { background-color: #14342a; color: #4ade80; }
-        .net-pill-blacklist { background-color: #3a1c1c; color: #f87171; }
+        .net-pill-whitelist { background-color: var(--success-soft); color: var(--success-text); }
+        .net-pill-blacklist { background-color: var(--danger-soft); color: var(--danger-text); }
         .net-actions { text-align: right; white-space: nowrap; }
-        .net-actions .btn { padding: 0.25rem 0.6rem; font-size: 0.75rem; background-color: #2d2d44; color: #c0c0d0; }
-        .net-actions .btn:hover { background-color: #3a3a5c; }
+        .net-actions .btn { padding: 0.25rem 0.6rem; font-size: 0.75rem; background-color: var(--surface-3); color: var(--text-2); }
+        .net-actions .btn:hover { background-color: var(--surface-hover); }
         .net-actions .btn + .btn { margin-left: 0.4rem; }
         .net-allow { max-width: 44rem; }
         .net-allow .net-host { overflow-wrap: anywhere; }
@@ -1128,11 +1128,11 @@ export default function NetworkSettings() {
         @media (max-width: 767px) {
           .net-allow thead { display: none; }
           .net-allow tbody, .net-allow tbody td { display: block; }
-          .net-allow tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr); border-top: 1px solid #2d2d44; padding: 0.3rem 0; }
+          .net-allow tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr); border-top: 1px solid var(--border); padding: 0.3rem 0; }
           .net-allow tbody td { grid-column: 2; border: 0; padding-block: 0.15rem; }
           .net-allow tbody td:first-child { grid-column: 1; grid-row: 1 / span 4; }
         }
-        .net-add { margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px solid #2d2d44; }
+        .net-add { margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px solid var(--border); }
         .net-add-row { display: flex; gap: 0.5rem; align-items: center; }
         .net-add-row > input[type="text"] { flex: 1 1 16rem; min-width: 0; }
         .net-add-row > select { flex: 0 1 14rem; }
@@ -1145,28 +1145,28 @@ export default function NetworkSettings() {
         @media (max-width: 767px) {
           .net-toolbar input[type="search"] { flex-basis: 100%; }
         }
-        .net-group-toggle { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; color: #a0a0b0; }
+        .net-group-toggle { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; color: var(--text-2); }
         .net-decision { font-size: 0.75rem; }
-        .net-decision-blocked { color: #f87171; }
-        .net-decision-allowed { color: #4ade80; }
-        .net-decision-advisory { color: #a0a0b0; }
-        .net-forward-ok { color: #4ade80; }
-        .net-forward-warn { color: #fbbf24; }
-        .net-forward-blocked { color: #f87171; }
+        .net-decision-blocked { color: var(--danger-text); }
+        .net-decision-allowed { color: var(--success-text); }
+        .net-decision-advisory { color: var(--text-2); }
+        .net-forward-ok { color: var(--success-text); }
+        .net-forward-warn { color: var(--attention-text); }
+        .net-forward-blocked { color: var(--danger-text); }
         .net-port-input { width: 6rem; flex: 0 0 auto; }
         .net-forward-add { align-items: flex-end; flex-wrap: wrap; }
         .net-field { display: flex; flex: 1 1 11rem; flex-direction: column; gap: 0.25rem; min-width: 0; }
         .net-field-destination { flex: 2 1 16rem; }
         .net-field-local { flex: 0 0 auto; }
         .net-field-label {
-          color: #707090;
+          color: var(--text-3);
           font-size: 0.7rem;
           text-transform: uppercase;
           letter-spacing: 0.05em;
         }
         .net-field-pair { display: flex; gap: 0.35rem; align-items: center; }
         .net-host-input { flex: 1 1 auto; min-width: 0; }
-        .net-field-sep, .net-fixed-host { font-family: monospace; color: #707090; }
+        .net-field-sep, .net-fixed-host { font-family: monospace; color: var(--text-3); }
       `}</style>
     </>
   );

@@ -11,12 +11,12 @@
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #9ca3af;
+  color: var(--text-2);
 }
 
 .node-events-list {
   font-size: 0.8rem;
-  color: #9ca3af;
+  color: var(--text-2);
   max-height: 200px;
   overflow-y: auto;
 }
@@ -32,7 +32,7 @@
 .edge-arrow-line {
   width: 2px;
   height: 1rem;
-  background-color: #6b7280;
+  background-color: var(--neutral-fill);
 }
 
 .edge-arrow-badge {
@@ -54,7 +54,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.25rem 0;
-  border-bottom: 1px solid #1f2937;
+  border-bottom: 1px solid var(--border-strong);
 }
 
 .node-event-item:last-child {
@@ -82,19 +82,19 @@
 
 .node-event-time {
   font-size: 0.65rem;
-  color: #6b7280;
+  color: var(--text-3);
   flex-shrink: 0;
 }
 
 .node-events-empty {
-  color: #6b7280;
+  color: var(--text-3);
   font-style: italic;
   font-size: 0.8rem;
 }
 
 .livestream-container {
-  background: #030711;
-  border: 1px solid #1f2937;
+  background: var(--terminal-bg);
+  border: 1px solid var(--border-strong);
   border-radius: 0.25rem;
   box-sizing: content-box;
   padding: 0.5rem;
@@ -114,7 +114,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #6b7280;
+  color: var(--text-3);
   font-style: italic;
   font-size: 0.8rem;
 }

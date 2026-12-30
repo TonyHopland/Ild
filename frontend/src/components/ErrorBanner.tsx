@@ -9,8 +9,8 @@ export default function ErrorBanner({ message, onDismiss }: ErrorBannerProps) {
     <div
       role="alert"
       style={{
-        backgroundColor: "#7f1d1d",
-        color: "#fee2e2",
+        backgroundColor: "var(--danger-soft)",
+        color: "var(--danger-text)",
         padding: "0.75rem 1rem",
         borderRadius: "0.375rem",
         margin: "0.5rem 0",

@@ -194,6 +194,9 @@ export const Question: Story = {
     const approve = await inDetail.findByRole("button", { name: "Approve" });
     await expect(approve).toHaveClass("btn-primary");
     await expect(approve).toHaveAccessibleDescription("→ Develop");
+    // The mark keeps the see-through fill that reads on the button's own colour.
+    const mark = approve.querySelector("kbd")!;
+    await expect(getComputedStyle(mark).backgroundColor).toMatch(/\/ 0\.\d+\)$/);
     await expect(inDetail.getByRole("button", { name: "Needs Work" })).toHaveAccessibleDescription(
       "→ Plan",
     );

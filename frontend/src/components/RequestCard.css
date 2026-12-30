@@ -1,17 +1,17 @@
 .proposal-card {
-  background: #22223a;
-  border: 1px solid #3a3a5c;
-  border-left: 3px solid #d97706;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--attention-border);
   border-radius: 0.375rem;
   padding: 0.6rem 0.75rem;
   margin-bottom: 0.6rem;
   font-size: 0.8rem;
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 /* The card a link or the chat list's mark has just scrolled to. Neither property moves anything. */
 .proposal-card[data-revealed] {
-  outline: 2px solid #f59e0b;
+  outline: 2px solid var(--attention);
   outline-offset: 2px;
   animation: proposal-revealed 2s ease-out;
 }
@@ -19,10 +19,10 @@
 @keyframes proposal-revealed {
   0%,
   50% {
-    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.35);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--attention) 35%, transparent);
   }
   100% {
-    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0);
+    box-shadow: 0 0 0 6px transparent;
   }
 }
 
@@ -34,13 +34,13 @@
 
 .proposal-card--approved,
 .proposal-card--applied {
-  border-left-color: #059669;
+  border-left-color: var(--success-border);
 }
 
 .proposal-card--rejected,
 .proposal-card--stale,
 .proposal-card--superseded {
-  border-left-color: #6b6b85;
+  border-left-color: var(--border-strong);
 }
 
 .proposal-header {
@@ -66,12 +66,12 @@
 }
 
 a.proposal-heading {
-  color: #a5b4fc;
+  color: var(--accent-text);
 }
 
 .proposal-kind {
   font-size: 0.675rem;
-  color: #a0a0b0;
+  color: var(--text-2);
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }
@@ -84,51 +84,51 @@ a.proposal-heading {
   border-radius: 0.25rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  background: #2d2a1a;
-  color: #fbbf24;
+  background: var(--attention-soft);
+  color: var(--attention-text);
 }
 
 .proposal-status--approved,
 .proposal-status--applied {
-  background: #1a2d2a;
-  color: #34d399;
+  background: var(--success-soft);
+  color: var(--success-text);
 }
 
 .proposal-status--rejected {
-  background: #2d1a1a;
-  color: #f87171;
+  background: var(--danger-soft);
+  color: var(--danger-text);
 }
 
 .proposal-status--stale,
 .proposal-status--superseded {
-  background: #2d2d44;
-  color: #a0a0b0;
+  background: var(--surface-3);
+  color: var(--text-2);
 }
 
 .proposal-rationale {
   margin: 0 0 0.5rem;
-  color: #c0c0d0;
+  color: var(--text-2);
   font-style: italic;
 }
 
 .proposal-empty {
   margin: 0;
-  color: #a0a0b0;
+  color: var(--text-2);
   font-style: italic;
 }
 
 .proposal-reason {
   margin: 0.5rem 0 0;
-  color: #c0c0d0;
+  color: var(--text-2);
 }
 
 .proposal-source {
   margin-top: 0.5rem;
-  color: #a0a0b0;
+  color: var(--text-2);
 }
 
 .proposal-source a {
-  color: #a5b4fc;
+  color: var(--accent-text);
 }
 
 .proposal-actions {
@@ -146,7 +146,7 @@ a.proposal-heading {
 
 .proposal-error {
   margin: 0.4rem 0 0;
-  color: #f87171;
+  color: var(--danger-text);
 }
 .edit-proposal-fields {
   display: grid;
@@ -156,7 +156,7 @@ a.proposal-heading {
 }
 
 .edit-proposal-fields dt {
-  color: #7f849c;
+  color: var(--text-3);
 }
 
 .edit-proposal-fields dd {
@@ -187,12 +187,12 @@ a.proposal-heading {
 }
 
 .edit-proposal-old {
-  color: #f85149;
+  color: var(--danger-text);
   text-decoration: line-through;
 }
 
 .edit-proposal-new {
-  color: #56d364;
+  color: var(--success-text);
 }
 
 .edit-proposal-cleared {
@@ -200,13 +200,13 @@ a.proposal-heading {
 }
 .gv-proposal-new {
   margin: 0 0 0.35rem;
-  color: #56d364;
+  color: var(--success-text);
   font-weight: 600;
 }
 
 .request-subject {
   margin: 0 0 0.4rem;
-  color: #c0c0d0;
+  color: var(--text-2);
 }
 
 .proposal-reject-text {
@@ -240,21 +240,21 @@ a.proposal-heading {
 
 .open-pr-edit-tabs button {
   background: none;
-  border: 1px solid #3a3a5c;
+  border: 1px solid var(--border-strong);
   border-radius: 0.25rem;
-  color: #a0a0b0;
+  color: var(--text-2);
   font-size: 0.75rem;
   padding: 0.1rem 0.5rem;
   cursor: pointer;
 }
 
 .open-pr-edit-tabs button.active {
-  background: #2d2d44;
-  color: #e0e0e0;
+  background: var(--surface-3);
+  color: var(--text);
 }
 
 .open-pr-edit-preview {
-  border: 1px solid #3a3a5c;
+  border: 1px solid var(--border-strong);
   border-radius: 0.25rem;
   padding: 0.4rem 0.6rem;
   min-height: 4rem;
@@ -263,7 +263,7 @@ a.proposal-heading {
 .open-pr-approved-as {
   margin-top: 0.5rem;
   padding-top: 0.4rem;
-  border-top: 1px dashed #3a3a5c;
+  border-top: 1px dashed var(--border-strong);
 }
 
 /* A finger needs more than the compact desktop buttons: 44px high, with room between them. */

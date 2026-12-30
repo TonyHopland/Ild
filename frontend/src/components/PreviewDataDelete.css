@@ -14,10 +14,10 @@
 
 .preview-data-delete-hint {
   font-size: 0.75rem;
-  color: #a0a0b0;
+  color: var(--text-2);
 }
 
 .preview-data-delete-error {
   font-size: 0.75rem;
-  color: #f87171;
+  color: var(--danger-text);
 }

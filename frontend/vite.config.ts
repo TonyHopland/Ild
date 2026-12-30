@@ -38,6 +38,9 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
+    // Lowered for older browsers, React Flow's light-dark() follows the computer's light or dark
+    // setting and ignores the theme's color-scheme.
+    cssTarget: ["chrome123", "edge123", "firefox120", "safari17.5"],
     rolldownOptions: {
       // userPreferences.ts imports the auth service dynamically so a test setup file can seed the
       // store before a test's mocks are in place, not to split a chunk; skip that one warning only.
@@ -87,7 +90,16 @@ export default defineConfig({
           setupFiles: ["./src/test-setup.ts", "./src/test-setup.dom.ts"],
         },
       },
-      { extends: true, test: { name: "node", environment: "node", include: ["src/**/*.test.ts"] } },
+      {
+        extends: true,
+        test: {
+          name: "node",
+          environment: "node",
+          include: ["src/**/*.test.ts"],
+          // Vitest blanks stylesheets unless told otherwise, and tests here read them (?raw).
+          css: { include: /./ },
+        },
+      },
       // Every story is a test in headless Chrome; its play function is what it checks.
       {
         plugins: [storybookTest({ configDir: ".storybook" })],

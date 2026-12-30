@@ -44,28 +44,28 @@ export default function LoopGroupNode({ data }: NodeProps) {
         position={Position.Left}
         id="target-handle"
         isConnectable={false}
-        style={{ background: "#555", borderColor: "#777" }}
+        style={{ background: "var(--handle)", borderColor: "var(--handle-border)" }}
       />
       <Handle
         type="source"
         position={Position.Right}
         id="success"
         isConnectable={false}
-        style={{ background: "#10b981", borderColor: "#059669" }}
+        style={{ background: "var(--edge-success)", borderColor: "var(--success-border)" }}
       />
       <Handle
         type="source"
         position={Position.Bottom}
         id="fail"
         isConnectable={false}
-        style={{ background: "#ef4444", borderColor: "#dc2626" }}
+        style={{ background: "var(--edge-failure)", borderColor: "var(--danger)" }}
       />
       <Handle
         type="source"
         position={Position.Top}
         id="respond"
         isConnectable={false}
-        style={{ background: "#f59e0b", borderColor: "#d97706" }}
+        style={{ background: "var(--edge-custom)", borderColor: "var(--attention-border)" }}
       />
       <div className="loop-group-header loop-group-drag">
         {renaming ? (

@@ -159,7 +159,7 @@ export const Inline: Story = {
     await expect(rows).toHaveLength(1);
     const inline = status.querySelector(".chat-working-dot")!;
     await expect(look(inline)).toEqual(look(rows[0]));
-    await expect(look(inline)[3]).toBe("rgb(112, 112, 144)");
+    await expect(look(inline)[3]).toBe("rgb(154, 154, 179)");
   },
 };
 

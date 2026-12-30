@@ -2,21 +2,21 @@ import { EventLogEntry } from "../../types";
 import "./NodeTimeline.css";
 
 const eventTypeColors: Record<string, string> = {
-  NodeStarted: "#3b82f6",
-  NodeCompleted: "#22c55e",
-  NodeFailed: "#ef4444",
-  EdgeTraversed: "#a855f7",
-  LoopRunStarted: "#3b82f6",
-  LoopRunCompleted: "#22c55e",
-  LoopRunFailed: "#ef4444",
-  LoopRunCancelled: "#6b7280",
-  HumanFeedbackRequested: "#f59e0b",
-  HumanFeedbackReceived: "#22c55e",
-  RecoveryTriggered: "#f59e0b",
-  VariableSet: "#06b6d4",
-  NodeRetrying: "#f59e0b",
-  ResumeFellBackToRetry: "#f59e0b",
-  Error: "#ef4444",
+  NodeStarted: "var(--info-text)",
+  NodeCompleted: "var(--success-text)",
+  NodeFailed: "var(--danger-text)",
+  EdgeTraversed: "var(--violet-text)",
+  LoopRunStarted: "var(--info-text)",
+  LoopRunCompleted: "var(--success-text)",
+  LoopRunFailed: "var(--danger-text)",
+  LoopRunCancelled: "var(--text-3)",
+  HumanFeedbackRequested: "var(--attention-text)",
+  HumanFeedbackReceived: "var(--success-text)",
+  RecoveryTriggered: "var(--attention-text)",
+  VariableSet: "var(--chart-cost)",
+  NodeRetrying: "var(--attention-text)",
+  ResumeFellBackToRetry: "var(--attention-text)",
+  Error: "var(--danger-text)",
 };
 
 interface NodeEventsSectionProps {
@@ -29,7 +29,7 @@ export default function NodeEventsSection({ events }: NodeEventsSectionProps) {
   return (
     <div className="node-events-list">
       {events.map((event) => {
-        const color = eventTypeColors[event.eventType] ?? "#6b7280";
+        const color = eventTypeColors[event.eventType] ?? "var(--text-3)";
         return <EventItem key={event.id} event={event} color={color} />;
       })}
     </div>

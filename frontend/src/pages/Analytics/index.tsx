@@ -193,7 +193,10 @@ function TemplateCard({ t }: { t: TemplateAnalytics }) {
         <span className="analytics-bar-track">
           <span
             className="analytics-bar-fill"
-            style={{ width: `${Math.round(t.successRate * 100)}%`, backgroundColor: "#22c55e" }}
+            style={{
+              width: `${Math.round(t.successRate * 100)}%`,
+              backgroundColor: "var(--success)",
+            }}
           />
         </span>
         <span className="analytics-success-pct">
@@ -457,7 +460,7 @@ export default function Analytics() {
                         value={c.totalCostUsd}
                         max={maxCost}
                         text={formatCost(c.totalCostUsd) ?? "—"}
-                        tone="#14b8a6"
+                        tone="var(--chart-cost)"
                       />
                     ))}
                 </section>

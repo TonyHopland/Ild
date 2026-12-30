@@ -6,10 +6,10 @@
 .prompt-editor-textarea {
   width: 100%;
   padding: 0.375rem 0.5rem;
-  background: #1a1a2e;
-  border: 1px solid #2d2d44;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 0.25rem;
-  color: #e0e0e0;
+  color: var(--text);
   font-size: 0.8rem;
   outline: none;
   resize: vertical;
@@ -17,7 +17,7 @@
 }
 
 .prompt-editor-textarea:focus {
-  border-color: #6366f1;
+  border-color: var(--accent);
 }
 
 .prompt-suggestions-list {
@@ -28,12 +28,12 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  background: #1e1e30;
-  border: 1px solid #6366f1;
+  background: var(--surface);
+  border: 1px solid var(--accent);
   border-radius: 0.25rem;
   max-height: 180px;
   overflow-y: auto;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 12px var(--shadow-color);
 }
 
 .prompt-suggestion-item {
@@ -46,21 +46,21 @@
 }
 
 .prompt-suggestion-item:hover {
-  background: #2d2d44;
+  background: var(--surface-3);
 }
 
 .prompt-suggestion-item.selected {
-  background: #2d2d44;
+  background: var(--surface-3);
 }
 
 .prompt-suggestion-key {
   font-size: 0.75rem;
   font-weight: 600;
-  color: #a78bfa;
+  color: var(--violet-text);
   font-family: monospace;
 }
 
 .prompt-suggestion-desc {
   font-size: 0.65rem;
-  color: #707090;
+  color: var(--text-3);
 }

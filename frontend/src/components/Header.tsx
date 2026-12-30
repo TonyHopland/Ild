@@ -110,7 +110,7 @@ export default function Header() {
           gap: 0.5rem;
           font-size: 1.25rem;
           font-weight: 700;
-          color: #e0e0e0;
+          color: var(--text);
           text-decoration: none;
         }
 
@@ -145,7 +145,7 @@ export default function Header() {
           white-space: nowrap;
           padding: 0.5rem 1rem;
           border-radius: 0.375rem;
-          color: #a0a0b0;
+          color: var(--text-2);
           text-decoration: none;
           font-size: 0.875rem;
           transition: all 0.15s ease;
@@ -155,18 +155,18 @@ export default function Header() {
            padding box, and the nav has no padding, so a ring drawn outward
            would lose its top and bottom edges. */
         .nav-link:focus-visible {
-          outline: 2px solid #6366f1;
+          outline: 2px solid var(--accent);
           outline-offset: -2px;
         }
 
         .nav-link:hover {
-          color: #e0e0e0;
-          background-color: #2d2d44;
+          color: var(--text);
+          background-color: var(--surface-3);
         }
 
         .nav-link.active {
-          color: #fff;
-          background-color: #3a3a5c;
+          color: var(--text);
+          background-color: var(--surface-hover);
         }
 
         .nav-badge {
@@ -174,8 +174,8 @@ export default function Header() {
           min-width: 1rem;
           padding: 0 0.3rem;
           border-radius: 0.5rem;
-          background: #b91c1c;
-          color: #fff;
+          background: var(--danger-fill);
+          color: var(--on-fill);
           font-size: 0.7rem;
           font-weight: 600;
           line-height: 1rem;

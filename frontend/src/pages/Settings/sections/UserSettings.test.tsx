@@ -9,6 +9,7 @@ import {
   PreferenceKeys,
   clearPreferences,
   seedPreferences,
+  loadPreferences,
 } from "../../../utils/userPreferences";
 
 afterEach(() => {
@@ -257,5 +258,21 @@ describe("User settings preferences before they load", () => {
     act(() => seedPreferences({ [PreferenceKeys.NotificationsEnabled]: "false" }));
     const toggle = screen.getByRole("checkbox", { name: /browser notifications/i });
     expect((toggle as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe("User settings appearance", () => {
+  test("offers no theme while the stored one could not be read", async () => {
+    vi.spyOn(authServices.authService, "getSessions").mockResolvedValue([]);
+    vi.spyOn(authServices.preferencesService, "getAll").mockRejectedValue(new Error("offline"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    clearPreferences();
+    render(<UserSettings />);
+
+    await act(() => loadPreferences());
+
+    expect(screen.getByText(/could not be read/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Default" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Customize colours" })).toBeNull();
   });
 });

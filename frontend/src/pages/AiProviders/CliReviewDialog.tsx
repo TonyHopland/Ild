@@ -114,30 +114,30 @@ export default function CliReviewDialog({
         .cli-review {
           font-size: 0.8rem;
           line-height: 1.5;
-          color: #c0c0d0;
+          color: var(--text-2);
           overflow-wrap: anywhere;
         }
         .cli-review h3 {
           margin: 0.75rem 0 0.25rem;
           font-size: 0.8rem;
-          color: #e0e0e0;
+          color: var(--text);
         }
         .cli-review section:first-child h3 { margin-top: 0; }
         .cli-review p { margin: 0; }
         .cli-review ul { margin: 0; padding-left: 1.25rem; }
         .cli-review li + li { margin-top: 0.5rem; }
         .cli-review-value { display: flex; gap: 0.5rem; align-items: baseline; margin-top: 0.25rem; }
-        .cli-review-value span { flex: none; width: 2rem; color: #a0a0b0; }
+        .cli-review-value span { flex: none; width: 2rem; color: var(--text-2); }
         .cli-review-value code { flex: 1; min-width: 0; }
         .cli-review code {
           display: block;
           padding: 0.125rem 0.375rem;
           border-radius: 0.25rem;
-          background-color: #15151e;
+          background-color: var(--surface-sunken);
           white-space: pre-wrap;
         }
-        .cli-review ul.cli-review-warnings { margin-top: 0.75rem; color: #f59e0b; }
-        .cli-review .cli-review-error { margin-top: 0.5rem; color: #ef4444; }
+        .cli-review ul.cli-review-warnings { margin-top: 0.75rem; color: var(--attention-text); }
+        .cli-review .cli-review-error { margin-top: 0.5rem; color: var(--danger-text); }
       `}</style>
     </div>
   );
