@@ -221,17 +221,18 @@ export const GroupingTheSelection: Story = {
     const page = within(canvasElement);
     await page.findByTestId("loop-group-develop");
     // Start and Done belong to no group.
-    await userEvent.keyboard("{Control>}");
+    const user = userEvent.setup();
+    await user.keyboard("{Control>}");
     for (const id of ["start", "done"]) {
-      await userEvent.click(canvasElement.querySelector(`.react-flow__node[data-id="${id}"]`)!);
+      await user.click(canvasElement.querySelector(`.react-flow__node[data-id="${id}"]`)!);
     }
-    await userEvent.keyboard("{/Control}");
-    await userEvent.click(page.getByRole("button", { name: "Group" }));
+    await user.keyboard("{/Control}");
+    await user.click(page.getByRole("button", { name: "Group" }));
     await expect(
       page.getByRole("textbox", { name: "Group name" }).closest("form"),
     ).toHaveTextContent("2 nodes");
-    await userEvent.type(page.getByRole("textbox", { name: "Group name" }), "Ends");
-    await userEvent.click(page.getByRole("button", { name: "Create group" }));
+    await user.type(page.getByRole("textbox", { name: "Group name" }), "Ends");
+    await user.click(page.getByRole("button", { name: "Create group" }));
     await expect(await page.findByText("Ends")).toBeVisible();
   },
 };
