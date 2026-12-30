@@ -26,3 +26,42 @@
   line-height: 1;
   cursor: pointer;
 }
+
+.image-lightbox-message {
+  color: var(--on-backdrop);
+  padding: 0 4rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.image-lightbox-step {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--on-backdrop) 70%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--backdrop) 70%, transparent);
+  color: var(--on-backdrop);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.image-lightbox-step[aria-disabled="true"] {
+  border-color: color-mix(in srgb, var(--on-backdrop) 35%, transparent);
+  color: color-mix(in srgb, var(--on-backdrop) 40%, transparent);
+  cursor: default;
+}
+
+.image-lightbox-previous {
+  left: 0.5rem;
+}
+
+.image-lightbox-next {
+  right: 0.5rem;
+}
