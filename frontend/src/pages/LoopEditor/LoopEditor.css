@@ -1886,6 +1886,9 @@
 }
 
 .proposal-count-badge {
+  display: inline-block;
+  height: 0.85rem;
+  line-height: 0.75rem;
   margin-left: 0.4rem;
   padding: 0.05rem 0.4rem;
   border-radius: 999px;

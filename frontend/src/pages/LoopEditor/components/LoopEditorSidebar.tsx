@@ -124,7 +124,7 @@ export function LoopEditorSidebar({
                   {template.name}
                   {template.isArchived && <span className="archived-badge">Archived</span>}
                   {(pendingProposalCounts[template.id] ?? 0) > 0 && (
-                    <span className="proposal-count-badge" title="Pending requests">
+                    <span className="proposal-count-badge count-badge" title="Pending requests">
                       {pendingProposalCounts[template.id]}
                       <span className="proposal-count-badge-label"> pending requests</span>
                     </span>
