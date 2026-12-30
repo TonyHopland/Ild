@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
+using ILD.Core.Documentation;
 using ILD.Tests.Integration;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,12 +12,29 @@ namespace ILD.Tests.RepositoryRules;
 public sealed partial class DocsRuleTests
 {
     [Fact]
-    public void Every_relative_link_leads_to_a_file()
+    public void Every_relative_link_leads_to_a_file_and_to_a_heading_it_has()
         => RepositoryFiles.AssertNone(RepositoryFiles.Markdown().SelectMany(file => Link().Matches(RepositoryFiles.WithoutCodeBlocks(RepositoryFiles.Read(file)))
-            .Select(m => m.Groups[1].Value)
-            .Where(target => !target.Contains(':') && !target.StartsWith('/'))
-            .Where(target => !RepositoryFiles.Exists(Path.Combine(Path.GetDirectoryName(file)!, target)))
-            .Select(target => $"{file} -> {target}")), "These links lead nowhere:");
+            .Select(m => (Path: m.Groups[1].Value, Anchor: m.Groups[2].Value))
+            .Where(link => !link.Path.Contains(':') && !link.Path.StartsWith('/'))
+            .Where(link =>
+            {
+                var target = link.Path.Length == 0 ? file : Path.Combine(Path.GetDirectoryName(file)!, link.Path);
+                return !RepositoryFiles.Exists(target)
+                    || (link.Anchor.Length > 0 && target.EndsWith(".md", StringComparison.Ordinal) && !Anchors(target).Contains(link.Anchor));
+            })
+            .Select(link => $"{file} -> {link.Path}{(link.Anchor.Length > 0 ? "#" : "")}{link.Anchor}")), "These links lead nowhere:");
+
+    private static HashSet<string> Anchors(string file)
+    {
+        var seen = new Dictionary<string, int>();
+        return Heading().Matches(RepositoryFiles.WithoutCodeBlocks(RepositoryFiles.Read(file))).Select(m =>
+        {
+            var slug = UserDocumentation.Slug(LinkText().Replace(m.Groups[1].Value, "$1").Replace("`", "").Trim());
+            var repeat = seen.GetValueOrDefault(slug);
+            seen[slug] = repeat + 1;
+            return repeat == 0 ? slug : $"{slug}-{repeat}";
+        }).ToHashSet();
+    }
 
     [Fact]
     public void The_adr_index_lists_every_adr_and_says_what_became_of_each_missing_number()
@@ -38,10 +56,10 @@ public sealed partial class DocsRuleTests
     {
         var code = string.Join('\n', RepositoryFiles.ProductionSource()
             .Concat(RepositoryFiles.Under("docker-entrypoint-initdb.d", ".sh", ".sql")).Concat(RepositoryFiles.Under("docs/kubernetes", ".yaml"))
-            .Concat(["docker-compose.yml", "Dockerfile", "Dockerfile.WorkItemServer", ".env.example", "entrypoint.sh", "ild.config.json"]).Select(RepositoryFiles.Read));
+            .Concat(["docker-compose.yml", "Dockerfile", "Dockerfile.WorkItemServer", "entrypoint.sh", "ild.config.json"]).Select(RepositoryFiles.Read));
         var known = Variable().Matches(code).Select(m => m.Value).ToHashSet();
 
-        RepositoryFiles.AssertNone(RepositoryFiles.LivingDocs().SelectMany(file => Variable().Matches(RepositoryFiles.Read(file))
+        RepositoryFiles.AssertNone(RepositoryFiles.LivingDocs().Append(".env.example").SelectMany(file => Variable().Matches(RepositoryFiles.Read(file))
             .Select(m => m.Value).Where(name => !known.Contains(name)).Select(name => $"{file}: {name}")),
             "Nothing reads these variables. Remove them from the docs or correct the name:");
     }
@@ -110,8 +128,14 @@ public sealed partial class DocsRuleTests
 
     private static string Shape(string path) => Parameter().Replace(path.Split('?')[0].Trim('/'), "{}").ToLowerInvariant();
 
-    [GeneratedRegex(@"\]\(([^)#\s]+)(?:#[^)\s]*)?\)")]
+    [GeneratedRegex(@"\]\(([^)#\s]*)(?:#([^)\s]*))?\)")]
     private static partial Regex Link();
+
+    [GeneratedRegex(@"^#{1,6} (.+)$", RegexOptions.Multiline)]
+    private static partial Regex Heading();
+
+    [GeneratedRegex(@"\[([^\]]*)\]\([^)]*\)")]
+    private static partial Regex LinkText();
 
     [GeneratedRegex(@"\b(?:ILD|WORKITEM)_[A-Z0-9_]*[A-Z0-9]\b(?![*_])")]
     private static partial Regex Variable();
