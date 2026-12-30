@@ -176,7 +176,7 @@ public class EngineFeedbackResumeTransitionTests
         tracked.PrUrl = PrUrl;
         h.Db.Context.SaveChanges();
         await h.Db.LoopRuns.SetPrCommentLedgerAsync(h.RunId, PrCommentLedgerJson.Serialize(PrCommentLedger.Empty));
-        // The harness shares one context, whose tracked run would not show the ledger just written.
+        // The poller reads through h.Db.LoopRuns, whose tracked run would not show the ledger just written.
         h.Db.Context.ChangeTracker.Clear();
 
         var at = new DateTime(2026, 9, 19, 12, 0, 0, DateTimeKind.Utc);

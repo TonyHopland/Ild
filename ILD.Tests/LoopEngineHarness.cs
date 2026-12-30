@@ -1,6 +1,7 @@
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.Interfaces;
+using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
@@ -70,25 +71,24 @@ internal sealed class LoopEngineHarness : IDisposable
         Registry = new ScriptedExecutorRegistry();
 
         var services = new ServiceCollection();
-        services.AddSingleton(Db.Context);
-        services.AddSingleton<ILoopRunStore>(Db.LoopRuns);
-        services.AddSingleton<ILoopTemplateStore>(Db.LoopTemplates);
-        services.AddSingleton<IEventLogStore>(Db.EventLogs);
-        services.AddSingleton<IGlobalVariableStore>(Db.GlobalVariables);
-        services.AddSingleton<IPackageFeedResolver>(new PackageFeedResolver(Db.PackageFeeds, NullLogger<PackageFeedResolver>.Instance));
+        // A context per scope, each on its own connection, as in production: a drive
+        // and the call that halts it use the database from different threads.
+        services.AddScoped(_ => Db.OnOwnConnection());
+        services.AddDataStores();
+        services.AddScoped<IPackageFeedResolver>(sp => new PackageFeedResolver(
+            sp.GetRequiredService<IPackageFeedStore>(), NullLogger<PackageFeedResolver>.Instance));
         // The engine resolves IEventLogService optionally; register it so node and
         // edge-traversal events are written exactly as they are in production.
         var runNotifier = notifier ?? new NoopRunNotifier();
-        services.AddSingleton<IEventLogService>(new EventLogService(Db.EventLogs, runNotifier));
+        services.AddScoped<IEventLogService>(sp => new EventLogService(sp.GetRequiredService<IEventLogStore>(), runNotifier));
         services.AddSingleton<IRunNotifier>(runNotifier);
         services.AddSingleton(new AgentTerminalHolds());
         services.AddSingleton<IWorkItemManager>(WorkItemsMock.Object);
         services.AddSingleton<IWorkItemNotifier>(WorkItemNotifierMock.Object);
         services.AddSingleton<INodeExecutorRegistry>(Registry);
         // The engine reads the AI-traversal cap through this on every AI node;
-        // back it with the real store so a test can set the key and be believed.
-        services.AddSingleton<IAppSettingStore>(Db.Settings);
-        services.AddSingleton<ISchedulerSettingsService>(new SchedulerSettingsService(Db.Settings));
+        // AddDataStores backs it with the real store so a test can set the key and be believed.
+        services.AddScoped<ISchedulerSettingsService>(sp => new SchedulerSettingsService(sp.GetRequiredService<IAppSettingStore>()));
         services.AddSingleton<ILoopEngine>(sp =>
         {
             return new LoopEngine(sp, Registry, sp.GetRequiredService<IRunNotifier>(), TestActors.Instance,
@@ -174,10 +174,10 @@ internal sealed class LoopEngineHarness : IDisposable
     /// fire-and-forget resume launched by <see cref="ILoopEngine.SignalNodeResultAsync"/>
     /// or <see cref="ILoopEngine.RetryFromNodeAsync"/> has run to completion and the
     /// run has left <see cref="ILoopEngine.GetActiveRunIdsAsync"/>. After this returns
-    /// the shared SQLite connection is quiescent, so signal-resume tests should await
+    /// the drive's database work is over, so signal-resume tests should await
     /// it before asserting or disposing rather than keying off the observable parked
     /// state alone (which becomes visible mid-drive, while post-park DB work is still
-    /// running on the shared connection).
+    /// running).
     /// </summary>
     public Task WaitUntilIdleAsync(TimeSpan? timeout = null)
         => WaitUntilIdleAsync(_engine, RunId, timeout);
@@ -201,7 +201,7 @@ internal sealed class LoopEngineHarness : IDisposable
             }
             // No stored drive Task. If the run still owns a drive slot, a launch is
             // in flight but its Task handle isn't stored yet — spin briefly. Otherwise
-            // the run is fully idle and the connection is safe to tear down.
+            // the run is fully idle and the database is safe to tear down.
             if (!(await engine.GetActiveRunIdsAsync()).Contains(runId))
                 return;
             await Task.Delay(2);
@@ -227,10 +227,9 @@ internal sealed class LoopEngineHarness : IDisposable
     public void Dispose()
     {
         // Serialize teardown against any in-flight fire-and-forget drive before
-        // disposing the shared SqliteConnection. Without this, disposing right
-        // after a signal-resume re-park races SqliteConnection.Close() against the
-        // drive's still-running post-park DB use — the intermittent CI teardown
-        // fault (NullReferenceException out of Close()). Best-effort: a drain error
+        // disposing the database. Without this, disposing right after a
+        // signal-resume re-park races teardown against the drive's still-running
+        // post-park DB use. Best-effort: a drain error
         // must never mask the real test outcome.
         try { WaitUntilIdleAsync().GetAwaiter().GetResult(); }
         catch { /* teardown drain is best-effort */ }

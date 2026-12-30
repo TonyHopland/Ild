@@ -119,9 +119,8 @@ public class EngineSignalValidationTests
         // It parks again at h2 with a freshly-written reason — the first one was
         // cleared on resume, never carried over.
         // Wait for the run to go fully IDLE — the resume drives RunUntilParkAsync on
-        // a background task that keeps using the shared connection after the re-park
-        // is observable. Keying off the observable parked state alone would read (and,
-        // on dispose, tear down) the connection mid-drive.
+        // a background task whose database work continues after the re-park is
+        // observable.
         await h.WaitUntilIdleAsync();
 
         var run = h.ReloadRun();

@@ -101,9 +101,8 @@ public class LoopEngineStopRunTests
     /// <summary>
     /// The seam the split-scope regression hid in, so it is driven the way
     /// production wires it: an <c>AppDbContext</c> per scope and a real
-    /// <see cref="WorkItemManager"/>. With a shared context (as the shared
-    /// harness registers) nothing can go stale across scopes, and with a mocked
-    /// manager the write-back never happens — so neither can see it.
+    /// <see cref="WorkItemManager"/>. With the shared harness's mocked manager
+    /// the write-back never happens, so it cannot see it.
     ///
     /// What it catches: <c>CancelRunAsync</c> loading the run in its own scope
     /// before delegating the write to <c>StopRunAsync</c>'s scope. The

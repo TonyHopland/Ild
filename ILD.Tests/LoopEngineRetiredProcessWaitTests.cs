@@ -26,7 +26,6 @@ public class LoopEngineRetiredProcessWaitTests
         attempt = new LoopRunNode { Id = Guid.NewGuid(), LoopRunId = run.Id, LoopNodeId = h.NodesById["ai"].Id, Status = LoopRunNodeStatus.WaitingIld, Output = "tests are running" };
         h.Db.Context.LoopRunNodes.Add(attempt);
         h.Db.Context.SaveChanges();
-        foreach (var entry in h.Db.Context.ChangeTracker.Entries<LoopRun>().ToList()) entry.Reload();
         return h;
     }
 

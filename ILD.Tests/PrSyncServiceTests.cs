@@ -145,6 +145,8 @@ public class PrSyncServiceTests
         h.SeedRun("a");
         await h.RunAsync();
         Assert.Equal(LoopRunStatus.WaitingHuman, h.ReloadRun().Status);
+        // The harness's own context still tracks the run as seeded.
+        h.Db.Context.ChangeTracker.Clear();
         GivePr(h);
 
         await MergeAsync(h);

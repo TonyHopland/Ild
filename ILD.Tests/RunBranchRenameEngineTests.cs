@@ -162,7 +162,8 @@ public class RunBranchRenameEngineTests
         Seed(h);
         var statuses = new List<LoopRunStatus>();
         service.Setup(s => s.ApplyPendingAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Guid id, CancellationToken _) => statuses.Add((await h.Db.LoopRuns.GetByIdAsync(id))!.Status));
+            .Callback(() => statuses.Add(h.ReloadRun().Status))
+            .Returns(Task.CompletedTask);
 
         await h.RunAsync();
 

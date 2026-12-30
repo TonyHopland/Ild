@@ -132,6 +132,8 @@ public class LoopEngineFailedNodeParkTests
         var failed = Assert.Single(h.ReloadRunNodes(), n => n.Id != stale.Id);
         AssertParkedOnFailedNode(h, "a", failed, AdapterExit);
 
+        // The harness's own context still tracks the run as seeded.
+        h.Db.Context.ChangeTracker.Clear();
         Assert.DoesNotContain(h.RunId, await recovery.GetRecoverableRunIdsAsync());
         Assert.False(await recovery.RecoverRunAsync(h.RunId));
         await h.WaitUntilIdleAsync();

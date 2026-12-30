@@ -223,7 +223,6 @@ public class LoopEngineThrottleParkTests
         await h.RunAsync();
         // The adapter reported the session mid-stream, before the throttle.
         h.Db.Context.LoopRuns.Where(r => r.Id == h.RunId).ExecuteUpdate(s => s.SetProperty(r => r.CurrentAiSessionId, "sess-throttled"));
-        foreach (var entry in h.Db.Context.ChangeTracker.Entries<LoopRun>().ToList()) entry.Reload();
 
         await h.Engine.ResumeFromHaltAsync(h.RunId, "auto", ResumeTrigger.ThrottleAuto);
         await h.WaitUntilIdleAsync();

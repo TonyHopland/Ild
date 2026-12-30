@@ -168,7 +168,7 @@ public class LoopEngineTokenUsageTests
 
     /// <summary>
     /// As the AI node does when its agent is killed: a failure with what it used. Held back until the pause has returned,
-    /// as both write through the harness's one database context.
+    /// so the failure arrives after the pause was recorded.
     /// </summary>
     private sealed class FailsAfterPauseExecutor(TokenUsage usage) : INodeExecutor
     {
