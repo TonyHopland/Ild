@@ -165,7 +165,7 @@ test.describe("needs you", () => {
     ];
   }
 
-  test("a reason for rejecting survives switching rows, without taking the keys", async ({
+  test("a reason for rejecting has the app's field style and survives switching rows, without taking the keys", async ({
     server,
     page,
   }) => {

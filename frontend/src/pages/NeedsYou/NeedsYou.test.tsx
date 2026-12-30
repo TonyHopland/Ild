@@ -913,7 +913,7 @@ describe("This ILD only", () => {
   });
 });
 
-describe("a link to a request that no longer waits", () => {
+describe("a link to something that no longer waits", () => {
   test("leads to the item it was about", async () => {
     renderPage("/needs-you?item=request:old", () =>
       reply(200, makeRequest({ id: "old", workItemId: "wi-7" })),
@@ -923,7 +923,7 @@ describe("a link to a request that no longer waits", () => {
     expect(link.getAttribute("href")).toBe("/taskboard/wi-7");
   });
 
-  test("to a parked item says so, and selects and answers nothing", async () => {
+  test("of a parked item says so, and selects and answers nothing", async () => {
     renderPage("/needs-you?item=parked:41");
 
     const link = await screen.findByRole("link", { name: "Open #41" });
