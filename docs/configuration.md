@@ -923,17 +923,25 @@ in the database takes effect only after ILD restarts.
 
 ## Build-time container options
 
-Set as build args (e.g. in `.env` consumed by `docker compose build`):
+The defaults are in the Dockerfiles. To use another value, pass it to the build,
+naming each service it applies to
+(`ild`, `workitem-server`, `runner`), then start the stack without `--build`, which
+would rebuild with the defaults:
 
-| Build arg              | Purpose                                                                                                        |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `WITH_CERTS`           | Import `.crt` or `.pem` files from `certs/` into ILD's image at build time; the runner image does not get them |
-| `DOTNET_VERSION`       | Tag of the .NET SDK and ASP.NET runtime images ILD is built and runs on (default `10.0`)                       |
-| `NODE_VERSION`         | Tag of the Node image the frontend is built with (default `26-alpine`)                                         |
-| `NODE_RUNTIME_VERSION` | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                           |
-| `NPM_VERSION`          | npm installed over the one Node ships (default `12.2.3`; see below)                                            |
-| `ILD_UID` / `ILD_GID`  | uid and gid of the `ild` user ILD runs as (default 10001)                                                      |
-| `RUNNER_WITH_BROWSER_LIBS` | `runner` target only: `0` builds the runner image without the libraries and fonts a browser needs (default `1`) |
+```bash
+docker compose build --build-arg NODE_RUNTIME_VERSION=latest ild
+docker compose up -d
+```
+
+| Build arg                  | Purpose                                                                                                         |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `WITH_CERTS`               | `1` imports the `.crt` and `.pem` files in `certs/` into ILD's image (not the runner image); `.env` sets it too |
+| `DOTNET_VERSION`           | Tag of the .NET images both of ILD's services are built and run on (default `10.0`)                             |
+| `NODE_VERSION`             | Tag of the Node image the frontend is built with (default `26-alpine`)                                          |
+| `NODE_RUNTIME_VERSION`     | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                            |
+| `NPM_VERSION`              | npm installed over the one Node ships (default `12.2.3`; see below)                                             |
+| `ILD_UID` / `ILD_GID`      | uid and gid of the `ild` user ILD runs as (default 10001)                                                       |
+| `RUNNER_WITH_BROWSER_LIBS` | `runner` target only: `0` builds it without the libraries and fonts a browser needs (default `1`)               |
 
 ILD's image is the ASP.NET runtime with git, Node and npm, and `gosu`. It has no
 .NET SDK, Chrome or second user: agents never run in it
@@ -965,7 +973,7 @@ A run does not have everything a developer machine has:
 
 - **Docker or another container engine.** Tests that need one cannot run in a
   run. Rely on CI and read it with `get_ci_log`, which reads a failing check of
-  the work item's own pull request. Not supported yet; tracked in WI 722.
+  the work item's own pull request.
 - **Installed `node_modules`, and `vp`.** Nothing is pre-installed: the agent
   installs dependencies in the run (`vp install` or `pnpm install`). `pnpm` is
   the corepack shim at the version the project's `packageManager` pins, and a

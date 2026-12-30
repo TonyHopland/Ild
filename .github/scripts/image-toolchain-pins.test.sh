@@ -5,10 +5,9 @@
 # Each of these drifts silently: the image still builds, just with a different
 # tool than the one the repository and the docs say it ships.
 #
-#   1. The NPM_VERSION and NODE_RUNTIME_VERSION defaults agree between the
-#      Dockerfile, docker-compose.yml and .env.example. CI and releases build
-#      from the Dockerfile default, `docker compose build` from compose's, and
-#      operators copy .env.example.
+#   1. The toolchain version defaults are in the Dockerfiles only.
+#      docker-compose.yml and .env.example name none of them: a value copied
+#      into .env would keep an old version in use after an update.
 #   2. No Dockerfile instruction installs or prepares `pnpm@latest`. The
 #      frontend build must use the repo's packageManager pin, and the runtime
 #      image must never put a global pnpm in front of other repos' pins.
@@ -36,18 +35,14 @@ failures=0
 fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
 pass() { echo "ok: $*"; }
 
-# --- 1. Build-arg defaults agree across the three files. ---------------------
-for var in NPM_VERSION NODE_RUNTIME_VERSION; do
-  in_dockerfile="$(sed -n "s/^[[:space:]]*ARG[[:space:]]\{1,\}$var=\([^[:space:]]*\).*/\1/p" "$dockerfile" | head -n1)"
-  in_compose="$(sed -n "s/.*$var:[[:space:]]*\"\{0,1\}\${$var:\{0,1\}-\([^}]*\)}.*/\1/p" "$compose_file" | head -n1)"
-  in_env="$(sed -n "s/^[[:space:]]*#\{0,1\}[[:space:]]*$var=\([^[:space:]]*\).*/\1/p" "$env_example" | head -n1)"
-
-  if [ -z "$in_dockerfile" ] || [ -z "$in_compose" ] || [ -z "$in_env" ]; then
-    fail "$var default missing: Dockerfile='$in_dockerfile' compose='$in_compose' .env.example='$in_env'"
-  elif [ "$in_dockerfile" != "$in_compose" ] || [ "$in_dockerfile" != "$in_env" ]; then
-    fail "$var defaults disagree: Dockerfile='$in_dockerfile' compose='$in_compose' .env.example='$in_env'"
+# --- 1. Toolchain version defaults are in the Dockerfiles only. --------------
+for var in NODE_VERSION DOTNET_VERSION NODE_RUNTIME_VERSION NPM_VERSION; do
+  if ! grep -Eq "^[[:space:]]*ARG[[:space:]]+$var=[^[:space:]]+" "$dockerfile"; then
+    fail "Dockerfile has no default for $var"
+  elif grep -Eq "(^|[^A-Z_])$var([^A-Z_]|$)" "$compose_file" "$env_example"; then
+    fail "docker-compose.yml or .env.example names $var; its default belongs in the Dockerfile"
   else
-    pass "$var defaults agree ($in_dockerfile)"
+    pass "$var is set in the Dockerfile only"
   fi
 done
 
