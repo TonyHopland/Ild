@@ -47,14 +47,16 @@ test.describe("navigation", () => {
     server.items = [workItem({ status: WorkItemStatus.Backlog })];
   });
 
-  for (const { label, path } of NAV_ITEMS) {
-    test(`the ${label} tab opens its page`, async ({ page }) => {
-      await page.goto(path === ROUTES.TASKBOARD ? ROUTES.ANALYTICS : ROUTES.TASKBOARD);
-      await page.getByRole("navigation").getByRole("link", { name: label }).click();
-      await expect(page).toHaveURL(path);
-      await expectPage(page, path);
-    });
-  }
+  test("each tab opens its page", async ({ page }) => {
+    // Not the first tab's page, so that every click is a change of page.
+    await page.goto(ROUTES.ANALYTICS);
+    for (const { label, path } of NAV_ITEMS)
+      await test.step(label, async () => {
+        await page.getByRole("navigation").getByRole("link", { name: label }).click();
+        await expect(page).toHaveURL(path);
+        await expectPage(page, path);
+      });
+  });
 
   test("User settings in the username menu opens its page", async ({ server, page }) => {
     server.on("GET", "/auth/sessions", () => []);

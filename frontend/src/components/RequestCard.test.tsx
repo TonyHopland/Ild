@@ -446,6 +446,8 @@ describe("what each kind puts in the card", () => {
           addDependencies: ["wi-5"],
           removeDependencies: ["wi-6"],
           rationale: "Because.",
+          // Proposed before an upgrade: approving no longer changes it.
+          useExistingBranch: true,
         },
         snapshot: {
           title: "Old",
@@ -455,6 +457,7 @@ describe("what each kind puts in the card", () => {
           baseBranchOverride: "develop",
           linkedIssueUrl: "https://example.test/i/1",
           dependencies: ["wi-6"],
+          useExistingBranch: false,
         },
         details: { dependencyTitles: { "wi-5": "Five", "wi-6": null } },
       }),
@@ -480,6 +483,7 @@ describe("what each kind puts in the card", () => {
     expect(card().textContent).toContain("Five");
     expect(card().textContent).toContain("Add");
     expect(card().textContent).toContain("Remove");
+    expect(card().textContent).not.toContain("existing branch");
   });
 
   test("a global variable that does not exist yet is a new variable", () => {

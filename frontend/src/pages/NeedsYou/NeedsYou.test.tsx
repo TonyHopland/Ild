@@ -534,7 +534,7 @@ describe("an answer the run had moved on from", () => {
   const list = () => reply(200, { items: [waiting], total: 1 });
 
   /** Approves, is refused with 409, and leaves the list read that follows for the test to answer. */
-  async function refusedWithTheListStillBeingRead() {
+  async function refusedWithTheListStillBeingRead(text = "") {
     const hub = fakeHub();
     routeEveryHub(signalRHook, hub);
     stageParkedNode();
@@ -560,20 +560,29 @@ describe("an answer the run had moved on from", () => {
       </MemoryRouter>,
       { wrapper: NeedsYouProviders },
     );
-    fireEvent.click(await screen.findByRole("button", { name: /Approve/ }));
+    const button = await screen.findByRole("button", { name: /Approve/ });
+    if (text) fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+    fireEvent.click(button);
     await waitFor(() => expect(answerList).toBeDefined());
     return { hub, answerList: (response: Response) => act(async () => answerList!(response)) };
   }
 
   const approve = () => screen.getByRole<HTMLButtonElement>("button", { name: /Approve/ });
 
-  test("holds the buttons until the list has been read again", async () => {
-    const { answerList } = await refusedWithTheListStillBeingRead();
+  test("is shown as not delivered, with the buttons held until the list is read again", async () => {
+    const { answerList } = await refusedWithTheListStillBeingRead("Split the second step");
     expect(approve().disabled).toBe(true);
+    const notice = screen
+      .getByText(/#wi-1: the run moved on/)
+      .closest<HTMLElement>("[role=alert]")!;
+    expect(notice.textContent).toContain("Split the second step");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
 
     await answerList(list());
 
     await waitFor(() => expect(approve().disabled).toBe(false));
+    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/the run moved on/)).toBeNull();
   });
 
   test("keeps them held, and says so, when the list cannot be read", async () => {
@@ -702,6 +711,91 @@ describe("a draft of a request", () => {
   });
 });
 
+describe("what is typed, when another row is opened and left again", () => {
+  const rows = () => screen.getAllByTestId("inbox-row");
+  const box = () => screen.findByRole<HTMLTextAreaElement>("textbox");
+
+  test("is still in a parked run's answer box, and is gone once answered", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    stageParkedNode().getRun.mockImplementation(async (id) => parkedRun("n-parked", { id }));
+    const waiting = (id: string) => ({
+      ...parkedItem(id, "repo-1"),
+      humanFeedbackReason: "Human Input Needed",
+      humanFeedbackActions: "OnSuccess",
+      currentLoopRunId: id.replace("wi", "run"),
+    });
+    const sent: unknown[] = [];
+    stubFetch((call) => {
+      if (call.method === "POST") {
+        sent.push(call.body);
+        return reply(200, {});
+      }
+      if (call.path === "/api/v1/workitems/page")
+        return reply(200, { items: [waiting("wi-1"), waiting("wi-2")], total: 2 });
+      return call.path === "/api/v1/requests" || call.path === "/api/v1/repositories"
+        ? reply(200, [])
+        : reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    await screen.findByRole("button", { name: /Approve/ });
+    fireEvent.change(await box(), { target: { value: "Split the second step" } });
+
+    fireEvent.click(rows()[1]);
+    await waitFor(async () => expect((await box()).value).toBe(""));
+    fireEvent.click(rows()[0]);
+    await waitFor(async () => expect((await box()).value).toBe("Split the second step"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve/ }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ input: "Split the second step" });
+    fireEvent.click(rows()[1]);
+    fireEvent.click(rows()[0]);
+    await waitFor(async () => expect((await box()).value).toBe(""));
+  });
+
+  test("is still in a request being edited, and approving sends it", async () => {
+    routeEveryHub(signalRHook, fakeHub());
+    const pr = makeRequest({
+      id: "pr",
+      kind: "openPr",
+      createdAt: "2026-10-01T12:00:00Z",
+      payload: { branch: "b", target: "main", title: "Title", body: "Body" },
+    });
+    const sent: unknown[] = [];
+    stubFetch((call) => {
+      if (call.method === "POST") {
+        sent.push(call.body);
+        return reply(200, { ...pr, state: "approved" });
+      }
+      if (call.path === "/api/v1/requests")
+        return reply(200, [pr, mergeRequest("b", "2026-10-01T11:00:00Z")]);
+      if (call.path === "/api/v1/workitems/page") return reply(200, { items: [], total: 0 });
+      return reply(200, []);
+    });
+    render(
+      <MemoryRouter>
+        <NeedsYou />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "A better title" } });
+
+    fireEvent.click(rows()[1]);
+    await waitFor(() => expect(screen.queryByLabelText("Title")).toBeNull());
+    fireEvent.click(rows()[0]);
+    expect((await screen.findByLabelText<HTMLInputElement>("Title")).value).toBe("A better title");
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(sent).toEqual([{ title: "A better title", description: "Body" }]));
+  });
+});
+
 describe("filters that hide everything", () => {
   test("says so in place of the rows", async () => {
     renderPage();
@@ -827,6 +921,17 @@ describe("a link to a request that no longer waits", () => {
 
     const link = await screen.findByRole("link", { name: "Open #wi-7" });
     expect(link.getAttribute("href")).toBe("/taskboard/wi-7");
+  });
+
+  test("to a parked item says so, and selects and answers nothing", async () => {
+    renderPage("/needs-you?item=parked:41");
+
+    const link = await screen.findByRole("link", { name: "Open #41" });
+    expect(link.getAttribute("href")).toBe("/taskboard/41");
+    expect(screen.getByText(/This item is no longer waiting for you/)).toBeTruthy();
+    expect(document.querySelector('[data-testid="inbox-row"][aria-current="true"]')).toBeNull();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+    expect(screen.getByTestId("search").textContent).toBe("?item=parked:41");
   });
 
   test("says when the item could not be read", async () => {

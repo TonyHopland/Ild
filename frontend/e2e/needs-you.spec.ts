@@ -145,27 +145,6 @@ test.describe("needs you", () => {
     },
   );
 
-  test("a draft survives switching rows, and is gone once answered", async ({ server, page }) => {
-    ask(server, item("92"), item("93", { statusReasonAt: AGO(30) }));
-    await page.goto("/needs-you?item=parked:92");
-    const field = page.locator(".needs-you-detail textarea");
-    await field.fill("Split the second step");
-    await page.locator('[data-entry-id="parked:93"]').click();
-    await expect(field).toHaveValue("");
-    await page.locator('[data-entry-id="parked:92"]').click();
-    await expect(field).toHaveValue("Split the second step");
-
-    await page.getByRole("button", { name: "Approve" }).click();
-    await expect
-      .poll(() => server.writes.map((w) => w.body?.input))
-      .toContain("Split the second step");
-    // Still listed until the board says otherwise, with nothing left of what was sent.
-    await expect(field).toHaveValue("");
-    await page.locator('[data-entry-id="parked:93"]').click();
-    await page.locator('[data-entry-id="parked:92"]').click();
-    await expect(field).toHaveValue("");
-  });
-
   /** A pull request and a variable change, both waiting to be decided. */
   function twoRequests(server: FakeServer) {
     const request = (id: string, kind: string, payload: object, minutesAgo: number) => ({
@@ -186,31 +165,6 @@ test.describe("needs you", () => {
     ];
   }
 
-  test("an edit to a request survives switching rows, and approving sends it", async ({
-    server,
-    page,
-  }) => {
-    twoRequests(server);
-    await page.goto("/needs-you?item=request:pr");
-    const card = page.getByTestId("request-card");
-    await card.getByRole("button", { name: "Edit" }).click();
-    await card.getByLabel("Title").fill("A better title");
-    await page.locator('[data-entry-id="request:gv"]').click();
-    await expect(card).toHaveAttribute("data-request-kind", "globalVariable");
-    await page.locator('[data-entry-id="request:pr"]').click();
-    await expect(card.getByLabel("Title")).toHaveValue("A better title");
-
-    await card.getByRole("button", { name: "Approve" }).click();
-    await expect
-      .poll(() => server.writes)
-      .toEqual([
-        {
-          call: "POST /requests/pr/approve",
-          body: { title: "A better title", description: "Body" },
-        },
-      ]);
-  });
-
   test("a reason for rejecting survives switching rows, without taking the keys", async ({
     server,
     page,
@@ -221,6 +175,7 @@ test.describe("needs you", () => {
     const reason = card.getByRole("textbox", { name: /Rejection reason/ });
     await card.getByRole("button", { name: "Reject" }).click();
     await expect(reason).toBeFocused();
+    await expect(reason).toHaveCSS("background-color", "rgb(36, 36, 54)");
     await reason.fill("Not yet");
     await page.locator('[data-entry-id="request:gv"]').click();
     await expect(reason).toHaveCount(0);
@@ -238,67 +193,6 @@ test.describe("needs you", () => {
       .toEqual([{ call: "POST /requests/pr/reject", body: { reason: "Not yet" } }]);
   });
 
-  test("a second press while the answered item is still listed sends nothing", async ({
-    server,
-    page,
-  }) => {
-    ask(server, item("92"));
-    // The list read that follows the answer is kept back, to press again on both sides of it.
-    let land = () => {};
-    const landing = new Promise<void>((resolve) => (land = resolve));
-    let rereading = false;
-    await page.route(
-      (url) => url.pathname === "/api/v1/requests" && url.searchParams.get("state") === "pending",
-      async (route) => {
-        if (server.writes.length > 0) {
-          rereading = true;
-          await landing;
-        }
-        await route.fallback();
-      },
-    );
-    await page.goto("/needs-you");
-    const approve = page.locator(".needs-you-detail").getByRole("button", { name: "Approve" });
-    await approve.click();
-    await expect.poll(() => rereading).toBe(true);
-    // Forced: a held button must take the press and do nothing with it.
-    await approve.click({ force: true });
-    await expect(approve).toBeDisabled();
-
-    const reread = page.waitForResponse("**/api/v1/requests?state=pending");
-    land();
-    await reread;
-    await approve.click({ force: true });
-    await expect(approve).toBeDisabled();
-    await expect(page.getByRole("alert")).toHaveCount(0);
-    expect(server.writes).toEqual([
-      {
-        call: "POST /workitems/92/human-feedback/input",
-        body: { runId: item("92").currentLoopRunId, runNodeId: "exec-review", input: "" },
-      },
-    ]);
-  });
-
-  test("an answer the run had moved on from is shown as not delivered", async ({
-    server,
-    page,
-  }) => {
-    ask(server, item("92"));
-    await page.route("**/api/v1/workitems/92/human-feedback/input", (route) =>
-      route.fulfill({ status: 409, json: { error: "Nothing is waiting" } }),
-    );
-    await page.goto("/needs-you");
-    const field = page.locator(".needs-you-detail textarea");
-    await field.fill("Split the second step");
-    await page.getByRole("button", { name: "Approve" }).click();
-    const notice = page.getByRole("alert");
-    await expect(notice).toContainText("#92: the run moved on");
-    await expect(notice).toContainText("Split the second step");
-    await expect(field).toHaveValue("");
-    await notice.getByRole("button", { name: "Dismiss" }).click();
-    await expect(notice).toHaveCount(0);
-  });
-
   test("the agent's message shows once, above the answer field", async ({ server, page }) => {
     ask(server, item("92"));
     await page.goto("/needs-you");
@@ -310,24 +204,6 @@ test.describe("needs you", () => {
     expect(asked.y + asked.height).toBeLessThanOrEqual(field.y);
     expect(field.y - (asked.y + asked.height)).toBeLessThan(60);
     await expect(detail.getByRole("button", { name: /Back to the list/ })).toHaveCount(0);
-  });
-
-  test("a link to an item that no longer waits says so and offers no answer", async ({
-    server,
-    page,
-  }) => {
-    ask(server, item("92"));
-    await page.goto("/needs-you?item=parked:41");
-    const detail = page.locator(".needs-you-detail");
-    await expect(detail).toContainText("This item is no longer waiting for you.");
-    await expect(detail.getByRole("link", { name: "Open #41" })).toHaveAttribute(
-      "href",
-      "/taskboard/41",
-    );
-    await expect(page.getByTestId("inbox-row")).toHaveCount(1);
-    await expect(page.locator("[aria-current=true][data-testid=inbox-row]")).toHaveCount(0);
-    await expect(detail.getByRole("button", { name: "Approve" })).toHaveCount(0);
-    expect(page.url()).toContain("item=parked");
   });
 
   test(
@@ -506,53 +382,5 @@ test.describe("needs you", () => {
     await page.keyboard.press((await reject.locator("kbd").textContent())!);
     await expect.poll(() => server.writes.map((w) => w.call)).toHaveLength(1);
     expect(server.writes[0].call).toContain("/workitems/92/human-feedback/reject");
-  });
-
-  test("an edit request from before an upgrade shows only what approving changes", async ({
-    server,
-    page,
-  }) => {
-    server.requests = [
-      {
-        id: "edit",
-        kind: "workItemEdit",
-        state: "pending",
-        requester: { kind: "externalGrant", id: "g", grantName: "Example" },
-        workItemId: "92",
-        workItemTitle: "Proposal 92",
-        repositoryId: null,
-        payload: { title: "Sharper", useExistingBranch: true },
-        snapshot: { title: "Old", useExistingBranch: false },
-        details: null,
-        createdAt: AGO(5),
-      },
-    ];
-    await page.goto("/needs-you?item=request:edit");
-    const card = page.getByTestId("request-card");
-    await expect(card).toContainText("Sharper");
-    await expect(card).not.toContainText("existing branch");
-  });
-
-  test("the rejection reason has the app's field style", async ({ server, page }) => {
-    server.requests = [
-      {
-        id: "gv",
-        kind: "globalVariable",
-        state: "pending",
-        requester: { kind: "externalGrant", id: "g", grantName: "Example" },
-        workItemId: null,
-        workItemTitle: null,
-        repositoryId: null,
-        payload: { name: "STYLE", value: "x" },
-        details: null,
-        createdAt: AGO(5),
-      },
-    ];
-    await page.goto("/needs-you");
-    await page.getByTestId("request-card").getByRole("button", { name: "Reject" }).click();
-    await expect(page.getByRole("textbox", { name: /Rejection reason/ })).toHaveCSS(
-      "background-color",
-      "rgb(36, 36, 54)",
-    );
   });
 });
