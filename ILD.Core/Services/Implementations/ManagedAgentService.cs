@@ -81,6 +81,9 @@ public sealed partial class ManagedAgentService : IManagedAgentService
 
     public async Task<ManagedAgentStatus> GetStatusAsync(ManagedAgent agent, CancellationToken ct = default)
     {
+        // Read before the version and the failure after it, so an install ending in between is not reported as
+        // neither under way, done nor failed.
+        var installing = _installs?.IsInstalling(agent.Key) ?? false;
         var installed = await GetInstalledVersionAsync(agent, ct);
         var (latest, error) = await GetLatestVersionAsync(agent, ct);
 
@@ -106,7 +109,9 @@ public sealed partial class ManagedAgentService : IManagedAgentService
             ReadPrevious(agent)?.Version,
             held,
             forecast?.Version,
-            forecast?.After);
+            forecast?.After,
+            installing,
+            installed is null ? _installs?.FailureOf(agent.Key) : null);
     }
 
     public async Task<ManagedAgentStatus> UpdateAsync(string agentKey, CancellationToken ct = default)
@@ -114,20 +119,23 @@ public sealed partial class ManagedAgentService : IManagedAgentService
         var agent = ManagedAgentCatalog.Find(agentKey)
             ?? throw new KeyNotFoundException($"No managed agent with key '{agentKey}'.");
 
-        using var underWay = _installs?.Begin(agent.Key);
-        var gate = Locks.GetOrAdd(agent.Key, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
-        try
+        using (_installs?.Begin(agent.Key))
         {
-            await InstallLatestAsync(agent, ct);
-            // The user chose the newest version over whatever a rollback had held back.
-            TryDeleteFile(ManagedAgentInstall.HeldFile(_dataRoot, agent));
-            return await GetStatusAsync(agent, ct);
+            var gate = Locks.GetOrAdd(agent.Key, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(ct);
+            try
+            {
+                await InstallLatestAsync(agent, ct);
+                // The user chose the newest version over whatever a rollback had held back.
+                TryDeleteFile(ManagedAgentInstall.HeldFile(_dataRoot, agent));
+            }
+            finally
+            {
+                gate.Release();
+            }
         }
-        finally
-        {
-            gate.Release();
-        }
+
+        return await GetStatusAsync(agent, ct);
     }
 
     public async Task<ManagedAgentStatus> RollbackAsync(string agentKey, string? expectedPreviousVersion = null, CancellationToken ct = default)
@@ -269,31 +277,46 @@ public sealed partial class ManagedAgentService : IManagedAgentService
 
         // Fast path: already present on /data or PATH — nothing to do. We do NOT
         // upgrade a present-but-behind install here; that stays a user-triggered
-        // action under Settings → AI Providers.
+        // action under Settings → Tools.
         if (await GetInstalledVersionAsync(agent, ct) is not null)
             return await GetStatusAsync(agent, ct);
 
-        using var underWay = _installs?.Begin(agent.Key);
-        var gate = Locks.GetOrAdd(agent.Key, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
-        try
+        using (_installs?.Begin(agent.Key))
         {
-            // Re-check under the lock: a racing Update/Ensure may have installed
-            // it while we waited, so we don't redundantly reinstall.
-            if (await GetInstalledVersionAsync(agent, ct) is null)
-                await InstallLatestAsync(agent, ct);
-            return await GetStatusAsync(agent, ct);
+            var gate = Locks.GetOrAdd(agent.Key, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(ct);
+            try
+            {
+                // Re-check under the lock: a racing Update/Ensure may have installed
+                // it while we waited, so we don't redundantly reinstall.
+                if (await GetInstalledVersionAsync(agent, ct) is null)
+                    await InstallLatestAsync(agent, ct);
+            }
+            finally
+            {
+                gate.Release();
+            }
         }
-        finally
-        {
-            gate.Release();
-        }
+
+        return await GetStatusAsync(agent, ct);
     }
 
     private async Task InstallLatestAsync(ManagedAgent agent, CancellationToken ct)
     {
-        var versionId = await InstallToVersionDirAsync(agent, "latest", ct);
-        SwapIn(agent, versionId);
+        _installs?.ClearFailure(agent.Key);
+        try
+        {
+            SwapIn(agent, await InstallToVersionDirAsync(agent, "latest", ct));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _installs?.RecordFailure(agent.Key, ex.Message);
+            throw;
+        }
+
+        // npm can succeed and leave a CLI that does not start, which would otherwise read as never installed.
+        if (await GetInstalledVersionAsync(agent, ct) is null)
+            _installs?.RecordFailure(agent.Key, $"{agent.DisplayName} was installed, but '{agent.BinaryName} --version' gave no version.");
     }
 
     public async Task RemoveOldVersionsWhenIdleAsync(string agentKey, CancellationToken ct = default)

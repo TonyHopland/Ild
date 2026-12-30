@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, spyOn, userEvent, within } from "storybook/test";
 import ToolsSettings from "./ToolsSettings";
 import "../Settings.css";
-import { storeToolService } from "../../../services/auth";
+import { managedAgentService, storeToolService } from "../../../services/auth";
 import type { StoreInventoryItem, StoreTool, StoreToolList } from "../../../types";
 
 const tool = (over: Partial<StoreTool>): StoreTool => ({
@@ -75,6 +75,9 @@ const listed = (tools: StoreTool[]) => () => {
 const meta = {
   title: "Settings/ToolsSettings",
   component: ToolsSettings,
+  beforeEach: () => {
+    spyOn(managedAgentService, "getAll").mockResolvedValue([]);
+  },
 } satisfies Meta<typeof ToolsSettings>;
 
 export default meta;
@@ -156,6 +159,7 @@ export const StoreOff: Story = {
     await expect(await canvas.findByText("Not installed")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Clean up now" })).not.toBeInTheDocument();
     await expect(canvas.queryByText("Installing")).not.toBeInTheDocument();
+    await expect(canvas.getByRole("region", { name: "Agents" })).toBeVisible();
   },
 };
 
@@ -169,7 +173,8 @@ export const InstalledByIld: Story = {
     await expect(section.getByText(/The store takes 2.2 GB, not counting/)).toBeVisible();
     await expect(section.getByText("Another ILD's repository, or one removed here")).toBeVisible();
     await expect(section.getByText("Until clean-up")).toBeVisible();
-    await expect(section.getByText("Node (runs the agents)")).toBeVisible();
+    const agents = within(canvas.getByRole("region", { name: "Agents" }));
+    await expect(agents.getByText("Node (runs the agents)")).toBeVisible();
     // One button for the whole store, and none on the rows.
     await expect(section.getByRole("button")).toHaveAccessibleName("Clean up now");
   },

@@ -250,7 +250,7 @@ public class InteractiveProviderSessionServiceTests
         var message = InteractiveProviderSessionService.BuildUnavailableMessage(provider, "pi");
 
         Assert.Contains("Pi isn't installed", message);
-        Assert.Contains("\"Installed agent CLIs\" under Settings → AI Providers", message);
+        Assert.Contains("Install it under Settings → Tools", message);
     }
 
     [Fact]

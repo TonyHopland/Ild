@@ -137,8 +137,8 @@ public class ManagedAgentServiceTests : IDisposable
         }
     }
 
-    private ManagedAgentService CreateService(FakeRunner runner, RegistryHandler handler)
-        => new(new HttpClient(handler), runner, _dataRoot, logger: null);
+    private ManagedAgentService CreateService(FakeRunner runner, RegistryHandler handler, AgentInstallsUnderWay? installs = null)
+        => new(new HttpClient(handler), runner, _dataRoot, logger: null, installs: installs);
 
     [Fact]
     public void A_run_is_given_no_agent_older_than_ILD_can_launch()
@@ -466,7 +466,7 @@ public class ManagedAgentServiceTests : IDisposable
     public async Task EnsureInstalled_is_a_noop_when_already_installed_even_if_behind()
     {
         // Present but behind: ensure must NOT install/update — updating an
-        // existing agent stays a user-triggered action under Settings → AI Providers.
+        // existing agent stays a user-triggered action under Settings → Tools.
         var runner = new FakeRunner { InstalledVersion = "0.80.1" };
         var service = CreateService(runner, new RegistryHandler { Version = "0.80.2" });
 
@@ -476,6 +476,42 @@ public class ManagedAgentServiceTests : IDisposable
         Assert.True(status.UpdateAvailable); // surfaced, but not acted on
         Assert.DoesNotContain(runner.Calls, c => c.Contains("install"));
         Assert.False(Directory.Exists(ManagedAgentInstall.VersionsRoot(_dataRoot, _agent)));
+    }
+
+    [Fact]
+    public async Task A_failed_install_is_reported_until_the_next_attempt_which_is_reported_while_it_runs()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var installs = new AgentInstallsUnderWay();
+        var runner = new FakeRunner { InstallSucceeds = false, VersionAfterInstall = "0.80.2" };
+        var service = CreateService(runner, new RegistryHandler { Version = "0.80.2" }, installs);
+        using var scan = installs.Expect(null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.EnsureInstalledAsync(_agent.Key, ct));
+
+        var failed = await service.GetStatusAsync(_agent, ct);
+        runner.InstallSucceeds = true;
+        runner.InstallGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var update = service.UpdateAsync(_agent.Key, ct);
+        var running = await service.GetStatusAsync(_agent, ct);
+        runner.InstallGate.SetResult();
+        var installed = await update;
+
+        Assert.Contains("npm install", failed.InstallError);
+        Assert.False(failed.Installing);
+        Assert.True(running.Installing);
+        Assert.Null(running.InstallError);
+        Assert.False(installed.Installing);
+    }
+
+    [Fact]
+    public async Task An_install_that_leaves_a_CLI_without_a_version_is_reported_as_failed()
+    {
+        var service = CreateService(new FakeRunner(), new RegistryHandler(), new AgentInstallsUnderWay());
+
+        var status = await service.EnsureInstalledAsync(_agent.Key, TestContext.Current.CancellationToken);
+
+        Assert.Null(status.InstalledVersion);
+        Assert.Contains("gave no version", status.InstallError);
     }
 
     [Fact]

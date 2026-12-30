@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Agents are installed, updated and rolled back in Settings → Tools, no longer under AI Providers.**
 - **Dragging a card does what the dialog does, shows where it can go and asks before ending a run.**
 - **New installs come with an Ask loop in place of Q&A: it answers sooner and changes nothing.**
 - **On AI Providers, less used actions are in a ⋯ menu, which says why one cannot be used.**

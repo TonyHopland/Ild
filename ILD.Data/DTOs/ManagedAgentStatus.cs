@@ -1,7 +1,7 @@
 namespace ILD.Data.DTOs;
 
 /// <summary>
-/// Version state for a managed coding agent, surfaced under Settings → AI Providers.
+/// Version state for a managed coding agent, surfaced under Settings → Tools.
 /// Drives the install/update button: it is shown enabled only when
 /// <see cref="UpdateAvailable"/> is true. When <see cref="InstalledVersion"/> is
 /// null the button installs the latest version (fresh deployment); otherwise it
@@ -23,6 +23,8 @@ namespace ILD.Data.DTOs;
 /// </param>
 /// <param name="AutoInstallVersion">The version auto-update will install once its cooldown has passed, when known.</param>
 /// <param name="AutoInstallAfter">When <paramref name="AutoInstallVersion"/> has passed its cooldown.</param>
+/// <param name="Installing">Whether an install or update of the agent is queued or running.</param>
+/// <param name="InstallError">Why the last install failed, while the agent is still not installed; forgotten on a restart.</param>
 public sealed record ManagedAgentStatus(
     string Key,
     string DisplayName,
@@ -34,4 +36,6 @@ public sealed record ManagedAgentStatus(
     string? PreviousVersion = null,
     string? HeldVersion = null,
     string? AutoInstallVersion = null,
-    DateTimeOffset? AutoInstallAfter = null);
+    DateTimeOffset? AutoInstallAfter = null,
+    bool Installing = false,
+    string? InstallError = null);

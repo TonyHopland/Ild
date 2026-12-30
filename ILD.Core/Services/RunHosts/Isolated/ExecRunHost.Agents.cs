@@ -41,13 +41,13 @@ public abstract partial class ExecRunHost
                 await Installs.WaitAsync(agent.Key, either.Token);
             }
             installed ??= Installed()
-                ?? throw new AgentUnavailableException($"{agent.DisplayName} is not installed. Install it under Settings → AI Providers, then retry.");
+                ?? throw new AgentUnavailableException($"{agent.DisplayName} is not installed. Install it under Settings → Tools, then retry.");
             if (!owner.Chat) await AddToRunAsync(owner.Id, installed, either.Token);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
         {
             throw new AgentUnavailableException(
-                $"{agent.DisplayName} was still not installed after waiting {AgentWaitLimit.TotalMinutes:0} minutes. Check it under Settings → AI Providers, then retry.");
+                $"{agent.DisplayName} was still not installed after waiting {AgentWaitLimit.TotalMinutes:0} minutes. Check it under Settings → Tools, then retry.");
         }
     }
 

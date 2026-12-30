@@ -728,10 +728,6 @@
   color: var(--text-2);
 }
 
-.installed-group > .tool-detail {
-  margin: 0 0 0.6rem;
-}
-
 .installed-image {
   margin-top: 1rem;
 }
@@ -753,6 +749,40 @@
   padding: 0.5rem;
   background-color: var(--surface-sunken);
   border-radius: 0.375rem;
+}
+
+.agent-stored {
+  margin-top: 0.5rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--border);
+}
+
+.agent-stored .tool-item {
+  padding: 0.3rem 0 0;
+  border-top: none;
+}
+
+.agent-stored .tool-name {
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.agent-warn {
+  color: var(--attention-text);
+}
+
+/* Keeps a button as wide as its idle label while it says what it is doing. */
+.btn.agent-action {
+  flex-direction: column;
+  gap: 0;
+}
+
+.btn.agent-action::after {
+  content: attr(data-idle);
+  visibility: hidden;
+  height: 0;
+  overflow: hidden;
 }
 
 .tool-actions {
