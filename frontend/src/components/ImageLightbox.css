@@ -5,7 +5,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.85);
+  background: color-mix(in srgb, var(--backdrop) 85%, transparent);
   cursor: zoom-out;
 }
 
@@ -21,7 +21,7 @@
   right: 1rem;
   border: 0;
   background: none;
-  color: #fff;
+  color: var(--on-backdrop);
   font-size: 2rem;
   line-height: 1;
   cursor: pointer;

@@ -39,7 +39,7 @@
 }
 
 .setup-error {
-  color: var(--danger-text, #fca5a5);
+  color: var(--danger-text);
   font-size: var(--fs-sm);
 }
 
@@ -71,8 +71,8 @@
 
 .setup-tick.is-done {
   border-color: var(--success);
-  background: var(--success);
-  color: #fff;
+  background: var(--success-fill);
+  color: var(--on-fill);
 }
 
 .setup-step-body {

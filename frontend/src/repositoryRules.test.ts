@@ -82,3 +82,50 @@ test("a lint suppression says why the rule is wrong there", () => {
     "Fix the warning. Where the rule really is wrong, end the comment with ` -- why`",
   ).toEqual(UNEXPLAINED);
 });
+
+// Where colours are defined: the default theme, and what the other themes are made of.
+const THEME_DEFINITIONS = ["./tokens.css", "./theme/themes.ts", "./theme/derive.ts"];
+
+// Literals that are not the app's colours. Say why for each.
+const COLOR_EXCEPTIONS: Record<string, string[]> = {
+  // An issue number in a placeholder's description.
+  "./components/PromptEditor.tsx": ["#123"],
+  // What a colour input shows for "no colour chosen"; it takes nothing but a hex value.
+  "./pages/LoopEditor/components/NodeSettingsModal.tsx": ["#000000"],
+};
+
+const NAMED = "white|black|red|green|blue|gr[ae]y|orange|yellow|purple|pink|silver|gold|crimson";
+const COLOR_LITERALS = [
+  /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/gi,
+  /\b(?:rgba?|hsla?|hwb|oklab|oklch|lab|lch)\(\s*[\d.]+[^)]*\)/gi,
+  // A named colour, in a CSS declaration or a quoted style value.
+  new RegExp(
+    `(?<=(?:color|background|border[\\w-]*|outline|fill|stroke|shadow)\\s*[:=]\\s*["']?[^;{}"'\\n]*)(?<![-\\w.])(?:${NAMED})(?![-\\w(])`,
+    "gi",
+  ),
+];
+
+test("colours are written only in the theme definitions", () => {
+  const styles = read(
+    import.meta.glob("./**/*.css", { query: "?raw", import: "default", eager: true }),
+  );
+  expect(styles["./tokens.css"], "stylesheets are read, not blanked").toContain("--bg:");
+  const found = Object.fromEntries(
+    Object.entries({ ...source, ...styles })
+      .filter(
+        ([path]) =>
+          !THEME_DEFINITIONS.includes(path) && !/\.(test|stories)\.|test-|test-fixtures/.test(path),
+      )
+      .map(([path, text]) => {
+        const code = text.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+        const literals = COLOR_LITERALS.flatMap((pattern) => code.match(pattern) ?? []);
+        return [path, literals.filter((l) => !COLOR_EXCEPTIONS[path]?.includes(l))] as const;
+      })
+      .filter(([, literals]) => literals.length),
+  );
+
+  expect(
+    found,
+    "Use a token from tokens.css (var(--…)); add one there, named for its role, if none fits",
+  ).toEqual({});
+});

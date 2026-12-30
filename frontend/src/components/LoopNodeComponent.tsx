@@ -5,9 +5,9 @@ import { nodeStyleOf } from "../utils/nodeStyles";
 import { useLoopHighlightStore, useNodeRole } from "./loopHighlight";
 
 const handleStyles = {
-  success: { background: "#10b981", borderColor: "#059669" },
-  fail: { background: "#ef4444", borderColor: "#dc2626" },
-  respond: { background: "#f59e0b", borderColor: "#d97706" },
+  success: { background: "var(--edge-success)", borderColor: "var(--success-border)" },
+  fail: { background: "var(--edge-failure)", borderColor: "var(--danger)" },
+  respond: { background: "var(--edge-custom)", borderColor: "var(--attention-border)" },
 };
 
 export default function LoopNodeComponent({ id, data }: NodeProps) {
@@ -36,7 +36,7 @@ export default function LoopNodeComponent({ id, data }: NodeProps) {
         borderRadius: "8px",
         padding: "12px 16px",
         minWidth: "140px",
-        color: "#e0e0e0",
+        color: "var(--node-text)",
       }}
     >
       <Handle
@@ -44,7 +44,7 @@ export default function LoopNodeComponent({ id, data }: NodeProps) {
         position={Position.Left}
         id="target-handle"
         data-testid="target-handle"
-        style={{ background: "#555", borderColor: "#777" }}
+        style={{ background: "var(--handle)", borderColor: "var(--handle-border)" }}
       />
       {!isCondition && (
         <Handle

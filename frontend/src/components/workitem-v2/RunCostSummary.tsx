@@ -50,9 +50,9 @@ export default function RunCostSummary({ run }: { run: LoopRun }) {
           font-size: 0.75rem;
         }
         .wiv2-run-cost-item { display: flex; align-items: baseline; gap: 0.25rem; }
-        .wiv2-run-cost-part { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; color: #8888a0; }
-        .wiv2-run-cost-value { font-weight: 600; color: #c8c8d4; }
-        .wiv2-run-cost-label { font-size: 0.65rem; color: #8888a0; text-transform: uppercase; letter-spacing: 0.03em; }
+        .wiv2-run-cost-part { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; color: var(--text-3); }
+        .wiv2-run-cost-value { font-weight: 600; color: var(--text); }
+        .wiv2-run-cost-label { font-size: 0.65rem; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.03em; }
       `}</style>
     </div>
   );

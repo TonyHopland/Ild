@@ -4,6 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { createClipboardKeyHandler } from "../utils/terminalClipboard";
 import { describeTerminalClose } from "../utils/terminalStatus";
+import { terminalTheme } from "../theme/terminalTheme";
 
 interface Props {
   /** Stable identity for this connection. Changing it tears down the socket and reconnects. */
@@ -64,7 +65,7 @@ export default function TerminalView({
       cursorBlink: true,
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: 13,
-      theme: { background: "#0f0f1f" },
+      theme: terminalTheme(),
       convertEol: true,
       scrollback: 5000,
     });
@@ -213,9 +214,9 @@ export default function TerminalView({
           overflow: hidden;
         }
         .pt-modal {
-          background-color: #0f0f1f;
+          background-color: var(--terminal-bg);
           border-radius: 0.5rem;
-          border: 1px solid #2d2d44;
+          border: 1px solid var(--border);
           width: 90vw;
           height: 80vh;
           display: flex;
@@ -227,14 +228,14 @@ export default function TerminalView({
           justify-content: space-between;
           align-items: center;
           padding: 0.5rem 0.75rem;
-          border-bottom: 1px solid #2d2d44;
-          background-color: #1e1e30;
+          border-bottom: 1px solid var(--border);
+          background-color: var(--surface);
         }
         .pt-title {
           display: flex;
           align-items: center;
           gap: 0.5rem;
-          color: #e0e0e0;
+          color: var(--text);
           font-size: 0.85rem;
         }
         .pt-name { font-weight: 600; }
@@ -243,18 +244,18 @@ export default function TerminalView({
           padding: 0.375rem 0.75rem;
           font-size: 0.75rem;
           line-height: 1.4;
-          color: #a0a0b0;
-          border-bottom: 1px solid #2d2d44;
+          color: var(--text-2);
+          border-bottom: 1px solid var(--border);
         }
         .pt-status {
           font-size: 0.7rem;
           padding: 0.125rem 0.375rem;
           border-radius: 0.25rem;
-          background-color: #2d2d44;
-          color: #a0a0b0;
+          background-color: var(--surface-3);
+          color: var(--text-2);
         }
-        .pt-status-open { background-color: #1a3a2a; color: #22c55e; }
-        .pt-status-error, .pt-status-closed { background-color: #3a1a1a; color: #ef4444; }
+        .pt-status-open { background-color: var(--success-soft); color: var(--success-text); }
+        .pt-status-error, .pt-status-closed { background-color: var(--danger-soft); color: var(--danger-text); }
         .pt-body {
           flex: 1;
           min-height: 0;
@@ -275,13 +276,13 @@ export default function TerminalView({
           height: 100% !important;
         }
         /* xterm paints it black, which would show in what is left below the last whole row. */
-        .pt-body .xterm .xterm-viewport { background-color: #0f0f1f; }
+        .pt-body .xterm .xterm-viewport { background-color: var(--terminal-bg); }
         .pt-error {
           padding: 0.5rem 0.75rem;
-          background-color: #3a1a1a;
-          color: #fca5a5;
+          background-color: var(--danger-soft);
+          color: var(--danger-text);
           font-size: 0.75rem;
-          border-top: 1px solid #5b1f1f;
+          border-top: 1px solid var(--danger-border);
         }
       `}</style>
   );

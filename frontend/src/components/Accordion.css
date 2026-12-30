@@ -1,5 +1,5 @@
 .accordion {
-  border: 1px solid #2d2d44;
+  border: 1px solid var(--border);
   border-radius: 0.375rem;
   margin-bottom: 0.5rem;
   overflow: hidden;
@@ -14,14 +14,14 @@
   background: transparent;
   border: none;
   cursor: pointer;
-  color: #e0e0e0;
+  color: var(--text);
   font-size: 0.875rem;
   font-weight: 600;
   text-align: left;
 }
 
 .accordion-header:hover {
-  background-color: #2a2a40;
+  background-color: var(--surface-2);
 }
 
 .accordion-title {
@@ -31,15 +31,15 @@
 .accordion-status {
   font-size: 0.75rem;
   font-weight: 400;
-  color: #808090;
+  color: var(--text-3);
 }
 
 .accordion-chevron {
   display: inline-block;
   width: 0.5rem;
   height: 0.5rem;
-  border-right: 2px solid #a0a0b0;
-  border-bottom: 2px solid #a0a0b0;
+  border-right: 2px solid var(--text-3);
+  border-bottom: 2px solid var(--text-3);
   transform: rotate(45deg);
   transition: transform 180ms ease;
   margin-right: -0.25rem;

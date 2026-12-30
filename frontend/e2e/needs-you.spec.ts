@@ -552,7 +552,7 @@ test.describe("needs you", () => {
     await page.getByTestId("request-card").getByRole("button", { name: "Reject" }).click();
     await expect(page.getByRole("textbox", { name: /Rejection reason/ })).toHaveCSS(
       "background-color",
-      "rgb(42, 42, 64)",
+      "rgb(36, 36, 54)",
     );
   });
 });

@@ -3,8 +3,8 @@
   display: flex;
   height: 100%;
   min-height: 0;
-  background: #1e1e30;
-  border: 1px solid #2d2d44;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 0.6rem;
   overflow: hidden;
 }
@@ -23,15 +23,15 @@
 
 .chat-page-header {
   padding: 0.75rem 1rem;
-  background: #2a2a40;
-  border-bottom: 1px solid #2d2d44;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
 }
 
 .chat-page-title {
   margin: 0;
   font-size: 1.1rem;
   font-weight: 600;
-  color: #e0e0e0;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -41,14 +41,14 @@
 .chat-sidebar-link {
   padding: 0.35rem 0.5rem;
   border-radius: 0.35rem;
-  color: #c7d2fe;
+  color: var(--accent-text);
   text-decoration: none;
   font-size: 0.9rem;
 }
 
 .chat-sidebar-link:hover,
 .chat-sidebar-link.active {
-  background: #2a2a40;
+  background: var(--surface-2);
 }
 
 .chat-schedules-header {
@@ -72,15 +72,15 @@
   margin: 0;
   padding: 0.6rem 0.8rem;
   border-radius: 0.4rem;
-  background: #3b2f12;
-  color: #fcd34d;
+  background: var(--attention-soft);
+  color: var(--attention-text);
 }
 
 .chat-schedule {
   padding: 0.75rem 1rem;
-  border: 1px solid #2d2d44;
+  border: 1px solid var(--border);
   border-radius: 0.5rem;
-  background: #23233a;
+  background: var(--surface-2);
 }
 
 .chat-schedule-head {
@@ -93,7 +93,7 @@
 .chat-schedule-name {
   margin: 0;
   font-size: 1rem;
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .chat-schedule-facts {
@@ -105,12 +105,12 @@
 }
 
 .chat-schedule-facts dt {
-  color: #9ca3af;
+  color: var(--text-2);
 }
 
 .chat-schedule-facts dd {
   margin: 0;
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .chat-schedule-outcome {
@@ -118,16 +118,16 @@
 }
 
 .chat-schedule-outcome.is-completed {
-  color: #4ade80;
+  color: var(--success-text);
 }
 
 .chat-schedule-outcome.is-failed {
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .chat-schedule-outcome.is-skipped,
 .chat-schedule-outcome.is-stopped {
-  color: #fbbf24;
+  color: var(--attention-text);
 }
 
 .chat-schedule-actions,
@@ -140,13 +140,13 @@
 }
 
 .chat-schedule-confirm {
-  color: #fca5a5;
+  color: var(--danger-text);
   font-size: 0.85rem;
 }
 
 .chat-schedule-chat {
   margin-left: auto;
-  color: #a5b4fc;
+  color: var(--accent-text);
 }
 
 .chat-schedule-presets {

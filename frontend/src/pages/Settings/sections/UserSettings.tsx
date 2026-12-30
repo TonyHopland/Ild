@@ -230,7 +230,7 @@ export default function UserSettings() {
           justify-content: space-between;
           gap: 0.5rem;
           padding: 0.6rem 0;
-          border-top: 1px solid #2d2d44;
+          border-top: 1px solid var(--border);
         }
         .settings-session:first-child { border-top: none; padding-top: 0; }
         .settings-session .settings-badge { margin-left: 0.5rem; }

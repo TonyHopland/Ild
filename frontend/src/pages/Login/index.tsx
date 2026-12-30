@@ -66,7 +66,7 @@ export default function Login() {
           align-items: center;
           justify-content: center;
           min-height: 100vh;
-          background-color: #12121e;
+          background-color: var(--bg);
         }
 
         .login-container {
@@ -78,14 +78,14 @@ export default function Login() {
         .login-title {
           font-size: 2rem;
           font-weight: 700;
-          color: #e0e0e0;
+          color: var(--text);
           text-align: center;
           margin-bottom: 0.25rem;
         }
 
         .login-subtitle {
           font-size: 0.875rem;
-          color: #808090;
+          color: var(--text-3);
           text-align: center;
           margin-bottom: 2rem;
         }
@@ -99,28 +99,28 @@ export default function Login() {
         .login-form .form-group label {
           display: block;
           font-size: 0.75rem;
-          color: #a0a0b0;
+          color: var(--text-2);
           margin-bottom: 0.25rem;
         }
 
         .login-form .form-group input {
           width: 100%;
           padding: 0.625rem 0.75rem;
-          background-color: #1e1e30;
-          border: 1px solid #2d2d44;
+          background-color: var(--surface);
+          border: 1px solid var(--border);
           border-radius: 0.375rem;
-          color: #e0e0e0;
+          color: var(--text);
           font-size: 0.875rem;
         }
 
         .login-form .form-group input:focus {
           outline: none;
-          border-color: #6366f1;
+          border-color: var(--accent);
         }
 
         .login-error {
           font-size: 0.8rem;
-          color: #ef4444;
+          color: var(--danger-text);
           text-align: center;
         }
 

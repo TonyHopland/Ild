@@ -6,9 +6,9 @@
 }
 
 .provider-card {
-  background-color: #1e1e30;
+  background-color: var(--surface);
   border-radius: 0.5rem;
-  border: 1px solid #2d2d44;
+  border: 1px solid var(--border);
   overflow: hidden;
 }
 
@@ -19,7 +19,7 @@
   flex-wrap: wrap;
   gap: 0.75rem;
   padding: 1rem 1.25rem;
-  border-bottom: 1px solid #2d2d44;
+  border-bottom: 1px solid var(--border);
 }
 
 .provider-name {
@@ -28,14 +28,14 @@
   gap: 0.6rem;
   font-size: 0.95rem;
   font-weight: 600;
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .provider-type {
   font-size: 0.7rem;
   font-weight: 600;
-  color: #a0a0b0;
-  background-color: #2d2d44;
+  color: var(--text-2);
+  background-color: var(--surface-3);
   padding: 0.1rem 0.45rem;
   border-radius: 0.25rem;
 }
@@ -46,7 +46,7 @@
   flex-wrap: wrap;
   padding: 0.9rem 1.25rem 1rem;
   font-size: 0.85rem;
-  color: #a0a0b0;
+  color: var(--text-2);
   overflow-wrap: anywhere;
 }
 
@@ -67,10 +67,10 @@
   justify-content: space-between;
   align-items: center;
   padding: 0.85rem 1.25rem;
-  border-top: 1px solid #2d2d44;
+  border-top: 1px solid var(--border);
   font-size: 0.8rem;
   font-weight: 700;
-  color: #c0c0d0;
+  color: var(--text-2);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
@@ -81,13 +81,13 @@
 
 .provider-repos-empty {
   padding: 1rem 1.25rem;
-  border-top: 1px solid #25253a;
+  border-top: 1px solid var(--border);
   font-size: 0.82rem;
-  color: #707090;
+  color: var(--text-3);
 }
 
 .repo-row {
-  border-top: 1px solid #25253a;
+  border-top: 1px solid var(--border);
 }
 
 .repo-row-line {
@@ -121,13 +121,13 @@
 .repo-name {
   font-size: 1rem;
   font-weight: 600;
-  color: #e8e8f0;
+  color: var(--text);
 }
 
 .repo-url {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.75rem;
-  color: #5c5c78;
+  color: var(--text-3);
   overflow-wrap: anywhere;
 }
 
@@ -138,7 +138,7 @@
 
 .repo-url-warning {
   font-size: 0.75rem;
-  color: #e0a84a;
+  color: var(--attention-text);
 }
 
 .repo-actions {
@@ -153,10 +153,10 @@
 }
 
 .repo-label {
-  color: #707090;
+  color: var(--text-3);
   margin-right: 0.5rem;
 }
 
 .repo-value {
-  color: #c0c0d0;
+  color: var(--text-2);
 }

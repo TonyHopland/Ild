@@ -293,7 +293,7 @@ export default function WorkItemCard({
 
         .work-item-card:hover {
           transform: translateY(-1px);
-          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+          box-shadow: 0 2px 8px var(--shadow-color);
         }
 
         .work-item-card:active {
@@ -323,7 +323,7 @@ export default function WorkItemCard({
         .work-item-title {
           font-size: 0.875rem;
           font-weight: 500;
-          color: #e0e0e0;
+          color: var(--text);
           margin-bottom: 0.25rem;
           line-height: 1.4;
           overflow-wrap: anywhere;
@@ -336,7 +336,7 @@ export default function WorkItemCard({
           min-width: 0;
           padding-right: 1rem;
           font-size: 0.7rem;
-          color: #7f849c;
+          color: var(--text-3);
           margin-bottom: 0.35rem;
           letter-spacing: 0.04em;
         }
@@ -346,7 +346,7 @@ export default function WorkItemCard({
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
-          color: #a0a0b0;
+          color: var(--text-2);
         }
 
         .human-feedback-badge {
@@ -408,8 +408,8 @@ export default function WorkItemCard({
           padding: 0.1rem 0.4rem;
           margin-bottom: 0.375rem;
           border-radius: 0.25rem;
-          background-color: #1a2744;
-          color: #60a5fa;
+          background-color: var(--info-soft);
+          color: var(--info-text);
         }
 
         .work-item-permissions {
@@ -418,13 +418,13 @@ export default function WorkItemCard({
           gap: 0.25rem;
           margin-bottom: 0.375rem;
           font-size: 0.675rem;
-          color: #fbbf24;
+          color: var(--attention-text);
         }
 
         .work-item-permissions span {
           padding: 0.1rem 0.4rem;
           border-radius: 0.25rem;
-          background-color: #2d2a1a;
+          background-color: var(--attention-soft);
         }
 
         .work-item-requests {
@@ -433,8 +433,8 @@ export default function WorkItemCard({
           padding: 0.1rem 0.4rem;
           margin-bottom: 0.375rem;
           border-radius: 0.25rem;
-          background-color: #2d2a1a;
-          color: #fbbf24;
+          background-color: var(--attention-soft);
+          color: var(--attention-text);
         }
 
         .work-item-pr-history + .work-item-requests {
@@ -455,7 +455,7 @@ export default function WorkItemCard({
           gap: 0.35rem;
           min-width: 0;
           font-size: 0.7rem;
-          color: #c0c0d0;
+          color: var(--text-2);
         }
 
         .work-item-step-dot {
@@ -463,7 +463,7 @@ export default function WorkItemCard({
           width: 6px;
           height: 6px;
           border-radius: 50%;
-          background-color: #6366f1;
+          background-color: var(--accent);
         }
 
         .work-item-step-label {
@@ -475,7 +475,7 @@ export default function WorkItemCard({
         .work-item-elapsed {
           flex-shrink: 0;
           font-size: 0.7rem;
-          color: #7f849c;
+          color: var(--text-3);
           font-variant-numeric: tabular-nums;
         }
 
@@ -510,18 +510,18 @@ export default function WorkItemCard({
           width: 8px;
           height: 8px;
           border-radius: 50%;
-          background-color: #22c55e;
-          box-shadow: 0 0 4px rgba(34, 197, 94, 0.6);
+          background-color: var(--success);
+          box-shadow: 0 0 4px color-mix(in srgb, var(--success) 60%, transparent);
         }
 
         .qa-active-dot--amber {
-          background-color: #f59e0b;
-          box-shadow: 0 0 4px rgba(245, 158, 11, 0.6);
+          background-color: var(--attention);
+          box-shadow: 0 0 4px color-mix(in srgb, var(--attention) 60%, transparent);
         }
 
         .qa-active-dot--red {
-          background-color: #ef4444;
-          box-shadow: 0 0 4px rgba(239, 68, 68, 0.6);
+          background-color: var(--danger);
+          box-shadow: 0 0 4px color-mix(in srgb, var(--danger) 60%, transparent);
         }
 
       `}</style>

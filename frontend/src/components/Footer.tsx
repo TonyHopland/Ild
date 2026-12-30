@@ -21,10 +21,10 @@ export default function Footer() {
         .app-footer {
           text-align: center;
           padding: 0.75rem 1rem;
-          border-top: 1px solid #2d2d44;
-          background-color: #1a1a2e;
+          border-top: 1px solid var(--border);
+          background-color: var(--surface);
           font-size: 0.75rem;
-          color: #6b6b80;
+          color: var(--text-3);
         }
 
         .footer-version {

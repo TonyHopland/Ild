@@ -68,10 +68,10 @@ export function checkEdgeConstraints(
 }
 
 function edgeVisualStyle(edgeType: EdgeType) {
-  if (edgeType === EdgeType.OnSuccess) return { stroke: "#10b981" as const };
+  if (edgeType === EdgeType.OnSuccess) return { stroke: "var(--edge-success)" as const };
   if (edgeType === EdgeType.OnFailure)
-    return { stroke: "#ef4444" as const, strokeDasharray: "8 4" as const };
-  return { stroke: "#f59e0b" as const, strokeDasharray: "4 4" as const };
+    return { stroke: "var(--edge-failure)" as const, strokeDasharray: "8 4" as const };
+  return { stroke: "var(--edge-custom)" as const, strokeDasharray: "4 4" as const };
 }
 
 function edgeLabelFor(edgeType: EdgeType, name?: string | null): string {

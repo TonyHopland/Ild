@@ -14,12 +14,12 @@
 
   /* Text, from primary down to the faintest hint. */
   --text: #e6e6f0;
-  --text-2: #a9a9c0;
-  --text-3: #7d7d96;
+  --text-2: #b4b4ca;
+  --text-3: #9a9ab3;
 
   /* Accent and the four status tones, each with a soft fill for pills. */
-  --accent: #6366f1;
-  --accent-hover: #7577f5;
+  --accent: #5e61ea;
+  --accent-hover: #5255de;
   --accent-soft: rgba(99, 102, 241, 0.16);
   --attention: #f59e0b;
   --attention-text: #fcd34d;
@@ -55,9 +55,107 @@
   /* Text on a filled background: the accent, danger or a badge; and on attention amber. */
   --on-fill: #fff;
   --on-attention: #1a1205;
+  --on-accent: #fff;
 
   /* A loop tag's text: the accent, lightened to read on a dark chip. */
   --loop-tag-text: #c7c8fb;
+
+  /* Accent used as text or an outline on a dark or light surface, a stronger
+     accent fill, and a pale one with its own text. */
+  --accent-text: #a5b4fc;
+  --accent-strong: #4f46e5;
+  --accent-pale: #a5b4fc;
+  --on-accent-pale: #1e1b4b;
+
+  /* Fills that carry --on-fill text. */
+  --neutral-fill: #5f6673;
+  --danger-fill: #b91c1c;
+  --success-fill: #15803d;
+  --info-fill: #2563eb;
+  --violet-fill: #7e22ce;
+  --warning-fill: #b45309;
+
+  --violet-text: #c4b5fd;
+  --violet-soft: #2a2540;
+  --violet-border: #4c3f7a;
+  --success-border: #047857;
+  --info-border: #1e4e6b;
+
+  /* Wells below the page: inputs, logs, code. The selected row of a list. */
+  --surface-sunken: #14141f;
+  --surface-selected: #3b3b6b;
+
+  /* The dim behind a lightbox, and what is drawn on it. */
+  --backdrop: #000;
+  --on-backdrop: #fff;
+
+  /* The loop canvas: node handles, one fill and border per node type, edges. */
+  --handle: #555;
+  --handle-border: #777;
+  --node-text: #e0e0e0;
+  --node-group: #3b3f5c;
+  --node-start-bg: #064e3b;
+  --node-start-border: #10b981;
+  --node-cmd-bg: #1e1b4b;
+  --node-cmd-border: #6366f1;
+  --node-ai-bg: #1c1917;
+  --node-ai-border: #f59e0b;
+  --node-human-bg: #1e1b4b;
+  --node-human-border: #a855f7;
+  --node-prompt-bg: #172554;
+  --node-prompt-border: #38bdf8;
+  --node-set-variable-bg: #1a2e05;
+  --node-set-variable-border: #84cc16;
+  --node-check-bg: #052e16;
+  --node-check-border: #22c55e;
+  --node-pr-bg: #0c4a6e;
+  --node-pr-border: #0ea5e9;
+  --node-condition-bg: #042f2e;
+  --node-condition-border: #14b8a6;
+  --node-cleanup-bg: #4c0519;
+  --node-cleanup-border: #ef4444;
+  --edge-success: #10b981;
+  --edge-failure: #ef4444;
+  --edge-custom: #f59e0b;
+
+  --chart-cost: #14b8a6;
+
+  /* Highlighted code. */
+  --syntax-comment: #8b93b8;
+  --syntax-keyword: #c792ea;
+  --syntax-string: #9ee493;
+  --syntax-number: #f5a97f;
+  --syntax-title: #82aaff;
+  --syntax-variable: #ffcb6b;
+  --syntax-type: #7fdbca;
+  --syntax-meta: #b3c3ff;
+  --syntax-deletion: #f07178;
+
+  /* The changed words within a changed diff line. */
+  --diff-add-word-text: #c8f5d5;
+  --diff-del-word-text: #ffd6d6;
+
+  /* Terminals. xterm cannot read var() or color-mix(), so these stay plain hex. */
+  --terminal-bg: #0f0f1f;
+  --terminal-fg: #ffffff;
+  --terminal-cursor: #ffffff;
+  --terminal-selection: #ffffff4d;
+  --terminal-black: #2e3436;
+  --terminal-red: #cc0000;
+  --terminal-green: #4e9a06;
+  --terminal-yellow: #c4a000;
+  --terminal-blue: #3465a4;
+  --terminal-magenta: #75507b;
+  --terminal-cyan: #06989a;
+  --terminal-white: #d3d7cf;
+  --terminal-bright-black: #555753;
+  --terminal-bright-red: #ef2929;
+  --terminal-bright-green: #8ae234;
+  --terminal-bright-yellow: #fce94f;
+  --terminal-bright-blue: #729fcf;
+  --terminal-bright-magenta: #ad7fa8;
+  --terminal-bright-cyan: #34e2e2;
+  --terminal-bright-white: #eeeeec;
 
   /* Borders that mark something in a status tone, without filling it. */
   --attention-border: rgba(245, 158, 11, 0.45);

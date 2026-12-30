@@ -7,7 +7,7 @@
   list-style: none;
   margin: 0;
   padding: 0 0 0 0.75rem;
-  border-left: 2px solid #2d2d44;
+  border-left: 2px solid var(--border);
 }
 
 .wiv2-history-save {
@@ -23,12 +23,12 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #7f849c;
+  background: var(--text-3);
 }
 
 .wiv2-history-save--created::before,
 .wiv2-history-save--baseline::before {
-  background: #89b4fa;
+  background: var(--info);
 }
 
 .wiv2-history-head {
@@ -40,16 +40,16 @@
 }
 
 .wiv2-history-user {
-  color: #cdd6f4;
+  color: var(--text);
 }
 
 .wiv2-history-what {
-  color: #a6adc8;
+  color: var(--text-2);
 }
 
 .wiv2-history-time {
   margin-left: auto;
-  color: #7f849c;
+  color: var(--text-3);
   font-size: 0.75rem;
 }
 
@@ -58,13 +58,13 @@
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-top: 0.15rem;
-  color: #7f849c;
+  color: var(--text-3);
   font-size: 0.75rem;
 }
 
 .wiv2-history-kind {
   padding: 0 0.35rem;
-  border: 1px solid #45475a;
+  border: 1px solid var(--border-strong);
   border-radius: 0.25rem;
 }
 
@@ -81,7 +81,7 @@
 }
 
 .wiv2-history-fields dt {
-  color: #7f849c;
+  color: var(--text-3);
 }
 
 .wiv2-history-fields dd {
@@ -98,17 +98,17 @@
 }
 
 .wiv2-history-old {
-  color: #f38ba8;
+  color: var(--danger-text);
   text-decoration: line-through;
 }
 
 .wiv2-history-new {
-  color: #a6e3a1;
+  color: var(--success-text);
 }
 
 .wiv2-history-none {
   font-style: italic;
-  color: #7f849c;
+  color: var(--text-3);
 }
 
 .wiv2-history-text {
@@ -120,14 +120,14 @@
 
 .wiv2-history-reason {
   margin-top: 0.2rem;
-  color: #a6adc8;
+  color: var(--text-2);
   font-style: italic;
 }
 
 .wiv2-history-empty {
-  color: #7f849c;
+  color: var(--text-3);
 }
 
 .wiv2-history-error {
-  color: #f38ba8;
+  color: var(--danger-text);
 }

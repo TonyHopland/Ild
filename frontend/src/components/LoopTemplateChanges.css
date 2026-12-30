@@ -17,20 +17,20 @@
 }
 
 .lt-change--added .lt-change-kind {
-  color: #56d364;
+  color: var(--success-text);
 }
 
 .lt-change--removed .lt-change-kind {
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .lt-change--changed .lt-change-kind {
-  color: #fbbf24;
+  color: var(--attention-text);
 }
 
 .lt-changes-none {
   margin: 0;
-  color: #a0a0b0;
+  color: var(--text-2);
   font-style: italic;
 }
 
@@ -58,7 +58,7 @@
 }
 
 .lt-edit {
-  border-top: 1px solid #3a3a5c;
+  border-top: 1px solid var(--border-strong);
   padding-top: 0.4rem;
   min-width: 0;
 }
@@ -71,11 +71,11 @@
 .lt-edit-field {
   font-family: monospace;
   font-weight: 400;
-  color: #a0a0b0;
+  color: var(--text-2);
 }
 
 .lt-edit-note {
-  color: #fbbf24;
+  color: var(--attention-text);
   font-size: 0.7rem;
   margin-bottom: 0.2rem;
 }
@@ -90,14 +90,14 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  color: #a0a0b0;
+  color: var(--text-2);
 }
 
 .lt-edit-text pre {
   margin: 0.1rem 0 0;
   padding: 0.3rem 0.4rem;
   max-width: 100%;
-  background: #1a1a2e;
+  background: var(--surface);
   border-radius: 0.25rem;
   font-size: 0.75rem;
   white-space: pre-wrap;
@@ -109,7 +109,7 @@
   padding: 0;
   border: none;
   background: none;
-  color: #93c5fd;
+  color: var(--info-text);
   font-size: 0.7rem;
   cursor: pointer;
 }

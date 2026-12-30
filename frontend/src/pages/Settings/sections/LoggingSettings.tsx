@@ -322,7 +322,7 @@ export default function LoggingSettings() {
       </section>
 
       <style>{`
-        .log-tail { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; color: #a0a0b0; }
+        .log-tail { display: flex; align-items: center; gap: 0.5rem; font-size: 0.78rem; color: var(--text-2); }
         .log-toolbar { display: flex; gap: 0.75rem; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; }
         .log-toolbar input[type="search"] { flex: 1; min-width: 12rem; }
         .log-lines {
@@ -331,11 +331,11 @@ export default function LoggingSettings() {
           padding: 0;
           max-height: 26rem;
           overflow-y: auto;
-          background-color: #16162a;
-          border: 1px solid #2d2d44;
+          background-color: var(--surface-sunken);
+          border: 1px solid var(--border);
           border-radius: 0.375rem;
         }
-        .log-line { border-bottom: 1px solid #22223a; }
+        .log-line { border-bottom: 1px solid var(--border); }
         .log-line:last-child { border-bottom: none; }
         .log-line-main {
           display: grid;
@@ -349,19 +349,19 @@ export default function LoggingSettings() {
           padding: 0.3rem 0.6rem;
           font-family: monospace;
           font-size: 0.75rem;
-          color: #c0c0d0;
+          color: var(--text-2);
         }
-        .log-line-main:hover { background-color: #1e1e30; }
-        .log-time { color: #707090; }
-        .log-source { color: #8a8ab0; overflow-wrap: anywhere; }
+        .log-line-main:hover { background-color: var(--surface); }
+        .log-time { color: var(--text-3); }
+        .log-source { color: var(--text-3); overflow-wrap: anywhere; }
         .log-message { white-space: pre-wrap; word-break: break-word; }
         .log-level { font-weight: 600; }
-        .log-level-debug { color: #707090; }
-        .log-level-information { color: #60a5fa; }
-        .log-level-warning { color: #fbbf24; }
-        .log-level-error { color: #f87171; }
-        .log-line-error .log-message { color: #fca5a5; }
-        .log-caret { color: #707090; }
+        .log-level-debug { color: var(--text-3); }
+        .log-level-information { color: var(--info-text); }
+        .log-level-warning { color: var(--attention-text); }
+        .log-level-error { color: var(--danger-text); }
+        .log-line-error .log-message { color: var(--danger-text); }
+        .log-caret { color: var(--text-3); }
         /* Phone: the source and the message take their own lines, so neither runs off the screen. */
         @media (max-width: 767px) {
           .log-line-main { grid-template-columns: 0.9rem max-content 1fr; row-gap: 0.15rem; }
@@ -373,17 +373,17 @@ export default function LoggingSettings() {
           gap: 0.3rem 0.75rem;
           margin: 0;
           padding: 0.6rem 0.75rem 0.75rem 1.5rem;
-          background-color: #1a1a2e;
-          border-top: 1px solid #22223a;
+          background-color: var(--surface);
+          border-top: 1px solid var(--border);
           font-size: 0.73rem;
         }
-        .log-detail dt { color: #707090; }
-        .log-detail dd { margin: 0; color: #c0c0d0; word-break: break-word; }
+        .log-detail dt { color: var(--text-3); }
+        .log-detail dd { margin: 0; color: var(--text-2); word-break: break-word; }
         .log-detail pre {
           margin: 0;
           white-space: pre-wrap;
           font-size: 0.72rem;
-          color: #a0a0b0;
+          color: var(--text-2);
         }
       `}</style>
     </>

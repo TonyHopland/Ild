@@ -6,7 +6,7 @@
   background-color: var(--surface);
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 25px 50px -12px var(--shadow-color);
   width: 96vw;
   height: 94vh;
   display: flex;
@@ -89,7 +89,7 @@
 
 .wiv2-header-title-row h2 {
   font-size: 1.05rem;
-  color: #e0e0e0;
+  color: var(--text);
   margin: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -108,8 +108,8 @@
 .wiv2-feedback {
   margin: 0.75rem 1rem 0;
   padding: 0.75rem;
-  background-color: #1e1e30;
-  border: 2px solid #f59e0b;
+  background-color: var(--surface);
+  border: 2px solid var(--attention);
   border-radius: 0.375rem;
   flex-shrink: 0;
   overflow-y: auto;
@@ -122,7 +122,7 @@
   gap: 0.75rem;
   font-size: 0.8rem;
   font-weight: 600;
-  color: #f59e0b;
+  color: var(--attention-text);
 }
 
 /* What the round is about to say on the pull request. Deliberately not styled
@@ -131,8 +131,8 @@
 .wiv2-pr-queue {
   margin: 0.75rem 1rem 0;
   padding: 0.75rem;
-  background-color: #1e1e30;
-  border: 1px solid #3b3b55;
+  background-color: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: 0.375rem;
   flex-shrink: 0;
   overflow-y: auto;
@@ -142,32 +142,32 @@
 .wiv2-pr-queue-title {
   font-size: 0.8rem;
   font-weight: 600;
-  color: #a5b4fc;
+  color: var(--accent-text);
 }
 
 .wiv2-pr-queue-hint {
   margin-top: 0.25rem;
   font-size: 0.72rem;
-  color: #9ca3af;
+  color: var(--text-2);
 }
 
 .wiv2-pr-queue-item {
   margin-top: 0.5rem;
   padding: 0.5rem;
-  background-color: #16162a;
+  background-color: var(--surface-sunken);
   border-radius: 0.25rem;
 }
 
 .wiv2-pr-queue-where {
   font-size: 0.72rem;
   font-weight: 600;
-  color: #d1d5db;
+  color: var(--text-2);
 }
 
 .wiv2-pr-queue-body {
   margin-top: 0.25rem;
   font-size: 0.75rem;
-  color: #e5e7eb;
+  color: var(--text);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -176,9 +176,9 @@
   margin-top: 0.5rem;
   padding: 0.2rem 0.6rem;
   font-size: 0.72rem;
-  color: #fca5a5;
+  color: var(--danger-text);
   background: transparent;
-  border: 1px solid #7f1d1d;
+  border: 1px solid var(--danger-border);
   border-radius: 0.25rem;
   cursor: pointer;
 }
@@ -198,9 +198,9 @@
   margin-top: 0.5rem;
   padding: 0.375rem 0.5rem;
   font-size: 0.72rem;
-  color: #fca5a5;
-  background-color: #2a1616;
-  border: 1px solid #7f1d1d;
+  color: var(--danger-text);
+  background-color: var(--danger-soft);
+  border: 1px solid var(--danger-border);
   border-radius: 0.25rem;
 }
 
@@ -208,7 +208,7 @@
   flex-shrink: 0;
   padding: 0;
   font-size: 0.72rem;
-  color: #fca5a5;
+  color: var(--danger-text);
   text-decoration: underline;
   background: transparent;
   border: none;
@@ -225,8 +225,8 @@
   white-space: pre-wrap;
   word-break: break-word;
   font-size: 0.75rem;
-  color: #e5e7eb;
-  background-color: #14141f;
+  color: var(--text);
+  background-color: var(--surface-sunken);
   border-radius: 0.25rem;
 }
 
@@ -242,7 +242,7 @@
 .pr-view-title {
   font-size: 0.95rem;
   font-weight: 600;
-  color: #e5e7eb;
+  color: var(--text);
 }
 
 .pr-view-badges {
@@ -329,7 +329,7 @@
    bottom edge is the tab's own bottom edge, so a ring drawn outward would lose
    its bottom. This is the arrow-key indicator on a keyboard-driven strip. */
 .wiv2-tab:focus-visible {
-  outline: 2px solid #6366f1;
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
@@ -430,19 +430,19 @@
 
 .wiv2-bubble {
   padding: 0.6rem 0.8rem 0.75rem;
-  border: 1px solid #2a2a3a;
+  border: 1px solid var(--border);
   border-radius: 0.75rem;
   min-width: 0;
 }
 
 .wiv2-bubble-ai {
-  background: #1a1a24;
+  background: var(--surface-sunken);
   border-top-left-radius: 0.2rem;
 }
 
 .wiv2-bubble-human {
-  background: #1f1f3a;
-  border-color: #3b3b6b;
+  background: var(--surface);
+  border-color: var(--border-strong);
   border-top-right-radius: 0.2rem;
 }
 
@@ -453,7 +453,7 @@
 }
 
 .wiv2-bubble-human:has(.wiv2-feedback) {
-  border-color: #f59e0b;
+  border-color: var(--attention);
   border-top-right-radius: 0.75rem;
 }
 
@@ -463,7 +463,7 @@
   gap: 0.5rem;
   padding: 0 0.25rem;
   font-size: 0.75rem;
-  color: #9ca3af;
+  color: var(--text-2);
 }
 
 .wiv2-bubble-meta:empty {
@@ -471,7 +471,7 @@
 }
 
 .wiv2-bubble-meta strong {
-  color: #e5e7eb;
+  color: var(--text);
 }
 
 .wiv2-bubble-row-human .wiv2-bubble-meta {
@@ -479,7 +479,7 @@
 }
 
 .wiv2-bubble-live {
-  color: #22c55e;
+  color: var(--success-text);
 }
 
 .wiv2-turn-vars {
@@ -488,7 +488,7 @@
   gap: 0.5rem;
   margin-top: 0.6rem;
   padding-top: 0.5rem;
-  border-top: 1px solid #2a2a3a;
+  border-top: 1px solid var(--border);
 }
 
 .wiv2-turn-vars-pills {
@@ -503,20 +503,20 @@
   gap: 0.4rem;
   padding: 0.15rem 0.55rem;
   font-size: 0.75rem;
-  color: #c4b5fd;
-  background: #2a2540;
-  border: 1px solid #4c3f7a;
+  color: var(--violet-text);
+  background: var(--violet-soft);
+  border: 1px solid var(--violet-border);
   border-radius: 999px;
   cursor: pointer;
 }
 
 .wiv2-turn-vars-toggle:hover {
-  background: #342d52;
+  background: var(--violet-soft);
 }
 
 .wiv2-turn-vars-toggle[aria-expanded="true"] {
-  background: #3b3266;
-  border-color: #7c6bc4;
+  background: var(--violet-soft);
+  border-color: var(--violet-border);
 }
 
 .wiv2-turn-vars-icon {
@@ -525,7 +525,7 @@
 }
 
 .wiv2-turn-vars-chevron {
-  color: #8b83b0;
+  color: var(--text-3);
 }
 
 .wiv2-turn-var-tag {
@@ -535,13 +535,13 @@
 }
 
 .wiv2-turn-var-created {
-  color: #86efac;
-  background: #14301f;
+  color: var(--success-text);
+  background: var(--success-soft);
 }
 
 .wiv2-turn-var-changed {
-  color: #fcd34d;
-  background: #33280f;
+  color: var(--attention-text);
+  background: var(--attention-soft);
 }
 
 .wiv2-turn-var-head {
@@ -551,14 +551,14 @@
   margin-bottom: 0.2rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.75rem;
-  color: #c4b5fd;
+  color: var(--violet-text);
 }
 
 .wiv2-turn-var-later {
   font-family: Inter, system-ui, sans-serif;
   font-size: 0.65rem;
   font-style: italic;
-  color: #8b8ba0;
+  color: var(--text-3);
 }
 
 .wiv2-turn-var pre {
@@ -569,16 +569,16 @@
   font-size: 0.8rem;
   white-space: pre-wrap;
   word-break: break-word;
-  background: #12121a;
-  border: 1px solid #2a2a3a;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
   border-radius: 0.375rem;
 }
 
 /* Current PR state, not a turn: full width like the feedback card, collapsed
    until asked for. */
 .wiv2-pr-details {
-  background: #1b1b2e;
-  border: 1px solid #3b3b6b;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: 0.75rem;
 }
 
@@ -597,7 +597,7 @@
   padding: 0;
   font-size: 0.85rem;
   font-weight: 600;
-  color: #c7d2fe;
+  color: var(--accent-text);
   text-align: left;
   background: none;
   border: none;
@@ -612,8 +612,8 @@
   padding: 0.05rem 0.5rem;
   font-size: 0.7rem;
   font-weight: 600;
-  color: #1e1b4b;
-  background: #a5b4fc;
+  color: var(--on-accent-pale);
+  background: var(--accent-pale);
   border-radius: 999px;
 }
 
@@ -641,7 +641,7 @@
   flex-direction: column;
   gap: 0.75rem;
   padding: 0 0.8rem 0.8rem;
-  border-top: 1px solid #2d2d4a;
+  border-top: 1px solid var(--border);
 }
 
 .wiv2-pr-details .pr-view-conversation {
@@ -654,7 +654,7 @@
   max-height: none;
   background: none;
   border: none;
-  border-top: 1px solid #2d2d4a;
+  border-top: 1px solid var(--border);
   border-radius: 0;
 }
 
@@ -789,15 +789,15 @@
   font-size: 0.675rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  color: #c4b5fd;
-  background-color: #4c1d95;
+  color: var(--violet-text);
+  background-color: var(--violet-fill);
   border-radius: 0.25rem;
   padding: 0.05rem 0.3rem;
 }
 
 .wiv2-meta-date {
   font-size: 0.78rem;
-  color: #a0a0b0;
+  color: var(--text-2);
 }
 
 .wiv2-meta-mono {
@@ -811,7 +811,7 @@
 }
 
 .wiv2-meta-node {
-  color: #7f849c;
+  color: var(--text-3);
 }
 
 /* ---------- attachments ---------- */
@@ -929,7 +929,7 @@
   flex: 1 1 auto;
   min-width: 0;
   word-break: break-all;
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 /* Scoped to the list: the picker's staged rows share the name class and keep wrapping. */
@@ -942,15 +942,15 @@
 .wiv2-attach-agent {
   flex-shrink: 0;
   padding: 0 0.4rem;
-  border: 1px solid #4b5563;
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  color: #9ca3af;
+  color: var(--text-2);
   font-size: 0.6875rem;
 }
 
 .wiv2-attach-size {
   flex-shrink: 0;
-  color: #808090;
+  color: var(--text-3);
 }
 
 .wiv2-attach-done {
@@ -958,8 +958,8 @@
   font-size: 0.675rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  color: #bbf7d0;
-  background-color: #14532d;
+  color: var(--success-text);
+  background-color: var(--success-soft);
   border-radius: 0.25rem;
   padding: 0.05rem 0.3rem;
 }
@@ -968,7 +968,7 @@
   flex-shrink: 0;
   background: none;
   border: none;
-  color: #a0a0b0;
+  color: var(--text-2);
   cursor: pointer;
   font-size: 0.95rem;
   line-height: 1;
@@ -976,7 +976,7 @@
 }
 
 .wiv2-attach-remove:hover:not(:disabled) {
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 /* A file's own failure sits under its row rather than beside it, so a long
@@ -1016,8 +1016,8 @@
   align-items: flex-start;
   gap: 0.25rem;
   padding: 0.5rem 0.6rem;
-  background-color: #26263c;
-  border: 1px solid #2d2d44;
+  background-color: var(--surface-2);
+  border: 1px solid var(--border);
   border-radius: 0.375rem;
   cursor: pointer;
   text-align: left;
@@ -1025,21 +1025,21 @@
 }
 
 .wiv2-run-item:hover {
-  border-color: #3a3a5c;
+  border-color: var(--border-strong);
 }
 
 .wiv2-run-item-active {
-  border-color: #6366f1;
+  border-color: var(--accent);
 }
 
 .wiv2-run-item-time {
   font-size: 0.78rem;
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .wiv2-run-item-sub {
   font-size: 0.72rem;
-  color: #808090;
+  color: var(--text-3);
 }
 
 .wiv2-runs-detail {
@@ -1068,10 +1068,10 @@
   position: fixed;
   inset: 4vh 4vw;
   z-index: 2000;
-  background: var(--bg, #14141f);
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 12px 48px var(--shadow-color);
   overflow: hidden;
 }
 .wiv2-runs-detail-header {
@@ -1102,14 +1102,14 @@
   padding: 0.25rem 0;
   background: none;
   border: none;
-  color: #c0c0d0;
+  color: var(--text-2);
   cursor: pointer;
   font-size: 0.8rem;
   font-family: inherit;
 }
 
 .wiv2-collapsible-toggle:hover {
-  color: #f0f0f5;
+  color: var(--text);
 }
 
 .wiv2-collapsible-body {
@@ -1121,7 +1121,7 @@
 
 .wiv2-run-hint {
   font-size: 0.75rem;
-  color: #808090;
+  color: var(--text-3);
 }
 
 .wiv2-run-entry {
@@ -1129,8 +1129,8 @@
   flex-direction: column;
   gap: 0.25rem;
   padding: 0.5rem 0.6rem;
-  background-color: #1a1a2a;
-  border: 1px solid #2d2d44;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 0.375rem;
 }
 
@@ -1144,18 +1144,18 @@
 .wiv2-run-entry-name {
   font-size: 0.85rem;
   font-weight: 600;
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .wiv2-run-entry-current {
   font-size: 0.72rem;
   font-weight: 600;
-  color: #22c55e;
+  color: var(--success-text);
 }
 
 .wiv2-run-entry-meta {
   font-size: 0.72rem;
-  color: #808090;
+  color: var(--text-3);
 }
 
 .wiv2-run-entry-head > .wiv2-run-entry-meta {
@@ -1164,7 +1164,7 @@
 
 .wiv2-run-entry-id {
   font-size: 0.78rem;
-  color: #cbd5e1;
+  color: var(--text-2);
   word-break: break-all;
 }
 
@@ -1173,7 +1173,7 @@
   flex-direction: column;
   gap: 0.375rem;
   padding: 0.5rem 0.6rem;
-  border: 1px solid #3a3a5c;
+  border: 1px solid var(--border-strong);
   border-radius: 0.375rem;
 }
 
@@ -1185,7 +1185,7 @@
   padding: 0;
   list-style: none;
   font-size: 0.75rem;
-  color: #cbd5e1;
+  color: var(--text-2);
 }
 
 .wiv2-node-list {
@@ -1196,9 +1196,9 @@
 }
 
 .wiv2-node {
-  border: 1px solid #2d2d44;
+  border: 1px solid var(--border);
   border-radius: 0.375rem;
-  background-color: #1a1a2a;
+  background-color: var(--surface);
 }
 
 .wiv2-node-header-row {
@@ -1225,10 +1225,10 @@
   align-items: center;
   margin: 0.35rem 0.5rem 0.35rem 0;
   padding: 0 0.6rem;
-  background: #232338;
-  border: 1px solid #3a3a5c;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
   border-radius: 0.25rem;
-  color: #c0c0d0;
+  color: var(--text-2);
   cursor: pointer;
   font-size: 0.72rem;
   font-family: inherit;
@@ -1236,8 +1236,8 @@
 }
 
 .wiv2-node-retry:hover:not(:disabled) {
-  background: #2d2d44;
-  color: #f0f0f5;
+  background: var(--surface-3);
+  color: var(--text);
 }
 
 .wiv2-node-retry:disabled {
@@ -1249,29 +1249,29 @@
   width: 0.7rem;
   height: 0.7rem;
   border-radius: 50%;
-  background-color: #6b7280;
+  background-color: var(--neutral-fill);
   flex-shrink: 0;
 }
 
 .wiv2-node-dot-running {
-  background-color: #2563eb;
+  background-color: var(--info-fill);
 }
 
 .wiv2-node-dot-succeeded {
-  background-color: #16a34a;
+  background-color: var(--success-fill);
 }
 
 .wiv2-node-dot-failed {
-  background-color: #dc2626;
+  background-color: var(--danger-fill);
 }
 
 .wiv2-node-dot-waitinghuman {
-  background-color: #9333ea;
+  background-color: var(--violet-fill);
 }
 
 .wiv2-node-dot-interrupted,
 .wiv2-node-dot-skipped {
-  background-color: #d97706;
+  background-color: var(--warning-fill);
 }
 
 .wiv2-node-type {
@@ -1279,21 +1279,21 @@
   font-size: 0.72rem;
   padding: 0.1rem 0.4rem;
   border-radius: 0.25rem;
-  background: #2d2d44;
-  color: #a0a0b0;
+  background: var(--surface-3);
+  color: var(--text-2);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 .wiv2-node-label {
   font-size: 0.95rem;
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .wiv2-node-count {
   font-size: 0.7rem;
-  color: #a0a0b0;
-  border: 1px solid #3a3a5c;
+  color: var(--text-2);
+  border: 1px solid var(--border-strong);
   border-radius: 0.25rem;
   padding: 0 0.3rem;
 }
@@ -1301,17 +1301,17 @@
 .wiv2-node-meta {
   margin-left: auto;
   font-size: 0.78rem;
-  color: #808090;
+  color: var(--text-3);
 }
 
 .wiv2-node-chevron {
-  color: #808090;
+  color: var(--text-3);
   font-size: 0.75rem;
 }
 
 .wiv2-node-body {
   padding: 0 0.9rem 0.8rem;
-  border-top: 1px solid #2d2d44;
+  border-top: 1px solid var(--border);
 }
 
 .wiv2-node-section {
@@ -1334,7 +1334,7 @@
 .wiv2-run-ended-note {
   margin: 0.25rem 0 0.5rem;
   overflow-wrap: anywhere;
-  color: #a0a0b0;
+  color: var(--text-2);
   font-size: 0.8rem;
 }
 
@@ -1346,17 +1346,17 @@
 }
 
 .wiv2-abandon-prompt {
-  color: #cbd5e1;
+  color: var(--text-2);
   font-size: 0.8125rem;
 }
 
 .wiv2-node-pre {
   margin: 0.25rem 0 0;
   padding: 0.5rem;
-  background-color: #14141f;
-  border: 1px solid #2d2d44;
+  background-color: var(--surface-sunken);
+  border: 1px solid var(--border);
   border-radius: 0.375rem;
-  color: #cbd5e1;
+  color: var(--text-2);
   font-size: 0.75rem;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1367,8 +1367,8 @@
 .wiv2-node-markdown {
   margin: 0.25rem 0 0;
   padding: 0.5rem 0.75rem;
-  background-color: #14141f;
-  border: 1px solid #2d2d44;
+  background-color: var(--surface-sunken);
+  border: 1px solid var(--border);
   border-radius: 0.375rem;
   font-size: 0.8rem;
   max-height: 18rem;
@@ -1376,7 +1376,7 @@
 }
 
 .wiv2-node-error {
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .wiv2-error {
@@ -1386,10 +1386,10 @@
   gap: 0.5rem;
   margin-bottom: 0.5rem;
   padding: 0.5rem 0.6rem;
-  background-color: #3a1a1a;
-  border: 1px solid #5f1e1e;
+  background-color: var(--danger-soft);
+  border: 1px solid var(--danger-border);
   border-radius: 0.375rem;
-  color: #f87171;
+  color: var(--danger-text);
   font-size: 0.8rem;
 }
 
@@ -1417,14 +1417,14 @@
   margin: 0.4rem 0;
   padding: 0.4rem 0.6rem;
   border-left: 3px solid currentColor;
-  color: #d0d0dc;
+  color: var(--text);
   white-space: pre-wrap;
   user-select: text;
 }
 
 .wiv2-empty {
   overflow-wrap: anywhere;
-  color: #606070;
+  color: var(--text-3);
   font-style: italic;
   font-size: 0.85rem;
   padding: 0.5rem 0;
@@ -1524,7 +1524,7 @@
   justify-content: center;
   gap: 0.75rem;
   height: 100%;
-  color: #a0a0b0;
+  color: var(--text-2);
   font-size: 0.85rem;
 }
 
@@ -1533,12 +1533,12 @@
   margin: 0;
   text-align: center;
   font-size: 0.75rem;
-  color: #80808f;
+  color: var(--text-3);
 }
 
 .wiv2-terminal-error {
   margin: 0;
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .wiv2-agent-picker {
@@ -1564,7 +1564,7 @@
   min-width: 0;
   margin: 0;
   padding: 0.5rem 0.75rem;
-  border: 1px solid #2d2d44;
+  border: 1px solid var(--border);
   border-radius: 0.375rem;
 }
 
@@ -1576,7 +1576,7 @@
 
 .wiv2-agent-picker legend {
   padding: 0 0.25rem;
-  color: #a0a0b0;
+  color: var(--text-2);
 }
 
 .wiv2-agent-option {
@@ -1588,13 +1588,13 @@
 }
 
 .wiv2-agent-option:has(input:disabled) {
-  color: #80808f;
+  color: var(--text-3);
 }
 
 .wiv2-agent-cli {
   margin-left: 0.25rem;
   font-size: 0.75rem;
-  color: #80808f;
+  color: var(--text-3);
 }
 
 .wiv2-agent-unavailable {
@@ -1619,7 +1619,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid #2d2d44;
+  border-right: 1px solid var(--border);
 }
 
 .wiv2-files-viewer {
@@ -1635,7 +1635,7 @@
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid #2d2d44;
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   min-height: 2.25rem;
 }
@@ -1643,7 +1643,7 @@
 .wiv2-files-viewer-path {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.78rem;
-  color: #c0c0d0;
+  color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1652,7 +1652,7 @@
 
 .wiv2-toggle-group {
   display: inline-flex;
-  border: 1px solid #3a3a5c;
+  border: 1px solid var(--border-strong);
   border-radius: 0.25rem;
   overflow: hidden;
 }
@@ -1660,19 +1660,19 @@
 .wiv2-toggle {
   background: none;
   border: none;
-  color: #a0a0b0;
+  color: var(--text-2);
   font-size: 0.78rem;
   padding: 0.2rem 0.6rem;
   cursor: pointer;
 }
 
 .wiv2-toggle:hover {
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .wiv2-toggle-active {
-  background-color: #6366f1;
-  color: #fff;
+  background-color: var(--accent);
+  color: var(--on-accent);
 }
 
 .wiv2-files-tree .wiv2-files-toolbar {
@@ -1683,16 +1683,16 @@
   flex-basis: 100%;
   min-width: 0;
   font-size: 0.78rem;
-  color: #c0c0d0;
+  color: var(--text-2);
 }
 
 .wiv2-range-summary {
   cursor: pointer;
-  color: #a0a0b0;
+  color: var(--text-2);
 }
 
 .wiv2-range-summary:hover {
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .wiv2-range-summary[aria-disabled="true"] {
@@ -1726,12 +1726,12 @@
 }
 
 .wiv2-range-option:has(input:disabled) {
-  color: #707088;
+  color: var(--text-3);
 }
 
 .wiv2-range-sha {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #8080a0;
+  color: var(--text-3);
   flex-shrink: 0;
 }
 
@@ -1742,7 +1742,7 @@
 }
 
 .wiv2-range-note {
-  color: #a0a0b0;
+  color: var(--text-2);
   font-style: italic;
   white-space: normal;
   flex-shrink: 0;
@@ -1771,12 +1771,12 @@
 }
 
 .wiv2-file-row:hover {
-  background-color: #2a2a40;
+  background-color: var(--surface-2);
 }
 
 .wiv2-file-selected {
-  background-color: #33335a;
-  color: #fff;
+  background-color: var(--surface-hover);
+  color: var(--text);
 }
 
 /* Folders show a chevron here; files keep the slot empty so names line up. */
@@ -1794,7 +1794,7 @@
 }
 
 .wiv2-file-folder .wiv2-file-name {
-  color: #d0d0e0;
+  color: var(--text);
 }
 
 /* A changed file's dot: green added, amber modified, red deleted. */
@@ -1841,8 +1841,9 @@
   max-height: 100%;
   object-fit: contain;
   /* Transparent images would otherwise dissolve into the dark panel. */
-  background: repeating-conic-gradient(#2a2a3a 0% 25%, #1f1f2c 0% 50%) 50% / 16px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: repeating-conic-gradient(var(--surface-2) 0% 25%, var(--surface) 0% 50%) 50% / 16px
+    16px;
+  border: 1px solid color-mix(in srgb, var(--text) 8%, transparent);
   border-radius: 4px;
 }
 
@@ -1873,7 +1874,7 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.78rem;
   line-height: 1.45;
-  color: #d0d0e0;
+  color: var(--text);
 }
 
 .wiv2-code-line {
@@ -1888,7 +1889,7 @@
   width: 3rem;
   padding-right: 0.75rem;
   text-align: right;
-  color: #606080;
+  color: var(--text-3);
   user-select: none;
 }
 
@@ -1908,7 +1909,7 @@
   outline: none;
   padding: 0 0.75rem;
   background: none;
-  color: #d0d0e0;
+  color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.78rem;
   line-height: 1.45;
@@ -1922,7 +1923,7 @@
    leaves it owing a focus ring of its own — drawn inside the box, since it has
    no border to hang one off. */
 .wiv2-code-editor:focus-visible {
-  outline: 1px solid #6366f1;
+  outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
 
@@ -1970,12 +1971,11 @@
    cannot change a line's width or let it wrap — the horizontal scroll the rules
    above set up is untouched.
 
-   Dark theme only, like the rest of the dialog: every colour below is at least
-   5.4:1 against the panel's #1e1e30, the dimmest being the deliberately
-   receding comment grey. */
+   The colours are the theme's --syntax-* tokens; the comment one is the
+   deliberately receding one. */
 .wiv2-code .hljs-comment,
 .wiv2-code .hljs-quote {
-  color: #8b93b8;
+  color: var(--syntax-comment);
   font-style: italic;
 }
 
@@ -1983,21 +1983,21 @@
 .wiv2-code .hljs-literal,
 .wiv2-code .hljs-selector-tag,
 .wiv2-code .hljs-doctag {
-  color: #c792ea;
+  color: var(--syntax-keyword);
 }
 
 .wiv2-code .hljs-string,
 .wiv2-code .hljs-regexp,
 .wiv2-code .hljs-char,
 .wiv2-code .hljs-addition {
-  color: #9ee493;
+  color: var(--syntax-string);
 }
 
 .wiv2-code .hljs-number,
 .wiv2-code .hljs-symbol,
 .wiv2-code .hljs-bullet,
 .wiv2-code .hljs-link {
-  color: #f5a97f;
+  color: var(--syntax-number);
 }
 
 .wiv2-code .hljs-title,
@@ -2005,7 +2005,7 @@
 .wiv2-code .hljs-name,
 .wiv2-code .hljs-selector-id,
 .wiv2-code .hljs-selector-class {
-  color: #82aaff;
+  color: var(--syntax-title);
 }
 
 .wiv2-code .hljs-attr,
@@ -2013,7 +2013,7 @@
 .wiv2-code .hljs-property,
 .wiv2-code .hljs-variable,
 .wiv2-code .hljs-template-variable {
-  color: #ffcb6b;
+  color: var(--syntax-variable);
 }
 
 /* Types and built-ins, including the class-name form highlight.js marks with a
@@ -2021,15 +2021,15 @@
 .wiv2-code .hljs-type,
 .wiv2-code .hljs-built_in,
 .wiv2-code .hljs-title.class_ {
-  color: #7fdbca;
+  color: var(--syntax-type);
 }
 
 .wiv2-code .hljs-meta {
-  color: #b3c3ff;
+  color: var(--syntax-meta);
 }
 
 .wiv2-code .hljs-deletion {
-  color: #f07178;
+  color: var(--syntax-deletion);
 }
 
 .wiv2-code .hljs-emphasis {
@@ -2063,7 +2063,7 @@
   width: calc(var(--wiv2-diff-gutter-digits, 1) * 1ch + 0.75rem);
   padding-right: 0.75rem;
   text-align: right;
-  color: #606080;
+  color: var(--text-3);
   user-select: none;
 }
 
@@ -2074,39 +2074,38 @@
 /* Light tier: the whole changed line, so the changed region stays visible in
    context even when only a few words inside it moved. */
 .wiv2-diff-add {
-  background-color: rgba(46, 160, 67, 0.18);
-  color: #7ee2a0;
+  background-color: color-mix(in srgb, var(--success) 18%, transparent);
+  color: var(--success-text);
 }
 
 .wiv2-diff-del {
-  background-color: rgba(224, 82, 82, 0.18);
-  color: #f0a0a0;
+  background-color: color-mix(in srgb, var(--danger) 18%, transparent);
+  color: var(--danger-text);
 }
 
 /* Dark tier: within a changed line, the words that actually differ from the
    line it was paired with. Roughly 3x the light tier's alpha so the two read as
-   clearly different weights. The text lightens to the same hue's bright tint
-   because the fills stack — a segment sits on its line's tint, not on the panel
-   — and #7ee2a0/#f0a0a0 over the result (rgb(40,111,60) / rgb(151,62,69) on
-   #1e1e30) fall to 3.9:1 and 3.3:1; the tints below hold ~5.1:1. */
+   clearly different weights. The fills stack — a segment sits on its line's
+   tint, not on the panel — so the words take their own text colours to hold
+   contrast. */
 .wiv2-diff-seg-add {
-  background-color: rgba(46, 160, 67, 0.54);
-  color: #c8f5d5;
+  background-color: color-mix(in srgb, var(--success) 54%, transparent);
+  color: var(--diff-add-word-text);
   border-radius: 2px;
 }
 
 .wiv2-diff-seg-del {
-  background-color: rgba(224, 82, 82, 0.54);
-  color: #ffd6d6;
+  background-color: color-mix(in srgb, var(--danger) 54%, transparent);
+  color: var(--diff-del-word-text);
   border-radius: 2px;
 }
 
 .wiv2-diff-hunk {
-  color: #7aa0ff;
+  color: var(--accent-text);
 }
 
 .wiv2-diff-ctx {
-  color: #b0b0c0;
+  color: var(--text-2);
 }
 
 @media (max-width: 900px) {
@@ -2144,11 +2143,11 @@
   gap: 0.5rem;
   padding: 0 0.25rem;
   font-size: 0.75rem;
-  color: #9ca3af;
+  color: var(--text-2);
 }
 
 .wiv2-run-event strong {
-  color: #e5e7eb;
+  color: var(--text);
 }
 
 .wiv2-run-event-text {
@@ -2524,7 +2523,7 @@
 .wiv2-container-stats {
   flex: none;
   padding: 0.75rem 1rem;
-  border-bottom: 1px solid #2a2a3a;
+  border-bottom: 1px solid var(--border);
 }
 
 .wiv2-stats-grid {
@@ -2536,7 +2535,7 @@
 .wiv2-stats-note {
   margin: 0;
   font-size: 0.8rem;
-  color: #a0a0b0;
+  color: var(--text-2);
 }
 
 .wiv2-stat-head {
@@ -2548,7 +2547,7 @@
 }
 
 .wiv2-stat-label {
-  color: #a0a0b0;
+  color: var(--text-2);
 }
 
 .wiv2-stat-value {
@@ -2556,24 +2555,24 @@
 }
 
 .wiv2-stat-note {
-  color: #80808f;
+  color: var(--text-3);
 }
 
 .wiv2-stat-bar {
   height: 0.4rem;
   border-radius: 999px;
-  background: #2a2a3a;
+  background: var(--surface-2);
   overflow: hidden;
 }
 
 .wiv2-stat-fill {
   height: 100%;
-  background: #60a5fa;
+  background: var(--info);
   transition: width 0.3s ease;
 }
 
 .wiv2-stat-fill-high {
-  background: #f87171;
+  background: var(--danger);
 }
 
 .wiv2-background-tasks {
@@ -2590,9 +2589,9 @@
 .wiv2-check-warnings {
   padding: 0.5rem 0.6rem;
   font-size: 0.8rem;
-  color: #fde68a;
-  background-color: #2a2410;
-  border: 1px solid #854d0e;
+  color: var(--attention-text);
+  background-color: var(--attention-soft);
+  border: 1px solid var(--attention-border);
   border-radius: 0.375rem;
 }
 
@@ -2609,24 +2608,24 @@
 .wiv2-check-state {
   font-size: 0.72rem;
   font-weight: 600;
-  color: #94a3b8;
+  color: var(--text-2);
 }
 
 .wiv2-check-state-passed {
-  color: #22c55e;
+  color: var(--success-text);
 }
 
 .wiv2-check-state-failed {
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .wiv2-check-state-running {
-  color: #60a5fa;
+  color: var(--info-text);
 }
 
 /* A check that could not be run, or was stopped, is not a failing test. */
 .wiv2-check-state-error {
-  color: #fbbf24;
+  color: var(--attention-text);
 }
 
 /* A test run in the Action thread: the result at a glance, details when opened. */
@@ -2635,24 +2634,24 @@
   flex-direction: column;
   gap: 0.3rem;
   padding-left: 0.6rem;
-  border-left: 3px solid #475569;
+  border-left: 3px solid var(--border-strong);
 }
 
 .wiv2-check-card-passed {
-  border-left-color: #22c55e;
+  border-left-color: var(--success);
 }
 
 .wiv2-check-card-failed {
-  border-left-color: #f87171;
+  border-left-color: var(--danger);
 }
 
 .wiv2-check-card-running,
 .wiv2-check-card-queued {
-  border-left-color: #60a5fa;
+  border-left-color: var(--info);
 }
 
 .wiv2-check-card-error {
-  border-left-color: #fbbf24;
+  border-left-color: var(--attention);
 }
 
 .wiv2-check-card .wiv2-collapsible-toggle {
@@ -2675,15 +2674,15 @@
 
 .wiv2-check-counts {
   font-size: 0.75rem;
-  color: #cbd5e1;
+  color: var(--text-2);
 }
 
 .wiv2-check-cached {
   font-size: 0.68rem;
   padding: 0 0.35rem;
-  border: 1px solid #475569;
+  border: 1px solid var(--border-strong);
   border-radius: 0.25rem;
-  color: #94a3b8;
+  color: var(--text-2);
 }
 
 .wiv2-check-last-line {
@@ -2693,13 +2692,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.72rem;
-  color: #94a3b8;
+  color: var(--text-2);
 }
 
 .wiv2-check-line-error {
   flex-basis: 100%;
   font-size: 0.75rem;
-  color: #fbbf24;
+  color: var(--attention-text);
 }
 
 .wiv2-check-tests {
@@ -2707,12 +2706,12 @@
   flex-direction: column;
   gap: 0.25rem;
   font-size: 0.78rem;
-  color: #e0e0e0;
+  color: var(--text);
 }
 
 .wiv2-check-tests-title {
   font-weight: 600;
-  color: #c0c0d0;
+  color: var(--text-2);
 }
 
 .wiv2-check-log {
@@ -2730,7 +2729,7 @@
 .wiv2-pr-queue-state {
   margin-top: 0.375rem;
   font-size: 0.72rem;
-  color: #a5b4fc;
+  color: var(--accent-text);
 }
 
 /* ---------- permissions ---------- */
@@ -2751,7 +2750,7 @@
   font-size: 0.8rem;
   color: inherit;
   background: transparent;
-  border: 1px solid #2a2a3a;
+  border: 1px solid var(--border);
   border-radius: 0.375rem;
   cursor: pointer;
 }

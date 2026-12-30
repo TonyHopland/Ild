@@ -551,8 +551,8 @@ export default function AiProviders() {
           font-weight: 600;
           padding: 0.125rem 0.375rem;
           border-radius: 0.25rem;
-          background-color: #1a3a2a;
-          color: #22c55e;
+          background-color: var(--success-soft);
+          color: var(--success-text);
         }
 
         .ap-tag-badge {
@@ -560,20 +560,20 @@ export default function AiProviders() {
           font-weight: 500;
           padding: 0.125rem 0.375rem;
           border-radius: 0.25rem;
-          background-color: #1e2a3a;
-          color: #93c5fd;
+          background-color: var(--info-soft);
+          color: var(--info-text);
         }
 
         .ap-tag-move {
           margin-top: 0.375rem;
           font-size: 0.75rem;
-          color: #f59e0b;
+          color: var(--attention-text);
         }
 
         .ap-form-error {
           margin-top: 0.75rem;
           font-size: 0.8rem;
-          color: #ef4444;
+          color: var(--danger-text);
         }
 
         .modal-body .form-group {
@@ -584,17 +584,17 @@ export default function AiProviders() {
 
         .modal-body label {
           font-size: 0.75rem;
-          color: #a0a0b0;
+          color: var(--text-2);
         }
 
         .modal-body input,
         .modal-body select,
         .modal-body textarea {
           padding: 0.5rem;
-          background-color: #2a2a40;
-          border: 1px solid #3a3a5c;
+          background-color: var(--surface-2);
+          border: 1px solid var(--border-strong);
           border-radius: 0.375rem;
-          color: #e0e0e0;
+          color: var(--text);
           font-size: 0.875rem;
         }
 
@@ -614,7 +614,7 @@ export default function AiProviders() {
 
         .modal-body .config-help-text {
           font-size: 0.7rem;
-          color: #707090;
+          color: var(--text-3);
           line-height: 1.4;
         }
 
@@ -631,7 +631,7 @@ export default function AiProviders() {
         .ap-unconverted {
           margin-top: 0.5rem;
           font-size: 0.8rem;
-          color: #f59e0b;
+          color: var(--attention-text);
         }
         .ap-unconverted p { margin: 0 0 0.25rem; overflow-wrap: anywhere; }
         .ap-unconverted pre {
@@ -641,16 +641,16 @@ export default function AiProviders() {
         }
         .ap-cli-note {
           font-size: 0.8rem;
-          color: #a0a0b0;
-          background-color: #2a2a40;
-          border: 1px solid #3a3a5c;
+          color: var(--text-2);
+          background-color: var(--surface-2);
+          border: 1px solid var(--border-strong);
           padding: 0.5rem 0.75rem;
           border-radius: 0.375rem;
           line-height: 1.4;
         }
 
         .ap-cli-note code {
-          background-color: #1e1e30;
+          background-color: var(--surface);
           padding: 0 0.25rem;
           border-radius: 0.25rem;
         }
@@ -685,7 +685,7 @@ export default function AiProviders() {
         /* A launch problem, or a stored setting that is not used. */
         .provider-list .ap-why {
           font-size: 0.7rem;
-          color: #a0a0b0;
+          color: var(--text-2);
         }
 
         /* A problem of the whole provider is inset like the facts above it. */
@@ -717,7 +717,7 @@ export default function AiProviders() {
         .ap-form-note {
           margin: 0 0 0.75rem;
           font-size: 0.8rem;
-          color: #a0a0b0;
+          color: var(--text-2);
           line-height: 1.4;
         }
 
@@ -738,7 +738,7 @@ export default function AiProviders() {
 
         .modal-body .form-group small {
           font-size: 0.7rem;
-          color: #707090;
+          color: var(--text-3);
           line-height: 1.4;
         }
 
@@ -763,13 +763,13 @@ export default function AiProviders() {
           font-weight: 600;
           padding: 0.125rem 0.375rem;
           border-radius: 0.25rem;
-          background-color: #2d2d44;
-          color: #a0a0b0;
+          background-color: var(--surface-3);
+          color: var(--text-2);
         }
 
         .ap-source.is-own {
-          background-color: #1e2a3a;
-          color: #93c5fd;
+          background-color: var(--info-soft);
+          color: var(--info-text);
         }
 
         .modal-body .ap-toggle {
@@ -791,7 +791,7 @@ export default function AiProviders() {
         .modal-body .ap-setting textarea[readonly] {
           background-color: transparent;
           border-style: dashed;
-          color: #a0a0b0;
+          color: var(--text-2);
         }
 
         .modal-body .ap-setting textarea {
@@ -801,7 +801,7 @@ export default function AiProviders() {
 
         .ap-result-label {
           font-size: 0.7rem;
-          color: #a0a0b0;
+          color: var(--text-2);
         }
 
         .ap-result {
@@ -810,8 +810,8 @@ export default function AiProviders() {
           overflow: auto;
           padding: 0.5rem;
           border-radius: 0.375rem;
-          background-color: #15151e;
-          color: #c0c0d0;
+          background-color: var(--surface-sunken);
+          color: var(--text-2);
           font-size: 0.75rem;
           white-space: pre-wrap;
           overflow-wrap: anywhere;

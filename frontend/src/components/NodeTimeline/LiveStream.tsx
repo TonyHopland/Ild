@@ -2,6 +2,7 @@ import { useRef, useEffect } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { terminalTheme } from "../../theme/terminalTheme";
 import "./NodeTimeline.css";
 
 interface LiveStreamProps {
@@ -36,7 +37,7 @@ export default function LiveStream({ text }: LiveStreamProps) {
       disableStdin: true,
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
       fontSize: 13,
-      theme: { background: "#030711" },
+      theme: terminalTheme(),
       convertEol: true,
       scrollback: 10000,
     });

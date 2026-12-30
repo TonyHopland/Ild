@@ -129,8 +129,8 @@ export default function LoopEdgeComponent({
               pointerEvents: "all",
               cursor: "pointer",
               fontSize: "0.7rem",
-              color: "#a0a0b0",
-              background: "#1e1e30",
+              color: "var(--text-2)",
+              background: "var(--surface)",
               padding: "2px 4px",
               borderRadius: "4px",
             }}

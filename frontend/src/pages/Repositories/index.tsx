@@ -759,12 +759,12 @@ export default function Repositories() {
 
         .repo-load-error,
         .repo-empty-page {
-          background-color: #1e1e30;
-          border: 1px dashed #3a3a5c;
+          background-color: var(--surface);
+          border: 1px dashed var(--border-strong);
           border-radius: 0.5rem;
           padding: 2rem;
           text-align: center;
-          color: #a0a0b0;
+          color: var(--text-2);
           font-size: 0.9rem;
         }
 
@@ -799,13 +799,13 @@ export default function Repositories() {
         }
 
         .status-Backlog {
-          background-color: #3a3a5c;
-          color: #a0a0b0;
+          background-color: var(--surface-hover);
+          color: var(--text-2);
         }
 
         .status-WorkQueue {
-          background-color: #1a3a2a;
-          color: #22c55e;
+          background-color: var(--success-soft);
+          color: var(--success-text);
         }
 
         .modal-body .form-group {
@@ -817,7 +817,7 @@ export default function Repositories() {
         .modal-body label,
         .repo-group-label {
           font-size: 0.75rem;
-          color: #a0a0b0;
+          color: var(--text-2);
         }
 
         .repo-feed-list {
@@ -831,25 +831,25 @@ export default function Repositories() {
           align-items: center;
           gap: 0.35rem;
           font-size: 0.85rem;
-          color: #e0e0e0;
+          color: var(--text);
         }
 
         .repo-hint {
           font-size: 0.7rem;
-          color: #707090;
+          color: var(--text-3);
         }
 
         .repo-hint-error {
-          color: #f87171;
+          color: var(--danger-text);
         }
 
         .modal-body input,
         .modal-body select {
           padding: 0.5rem;
-          background-color: #2a2a40;
-          border: 1px solid #3a3a5c;
+          background-color: var(--surface-2);
+          border: 1px solid var(--border-strong);
           border-radius: 0.375rem;
-          color: #e0e0e0;
+          color: var(--text);
           font-size: 0.875rem;
         }
 

@@ -87,7 +87,16 @@ export default defineConfig({
           setupFiles: ["./src/test-setup.ts", "./src/test-setup.dom.ts"],
         },
       },
-      { extends: true, test: { name: "node", environment: "node", include: ["src/**/*.test.ts"] } },
+      {
+        extends: true,
+        test: {
+          name: "node",
+          environment: "node",
+          include: ["src/**/*.test.ts"],
+          // Vitest blanks stylesheets unless told otherwise, and tests here read them (?raw).
+          css: { include: /./ },
+        },
+      },
       // Every story is a test in headless Chrome; its play function is what it checks.
       {
         plugins: [storybookTest({ configDir: ".storybook" })],
