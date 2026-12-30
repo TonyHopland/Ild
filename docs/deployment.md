@@ -630,7 +630,9 @@ mid-park and you are back to the hard kill draining exists to replace.
 
 - **docker-compose:** the default `stop_grace_period` is **10s** — shorter than
   the drain. This repository's `docker-compose.yml` sets `stop_grace_period: 30s`
-  on the `ild` service. Any compose file of your own must do the same.
+  on the `ild` service. Any compose file of your own must do the same. When you
+  raise `ILD_SHUTDOWN_DRAIN_SECONDS`, set `stop_grace_period` above the drain
+  plus 5s.
 - **Kubernetes:** the default `terminationGracePeriodSeconds` is **30s**, which
   already clears the 25s host timeout. No manifest change is needed unless you
   raise `ILD_SHUTDOWN_DRAIN_SECONDS`; if you do, raise this to match.

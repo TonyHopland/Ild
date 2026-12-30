@@ -1,6 +1,6 @@
 # Configuration
 
-Remote providers, the WorkItem Server connection, repositories, AI providers, and runtime polling settings are managed from the UI and persisted in the ILD database. The settings below are environment- and build-time configuration. Compose passes a service only the variables `docker-compose.yml` names; to set another one there, add it to that service's `environment`.
+Remote providers, the WorkItem Server connection, repositories, AI providers, and runtime polling settings are managed from the UI and persisted in the ILD database. The settings below are environment- and build-time configuration. Compose passes a service only the variables `docker-compose.yml` names; to set another one there, add it to that service's `environment`. These are not named there, so `.env` cannot set them: the values compose or the image fixes (`ILD_DATA_PATH`, `ILD_WORKTREES_PATH`, `ILD_IMAGE`, `ILD_CONTAINER_SOCKET`, `ILD_CONTAINER_ILD_CONTAINER`, `ILD_NETWORK_PROXY_PORT`, `ILD_UID`, `ILD_GID`), the Kubernetes host's `ILD_K8S_*`, and `ILD_AGENT_ENV_DENYLIST`, `Mcp__LoopbackUrl` and `ILD_API_PROXY_TARGET`.
 
 ## Environment variables
 
@@ -372,7 +372,9 @@ GitOps image bump — it parks the runs it is driving instead of dying with its
 agent CLIs mid-step, and picks exactly those runs up again on the next start.
 `ILD_SHUTDOWN_DRAIN_SECONDS` is how long it may spend doing so. Anything
 malformed or non-positive falls back to the 20s default; `0` in particular would
-silently restore the hard kill this replaces.
+silently restore the hard kill this replaces. Under compose, when you raise it,
+also set `stop_grace_period` in `docker-compose.yml` to more than the drain plus
+5s; it is a fixed 30s.
 
 **The sequence.** `ApplicationStopping` fires once, before any hosted service
 stops, and raises a single flag every component reads at the same moment. From

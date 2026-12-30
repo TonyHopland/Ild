@@ -155,6 +155,23 @@ services:
       - ILD_RUN_CPU_LIMIT=${ILD_RUN_CPU_LIMIT:-4}
       - ILD_RUN_MEMORY_LIMIT=${ILD_RUN_MEMORY_LIMIT:-8Gi}
       - ILD_RUN_PIDS_LIMIT=${ILD_RUN_PIDS_LIMIT:-4096}
+      # Passed on only when set in .env; the defaults are ILD's own. See docs/configuration.md.
+      - ILD_RUN_TOOLCHAINS
+      - ILD_RUN_TOOLCHAINS_REFRESH
+      - ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE
+      - ILD_RUN_TOOLCHAINS_UNUSED_DAYS
+      - ILD_CHAT_IDLE_TIMEOUT_MINUTES
+      - ILD_SHUTDOWN_DRAIN_SECONDS
+      - ILD_PREVIEW_PUBLIC_HOST
+      - ILD_EXTERNAL_AGENT_REQUESTS_PER_MINUTE
+      - ILD_GATEWAY_TLS_PORT
+      - ILD_NETWORK_PROBE_TARGET
+      - ILD_AGY_RELEASE_MANIFEST_URL
+      - ILD_CONTAINER_INSTANCE
+      - ILD_CONTAINER_SUBNET_POOL
+      - ILD_CONTAINER_TOOLS_VOLUME
+      - ILD_CONTAINER_SWEEP_INTERVAL_MINUTES
+      - ILD_CONTAINER_READY_TIMEOUT_SECONDS
     volumes:
       # The engine's socket, as the machine the containers run on sees it.
       # Whoever holds it controls every container on that engine; only ILD's
