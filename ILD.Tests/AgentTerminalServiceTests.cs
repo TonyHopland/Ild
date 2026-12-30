@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Net.WebSockets;
-using System.Reflection;
 using System.Text;
 using ILD.Api.Services;
 using ILD.Core.Services;
@@ -337,9 +336,7 @@ public sealed class AgentTerminalServiceTests : IDisposable
         public void Exit(int code)
         {
             if (!_exited.TrySetResult(code)) return;
-            // Porta.Pty constructs these itself; its constructor is internal.
-            ProcessExited?.Invoke(this, (PtyExitedEventArgs)Activator.CreateInstance(
-                typeof(PtyExitedEventArgs), BindingFlags.Instance | BindingFlags.NonPublic, null, [code], null)!);
+            ProcessExited?.Invoke(this, new PtyExitedEventArgs(code));
         }
 
         public void Kill() => Exit(137);

@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
-using System.Reflection;
 using System.Text;
 using ILD.Api.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -340,9 +339,7 @@ public class PtyWebSocketBridgeTests
         public void Exit(int code)
         {
             ExitUnseen(code);
-            // Porta.Pty constructs these itself; its constructor is internal.
-            var args = (PtyExitedEventArgs)Activator.CreateInstance(
-                typeof(PtyExitedEventArgs), BindingFlags.Instance | BindingFlags.NonPublic, null, [code], null)!;
+            var args = new PtyExitedEventArgs(code);
             ProcessExited?.Invoke(this, args);
         }
 
