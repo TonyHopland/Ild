@@ -250,7 +250,7 @@ export default function TaskboardColumn({
           title={`${label}: ${summary}`}
           onClick={() => onFoldChange(false)}
         >
-          <span className="taskboard-column-count">{count}</span>
+          <span className="taskboard-column-count count-badge">{count}</span>
           <h3 className="taskboard-column-title">{label}</h3>
         </button>
       </div>
@@ -287,7 +287,7 @@ export default function TaskboardColumn({
             )}
           </div>
           <div className="taskboard-column-header-end">
-            <span className="taskboard-column-count">{count}</span>
+            <span className="taskboard-column-count count-badge">{count}</span>
             <button
               type="button"
               className="taskboard-column-fold"

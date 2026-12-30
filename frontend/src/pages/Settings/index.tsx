@@ -139,7 +139,7 @@ export default function Settings() {
 
   return (
     <div className="page-container">
-      <h1 className="page-title">Settings</h1>
+      <h1 className="sr-only">Settings</h1>
       <div className="settings-page">
         <nav className="settings-nav" aria-label="Settings sections" ref={navRef}>
           <span className="settings-nav-heading">Settings</span>

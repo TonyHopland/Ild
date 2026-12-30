@@ -85,7 +85,7 @@ export default function MobileTabBar() {
               <Icon name={tab.icon} size={20} />
               {tab.label}
               {count !== null && count > 0 && (
-                <span className="tabbar-badge">
+                <span className="tabbar-badge count-badge">
                   {count}
                   <span className="sr-only">
                     {tab.path === ROUTES.NEEDS_YOU ? " waiting for you" : " unread"}
