@@ -311,9 +311,6 @@ public class AiSessionResumeTests
     {
         h.Db.Context.LoopRunNodes.Where(n => n.LoopRunId == h.RunId)
             .ExecuteUpdate(s => s.SetProperty(n => n.AiSessionId, sessionId));
-        // The harness shares one tracking context across the engine and the test; reload what it holds.
-        foreach (var entry in h.Db.Context.ChangeTracker.Entries<LoopRunNode>().ToList())
-            entry.Reload();
     }
 
     [Fact]

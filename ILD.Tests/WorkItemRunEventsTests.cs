@@ -123,11 +123,7 @@ public class WorkItemRunEventsTests
         return id;
     }
 
-    /// <summary>
-    /// Wait out every drive an answer launched. The runs come from the engine, not
-    /// the database: the harness shares one SQLite connection, and opening a
-    /// context on it while a drive is running a statement fails.
-    /// </summary>
+    /// <summary>Wait out every drive an answer launched.</summary>
     private static async Task DrainAsync(LoopEngineHarness h)
     {
         foreach (var runId in await h.Engine.GetActiveRunIdsAsync())

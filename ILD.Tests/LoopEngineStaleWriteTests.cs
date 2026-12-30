@@ -123,7 +123,6 @@ public class LoopEngineStaleWriteTests
         h.Registry.Register(new ScriptedExecutor(NodeType.Prompt,
             new NodeOutcome.NodeStarting("b"), new NodeOutcome.Success(EdgeType.OnSuccess, "b done")));
         var run = h.SeedRun("a");
-        // Written through a context of its own: the harness's one would hand the engine the change.
         lifecycle.Setup(l => l.CheckpointAsync(run.Id, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
         {
             using var fresh = h.Db.Fresh();
