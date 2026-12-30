@@ -3,6 +3,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import { QueuedPrWrites } from "./panels";
 import type { WorkItem, PrQueuedWrite } from "../../types";
 import type { WorkItemDetail } from "./useWorkItemDetail";
+import "./workitem-v2.css";
 
 const workItem = { id: "wi-1", currentLoopRunId: "run-1" } as unknown as WorkItem;
 
@@ -89,8 +90,14 @@ export const ApprovedAndReleased: Story = {
   },
 };
 
-/** One waiting for approval and one waiting to go out, the first with a path too long for one line. */
+/** One waiting for approval and one waiting to go out, the first with a path too long for one line, on a phone. */
 export const Mixed: Story = {
+  globals: { viewport: { value: "phone", isRotated: false } },
+  parameters: {
+    viewport: {
+      options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } },
+    },
+  },
   args: {
     detail: detailOf([
       write({ requestId: "req-1", requestState: "approved" }),
@@ -107,10 +114,12 @@ export const Mixed: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(window.innerWidth).toBe(390);
     await expect(canvas.getByText("Waiting for your approval (1)")).toBeVisible();
     await expect(canvas.getByText("Waiting to go out on the pull request (1)")).toBeVisible();
     await expect(canvas.getByRole("button", { name: /^Show / })).toBeVisible();
-    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+    const queue = canvasElement.querySelector(".wiv2-pr-queue")!;
+    await expect(queue.scrollWidth).toBeLessThanOrEqual(queue.clientWidth);
   },
 };
 
