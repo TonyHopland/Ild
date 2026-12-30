@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Work items name their repository by its address, and a card says when this ILD does not have it.**
 - **After a repository moves, answer once on a work item and all with its old address follow.**
 - **Several ILDs can work on one board: each work item shows which ILD claimed it and is read-only on the others.**
-- **Work items of an ILD that is off are free after 15 minutes, or wait for you if they have a pull request.**
+- **Work items of an ILD that is off are free after 15 minutes, unless they wait for you or have a pull request.**
 - **Name your ILD in Settings → General or with `ILD_INSTANCE_NAME`, so that other ILDs can show who has an item.**
 - **The board updates by itself when another ILD changes a work item.**
 - **Needs you lists what waits on another ILD separately and does not count it.**
@@ -76,7 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A card shows the loop its work item will run, no longer every tag that matches a loop.**
 - **A work item whose loop is missing stays in the Work queue and says so, instead of going to Needs you.**
 - **Renaming a loop or an AI agent also renames it on the unfinished work items that use it.**
-- **Two work items with the same custom branch no longer run at the same time.**
+- **Two work items of a repository with the same custom branch no longer run at the same time.**
 - **An answer, merge, retry or clean-up changes nothing when the WorkItem Server refuses it or does not answer.**
 - **Saving a work item changes only the fields you edited.**
 - **Settings and Analytics no longer show a large title, and count badges centre their number.**
@@ -143,6 +143,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **The health check now answers 503 when the database is down: use it for readiness, not liveness.**
 - **`NODE_VERSION`, `DOTNET_VERSION`, `NODE_RUNTIME_VERSION` and `NPM_VERSION` in your `.env` are now ignored.** To build with another version, use `docker compose build --build-arg`.
 - **Chrome has left the runner image: add it in Settings → Tools with the script in the configuration docs.** Without the toolchain store, install it in your own runner image.
 - **A chrome-devtools MCP server now needs `--executable-path=/opt/ild-user-tools/chrome/current/chrome`.**
@@ -152,7 +153,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A network whitelist has to allow `api.nuget.org`: ILD now downloads Microsoft's NuGet credential provider.**
 - **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.
 - **Update the WorkItem Server first, then every ILD that uses it.** Once a new ILD has connected, the server refuses an older one.
-- **Existing work items do not start until you confirm their repository, once per repository, on the Action tab of one of them.** Their cards say "Confirm repository".
+- **Existing work items do not start until you confirm their repository, once per repository, on the Action tab of one of them.** Their Work queue cards say "Confirm repository".
 - **Work items cannot use a repository whose URL is a local path or a `file://` URL.**
 - **ILD keeps its identity in its data folder and does not start when it cannot write there.** Keep that folder on a volume.
 - **Rebuild or pull the runner image along with ILD** for `python3`, `dotnet-ef`, the added fonts and the fix for `npm:` tools on NFS.
