@@ -39,7 +39,8 @@ export default function AttachmentList({
   // whether or not the reread arrives, and must not still be offered here.
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set());
 
-  // The image being previewed, as an object URL that is released when it closes or this unmounts.
+  // The image being previewed: its object URL, or a message while there is none to show. The URL
+  // is released on stepping, closing and unmounting.
   const [preview, setPreview] = useState<{
     id: string;
     fileName: string;
@@ -131,10 +132,13 @@ export default function AttachmentList({
       const url = await loading;
       if (url) setPreview({ id, fileName, url });
     } catch {
-      if (request === previewRequest.current) {
-        setPreview({ id, fileName, message: `Couldn't load ${fileName}.` });
-      }
+      if (request === previewRequest.current) failPreview(id, fileName);
     }
+  };
+
+  const failPreview = (id: string, fileName: string) => {
+    releasePreviewUrl();
+    setPreview({ id, fileName, message: `Couldn't load ${fileName}.` });
   };
 
   const images = attachments.filter((attachment) => attachment.contentType.startsWith("image/"));
@@ -227,6 +231,7 @@ export default function AttachmentList({
               alt={preview.fileName}
               message={preview.message}
               steps={previewSteps}
+              onError={() => failPreview(preview.id, preview.fileName)}
               onClose={closePreview}
             />
           )}

@@ -192,6 +192,17 @@ describe("stepping through the images", () => {
     expect(screen.getByRole("status").textContent).toBe("Couldn't load 3.png.");
 
     await press("ArrowRight");
-    expect(screen.getByRole("dialog").querySelector("img")?.getAttribute("alt")).toBe("6.png");
+    const image = () => screen.getByRole("dialog").querySelector("img")!;
+    expect(image().getAttribute("alt")).toBe("6.png");
+
+    // Downloaded, but the browser cannot decode it.
+    const undecodable = image();
+    fireEvent.error(undecodable);
+    expect(screen.getByRole("status").textContent).toBe("Couldn't load 6.png.");
+
+    await press("ArrowLeft");
+    await press("ArrowLeft");
+    fireEvent.error(undecodable);
+    expect(image().getAttribute("alt")).toBe("1.png");
   });
 });

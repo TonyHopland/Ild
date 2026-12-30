@@ -9,12 +9,13 @@ export interface LightboxSteps {
   onNext?: () => void;
 }
 
-/** An image shown full screen over the page; Escape, the × button or a click anywhere closes it. */
+/** An image shown full screen over the page; Escape, the × button or a click outside the arrows closes it. */
 export default function ImageLightbox({
   url,
   alt,
   message,
   steps,
+  onError,
   onClose,
 }: {
   url?: string;
@@ -23,6 +24,8 @@ export default function ImageLightbox({
   message?: string;
   /** Adds the previous and next arrows. */
   steps?: LightboxSteps;
+  /** The browser could not show the image at `url`. */
+  onError?: () => void;
   onClose: () => void;
 }) {
   useEffect(() => {
@@ -44,7 +47,7 @@ export default function ImageLightbox({
     return () => document.removeEventListener("keydown", onKey, true);
   }, [onClose, steps]);
 
-  // aria-disabled, not disabled: a disabled button passes its click to the backdrop, which closes.
+  // aria-disabled, not disabled: the arrow keeps keyboard focus when stepping reaches an end.
   const arrow = (side: "previous" | "next", step: (() => void) | undefined) => (
     <button
       type="button"
@@ -69,7 +72,7 @@ export default function ImageLightbox({
       onClick={onClose}
     >
       {url ? (
-        <img src={url} alt={alt ?? ""} />
+        <img src={url} alt={alt ?? ""} onError={onError} />
       ) : (
         <span className="image-lightbox-message" role="status">
           {message}
