@@ -933,7 +933,7 @@ docker compose up -d
 | `WITH_CERTS`               | `1` imports the `.crt` and `.pem` files in `certs/` into ILD's image (not the runner image); `.env` sets it too |
 | `DOTNET_VERSION`           | Tag of the .NET images both of ILD's services are built and run on (default `10.0`)                  |
 | `NODE_VERSION`             | Tag of the Node image the frontend is built with (default `26-alpine`)                               |
-| `NODE_RUNTIME_VERSION`     | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                 |
+| `NODE_RUNTIME_VERSION`     | Node in ILD's image, which installs the coding agents (default `26.15.1`; see below)                 |
 | `NPM_VERSION`              | npm installed over the one Node ships (default `12.2.3`; see below)                                  |
 | `ILD_UID` / `ILD_GID`      | uid and gid of the `ild` user ILD runs as (default 10001)                                            |
 | `RUNNER_WITH_BROWSER_LIBS` | `runner` target only: `0` builds it without the libraries and fonts a browser needs (default `1`)    |

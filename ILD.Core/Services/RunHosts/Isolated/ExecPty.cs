@@ -76,11 +76,6 @@ internal sealed class ExecPty : IPtyConnection
             _ = EndAsync();
     }
 
-    // Porta.Pty constructs these itself; its constructor is internal.
-    private static PtyExitedEventArgs ExitedWith(int code)
-        => (PtyExitedEventArgs)Activator.CreateInstance(
-            typeof(PtyExitedEventArgs), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, [code], null)!;
-
     private async Task PumpAsync()
     {
         int? status = null;
@@ -112,7 +107,7 @@ internal sealed class ExecPty : IPtyConnection
             if (Interlocked.Exchange(ref _exitRaised, 1) == 0)
             {
                 _onExit?.Invoke();
-                ProcessExited?.Invoke(this, ExitedWith(code));
+                ProcessExited?.Invoke(this, new PtyExitedEventArgs(code));
             }
         }
     }

@@ -1,6 +1,6 @@
 {
   "run": {
-    "tools": ["npm:vite-plus@1.10.0"]
+    "tools": ["npm:vite-plus@1.12.0"]
   },
   "preview": {
     "defaultProfile": "app",
