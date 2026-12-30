@@ -178,24 +178,50 @@ function rulesOf(sheet: string): Map<string, Rule> {
   return rules;
 }
 
-test.each(PRESETS)("every rule's own text reads on its fill in the $label theme", (preset) => {
-  const vars = { ...defaults, ...themeOf({ preset: preset.id }).vars };
-  const unreadable = Object.entries(stylesheets).flatMap(([path, sheet]) => {
-    const rules = rulesOf(sheet);
-    return [...rules].flatMap(([selector, own]) => {
-      if (selector.includes(":disabled")) return [];
-      // A state such as :hover keeps what it does not set itself.
-      const base = selector.replace(/(:hover(:not\([^)]*\))?|\[aria-[^\]]+\])$/, "");
-      const { color, background } = { ...rules.get(base), ...own };
-      if (!color || !background || !vars[color] || !vars[background]) return [];
-      const [fill, opacity] = parse(vars[background]);
-      const under = mix(vars["--surface"], fill, opacity);
-      const ratio = contrast(parse(vars[color])[0], under);
-      return ratio < 4.5
-        ? [`${path} ${selector}: ${color} on ${background} ${ratio.toFixed(2)}`]
-        : [];
+test.each(PRESETS)(
+  "a rule with plain tokens for text and fill reads in the $label theme",
+  (preset) => {
+    const vars = { ...defaults, ...themeOf({ preset: preset.id }).vars };
+    const unreadable = Object.entries(stylesheets).flatMap(([path, sheet]) => {
+      const rules = rulesOf(sheet);
+      return [...rules].flatMap(([selector, own]) => {
+        if (selector.replace(/:not\([^)]*\)/g, "").includes(":disabled")) return [];
+        // A state such as :hover keeps what it does not set itself.
+        const base = selector.replace(/(:hover(:not\([^)]*\))*|\[aria-[^\]]+\])$/, "");
+        const { color, background } = { ...rules.get(base), ...own };
+        if (!color || !background || !vars[color] || !vars[background]) return [];
+        const [fill, opacity] = parse(vars[background]);
+        const under = mix(vars["--surface"], fill, opacity);
+        const ratio = contrast(parse(vars[color])[0], under);
+        return ratio < 4.5
+          ? [`${path} ${selector}: ${color} on ${background} ${ratio.toFixed(2)}`]
+          : [];
+      });
     });
-  });
 
-  expect(unreadable).toEqual([]);
+    expect(unreadable).toEqual([]);
+  },
+);
+
+const scripts = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.*"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
+// A reference to a property nobody sets drops the whole declaration, without a word.
+test("every var() without a fallback names a property that is set somewhere", () => {
+  const sources = Object.entries({ ...stylesheets, ...scripts });
+  const set = new Set(
+    sources.flatMap(([, text]) =>
+      [...text.matchAll(/(--[\w-]+)["']?\s*(?::|\]:|,\s)/g)].map((match) => match[1]),
+    ),
+  );
+  const unset = sources.flatMap(([path, text]) =>
+    [...text.matchAll(/var\((--[\w-]+)\)/g)]
+      .filter(([, name]) => !set.has(name) && !(name in defaults))
+      .map(([, name]) => `${path}: ${name}`),
+  );
+
+  expect(unset).toEqual([]);
 });

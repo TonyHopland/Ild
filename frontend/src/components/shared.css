@@ -374,7 +374,7 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .pr-link:hover {
-  color: var(--accent-text);
+  color: var(--text);
 }
 
 .pr-none {
@@ -1027,13 +1027,6 @@ input[type="file"]::file-selector-button:hover {
   font-size: 0.85rem;
 }
 
-/* React Flow follows the operating system's scheme unless told otherwise; its own
-   styles are in a layer, so this wins. */
-.react-flow {
-  color-scheme: inherit;
-  --xy-background-color: transparent;
-}
-
 .filter-select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -1061,4 +1054,11 @@ input[type="file"]::file-selector-button:hover {
     white-space: normal;
     overflow-wrap: anywhere;
   }
+}
+
+/* React Flow follows the operating system's scheme unless told otherwise; its own
+   styles are in a layer, so this wins. */
+.react-flow {
+  color-scheme: inherit;
+  --xy-background-color: transparent;
 }

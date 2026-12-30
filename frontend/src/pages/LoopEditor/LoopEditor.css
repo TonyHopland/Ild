@@ -808,7 +808,7 @@
   transition: background 0.15s ease;
 }
 
-.connect-edge-btn:hover {
+.connect-edge-btn:hover:not(:disabled) {
   background: var(--success-fill);
   color: var(--on-fill);
 }
@@ -915,7 +915,7 @@
 }
 
 .back-to-templates-btn:hover {
-  color: var(--accent-text);
+  color: var(--text);
 }
 
 .version-history-item {

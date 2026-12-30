@@ -1,8 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fireEvent, userEvent, within } from "storybook/test";
+import { expect, fireEvent, spyOn, userEvent, within } from "storybook/test";
+import { preferencesService } from "../../../services/auth";
 import { serializeTheme } from "../../../theme/themeChoice";
 import { presetOf } from "../../../theme/themes";
-import { PreferenceKeys, seedPreferences } from "../../../utils/userPreferences";
+import {
+  PreferenceKeys,
+  clearPreferences,
+  loadPreferences,
+  seedPreferences,
+} from "../../../utils/userPreferences";
 import AppearanceSettings from "./AppearanceSettings";
 import "../Settings.css";
 
@@ -46,5 +52,19 @@ export const LowContrast: Story = {
     await userEvent.click(canvas.getByText("Customize colours"));
     await fireEvent.input(canvas.getByLabelText("Text"), { target: { value: "#33333f" } });
     await expect(await canvas.findByRole("alert")).toHaveTextContent("hard to read");
+  },
+};
+
+export const NotRead: Story = {
+  beforeEach: async () => {
+    spyOn(preferencesService, "getAll").mockRejectedValue(new Error("offline"));
+    spyOn(console, "error").mockImplementation(() => {});
+    clearPreferences();
+    await loadPreferences();
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(/could not be read/)).toBeVisible();
+    await expect(canvas.queryByRole("button")).toBeNull();
   },
 };

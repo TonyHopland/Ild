@@ -32,7 +32,7 @@ test.describe("theme", () => {
     await page.getByRole("button", { name: "Forest" }).click();
 
     await expect(background(page)).toHaveCSS("background-color", FOREST_BG);
-    expect(stored[KEY]).toBe(forest);
+    await expect.poll(() => stored[KEY]).toBe(forest);
 
     // With the app's scripts held back, only index.html's own script can have set the colour.
     await page.route(/\/assets\/.*\.js$/, (route) => route.abort());
@@ -74,7 +74,7 @@ test.describe("theme", () => {
     await page.getByLabel("Background").fill("#200030");
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("button", { name: "Custom (Default)" })).toBeVisible();
-    expect(JSON.parse(stored[KEY]).colors.bg).toBe("#200030");
+    await expect.poll(() => stored[KEY]).toContain('"bg":"#200030"');
 
     await page.getByRole("button", { name: "Customize colours" }).click();
     await page.getByRole("button", { name: "Reset to Default" }).click();
@@ -91,12 +91,12 @@ test.describe("theme", () => {
       "aria-pressed",
       "true",
     );
-    expect(JSON.parse(stored[KEY])).toEqual({ v: 1, preset: "default" });
+    await expect.poll(() => stored[KEY]).toBe(JSON.stringify({ v: 1, preset: "default" }));
     await expect(background(page)).toHaveCSS("background-color", DEFAULT_BG);
   });
 });
 
-test("the loop canvas follows the chosen theme, not its own light default", async ({
+test("the loop canvas follows the chosen theme, not the operating system's", async ({
   server,
   page,
 }) => {
