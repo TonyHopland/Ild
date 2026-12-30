@@ -6,7 +6,7 @@ import { useFollowBottom } from "./useFollowBottom";
 const observers = new Map<ResizeObserverCallback, Element>();
 /** The scroller's measured box; jsdom measures everything as 0. */
 let scrollHeight = 1000;
-const clientHeight = 300;
+let clientHeight = 300;
 
 function Harness({ active = true, resetKey }: { active?: boolean; resetKey?: string }) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -64,6 +64,7 @@ function contentGrows() {
 
 beforeEach(() => {
   scrollHeight = 1000;
+  clientHeight = 300;
   observers.clear();
   scrollTo = vi.fn();
   HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
@@ -194,6 +195,29 @@ describe("useFollowBottom", () => {
     viewResizes();
     expect(scrollTo).not.toHaveBeenCalled();
     expect(screen.queryByText("↓ New messages")).toBeNull();
+  });
+
+  test("the view growing until nothing is below drops the button and follows again", () => {
+    setup();
+    readerScrollsUp(600);
+    contentGrows();
+    // The reader's place is now the bottom, so no scroll event fires.
+    clientHeight = scrollHeight - scroller.scrollTop;
+    viewResizes();
+    expect(screen.queryByText("↓ New messages")).toBeNull();
+    contentGrows();
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 1400 });
+  });
+
+  test("a bottom that display scaling leaves over 1 px away is still the bottom", () => {
+    setup();
+    readerScrollsUp(600);
+    contentGrows();
+    scrollHeight = scroller.scrollTop + clientHeight + 1.4;
+    act(() => observers.forEach((_, cb) => cb([], {} as ResizeObserver)));
+    expect(screen.queryByText("↓ New messages")).toBeNull();
+    contentGrows();
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: scrollHeight });
   });
 
   test.each([
