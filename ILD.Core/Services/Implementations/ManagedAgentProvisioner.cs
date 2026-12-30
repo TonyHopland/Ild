@@ -45,7 +45,7 @@ public sealed class ManagedAgentProvisioner : IManagedAgentProvisioner, IHostedS
         // npm installs are minutes-long and network-bound — never block host
         // startup on them. Enumerate providers and kick off the ensures detached.
         // Under way from here on: until the providers are read, any agent may be about to be installed.
-        var scan = _installs?.Begin(null);
+        var scan = _installs?.Expect(null);
         _ = Task.Run(async () =>
         {
             using (scan) await EnsureForExistingProvidersAsync();
@@ -99,7 +99,7 @@ public sealed class ManagedAgentProvisioner : IManagedAgentProvisioner, IHostedS
         // An ensure for this agent is already pending/running — let it cover us.
         if (!_inFlight.TryAdd(agentKey, 0)) return;
 
-        var underWay = _installs?.Begin(agentKey);
+        var underWay = _installs?.Expect(agentKey);
         _ = Task.Run(async () =>
         {
             try

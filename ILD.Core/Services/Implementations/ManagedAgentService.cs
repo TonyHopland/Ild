@@ -281,21 +281,24 @@ public sealed partial class ManagedAgentService : IManagedAgentService
         if (await GetInstalledVersionAsync(agent, ct) is not null)
             return await GetStatusAsync(agent, ct);
 
-        using var underWay = _installs?.Begin(agent.Key);
-        var gate = Locks.GetOrAdd(agent.Key, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
-        try
+        using (_installs?.Begin(agent.Key))
         {
-            // Re-check under the lock: a racing Update/Ensure may have installed
-            // it while we waited, so we don't redundantly reinstall.
-            if (await GetInstalledVersionAsync(agent, ct) is null)
-                await InstallLatestAsync(agent, ct);
-            return await GetStatusAsync(agent, ct);
+            var gate = Locks.GetOrAdd(agent.Key, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(ct);
+            try
+            {
+                // Re-check under the lock: a racing Update/Ensure may have installed
+                // it while we waited, so we don't redundantly reinstall.
+                if (await GetInstalledVersionAsync(agent, ct) is null)
+                    await InstallLatestAsync(agent, ct);
+            }
+            finally
+            {
+                gate.Release();
+            }
         }
-        finally
-        {
-            gate.Release();
-        }
+
+        return await GetStatusAsync(agent, ct);
     }
 
     private async Task InstallLatestAsync(ManagedAgent agent, CancellationToken ct)
@@ -310,6 +313,10 @@ public sealed partial class ManagedAgentService : IManagedAgentService
             _installs?.RecordFailure(agent.Key, ex.Message);
             throw;
         }
+
+        // npm can succeed and leave a CLI that does not start, which would otherwise read as never installed.
+        if (await GetInstalledVersionAsync(agent, ct) is null)
+            _installs?.RecordFailure(agent.Key, $"{agent.DisplayName} was installed, but '{agent.BinaryName} --version' gave no version.");
     }
 
     public async Task RemoveOldVersionsWhenIdleAsync(string agentKey, CancellationToken ct = default)

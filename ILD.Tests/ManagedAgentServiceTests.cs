@@ -479,21 +479,39 @@ public class ManagedAgentServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task A_failed_install_is_reported_until_the_next_one_succeeds()
+    public async Task A_failed_install_is_reported_until_the_next_attempt_which_is_reported_while_it_runs()
     {
+        var ct = TestContext.Current.CancellationToken;
+        var installs = new AgentInstallsUnderWay();
         var runner = new FakeRunner { InstallSucceeds = false, VersionAfterInstall = "0.80.2" };
-        var service = CreateService(runner, new RegistryHandler { Version = "0.80.2" }, new AgentInstallsUnderWay());
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => service.EnsureInstalledAsync(_agent.Key, TestContext.Current.CancellationToken));
+        var service = CreateService(runner, new RegistryHandler { Version = "0.80.2" }, installs);
+        using var scan = installs.Expect(null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.EnsureInstalledAsync(_agent.Key, ct));
 
-        var failed = await service.GetStatusAsync(_agent, TestContext.Current.CancellationToken);
+        var failed = await service.GetStatusAsync(_agent, ct);
         runner.InstallSucceeds = true;
-        var installed = await service.UpdateAsync(_agent.Key, TestContext.Current.CancellationToken);
+        runner.InstallGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var update = service.UpdateAsync(_agent.Key, ct);
+        var running = await service.GetStatusAsync(_agent, ct);
+        runner.InstallGate.SetResult();
+        var installed = await update;
 
         Assert.Contains("npm install", failed.InstallError);
         Assert.False(failed.Installing);
-        Assert.Null(installed.InstallError);
+        Assert.True(running.Installing);
+        Assert.Null(running.InstallError);
         Assert.False(installed.Installing);
+    }
+
+    [Fact]
+    public async Task An_install_that_leaves_a_CLI_without_a_version_is_reported_as_failed()
+    {
+        var service = CreateService(new FakeRunner(), new RegistryHandler(), new AgentInstallsUnderWay());
+
+        var status = await service.EnsureInstalledAsync(_agent.Key, TestContext.Current.CancellationToken);
+
+        Assert.Null(status.InstalledVersion);
+        Assert.Contains("gave no version", status.InstallError);
     }
 
     [Fact]

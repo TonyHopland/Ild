@@ -144,6 +144,7 @@ describe("the agent versions", () => {
     });
     await renderAgents();
 
+    expect(row("Pi").getByText("v0.80.1")).toBeTruthy();
     expect(row("Pi").getByText("0.80.2 is available")).toBeTruthy();
     expect(row("Pi").getByRole("button", { name: "Update to 0.80.2" })).toBeTruthy();
     expect(row("Pi").getByRole("button", { name: "Roll back to 0.80.0" })).toBeTruthy();
@@ -170,8 +171,11 @@ describe("the agent versions", () => {
     expect(
       within(screen.getByRole("list", { name: "Pi in the tool store" })).getByText("0.79.0"),
     ).toBeTruthy();
-    expect(screen.getByText("Node (runs the agents)")).toBeTruthy();
-    expect(screen.queryByText("Pi", { selector: ".agent-stored .tool-name" })).toBeNull();
+    const entries = [...screen.getByRole("list", { name: "Agents" }).children];
+    expect(entries.map((entry) => entry.querySelector(".tool-name")?.textContent)).toEqual([
+      "Pi",
+      "Node (runs the agents)",
+    ]);
   });
 
   test("Roll back asks first, does nothing when cancelled, and rolls back when confirmed", async () => {
@@ -245,30 +249,62 @@ describe("the agent versions", () => {
 
     await screen.findByText("Up to date");
     expect(screen.queryByText(/Held at/)).toBeNull();
+    expect(posts()[0].path).toMatch(/\/managedagents\/pi\/update$/);
     expect(posts()[0].body).toEqual({});
   });
 
   test("a later read neither changes the row of a running action nor overwrites its result", async () => {
-    const opencode = agent({ key: "opencode", displayName: "OpenCode" });
     const update = deferred();
-    const reread = deferred();
+    let reread = deferred();
     const { served, reads } = serve({
-      agents: [agent(), opencode],
+      agents: [agent(), agent({ key: "opencode", displayName: "OpenCode" })],
       act: (key) => (key === "pi" ? update.promise : respond(502, { error: "down" })),
     });
     await renderAgents();
     fireEvent.click(row("Pi").getByRole("button"));
     served.read = () => reread.promise;
+    const opencodeAt = (version: string) =>
+      agent({ key: "opencode", displayName: "OpenCode", installedVersion: version });
+
+    // A failed action on another agent reads the list again, here while Pi's still runs.
     fireEvent.click(row("OpenCode").getByRole("button"));
     await waitFor(() => expect(reads()).toBe(2));
+    await act(async () => reread.resolve([current(), opencodeAt("0.80.0")]));
 
+    expect(row("OpenCode").getByText("v0.80.0")).toBeTruthy();
+    expect(row("Pi").getByText("v0.80.1")).toBeTruthy();
+    expect(row("Pi").getByRole("button").textContent).toBe("Updating…");
+
+    // And here the read began before Pi's action finished and ends after it.
+    reread = deferred();
+    fireEvent.click(row("OpenCode").getByRole("button"));
+    await waitFor(() => expect(reads()).toBe(3));
     await act(async () => update.resolve(current()));
-    await act(async () =>
-      reread.resolve([agent(), current({ key: "opencode", displayName: "OpenCode" })]),
-    );
+    await act(async () => reread.resolve([agent(), opencodeAt("0.79.0")]));
 
-    expect(row("Pi").getByText("Up to date")).toBeTruthy();
-    expect(row("OpenCode").getByText("Up to date")).toBeTruthy();
+    expect(row("Pi").getByText("v0.80.2")).toBeTruthy();
+    expect(row("OpenCode").getByText("v0.79.0")).toBeTruthy();
+  });
+
+  test("drops an update's error once a later read shows it got through", async () => {
+    vi.useFakeTimers();
+    const { served } = serve({
+      agents: [agent()],
+      act: () => {
+        served.agents = [agent({ installing: true })];
+        return respond(504, { error: "Gateway timeout" });
+      },
+    });
+    render(view());
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(button("Update to 0.80.2"));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    served.agents = [current()];
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+
+    expect(screen.getByText("Up to date")).toBeTruthy();
+    expect(screen.queryByText("Gateway timeout")).toBeNull();
   });
 
   test("follows an install the server runs, and offers Install again when it failed", async () => {
@@ -303,6 +339,20 @@ describe("the agent versions", () => {
     await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(2));
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
+
+  test("does not scroll back once the person has moved on", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const read = deferred();
+    serve({ read: () => read.promise });
+    render(view([], true, "/settings/tools#agents"));
+
+    fireEvent.wheel(window);
+    await act(async () => read.resolve([agent()]));
+
+    expect(scrolled).toHaveBeenCalledOnce();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
 });
 
 describe("updating several coding agents at once", () => {
@@ -328,7 +378,7 @@ describe("updating several coding agents at once", () => {
   /** Every agent's update request stays open until the test settles it. */
   function deferredUpdates() {
     const pending = new Map<string, ReturnType<typeof deferred>>();
-    serve({
+    const { posts } = serve({
       agents: [pi, opencode, codex],
       act: (key) => {
         pending.set(key, deferred());
@@ -338,7 +388,7 @@ describe("updating several coding agents at once", () => {
     const settle = async (key: string, status: number, body: unknown) => {
       await act(async () => pending.get(key)!.resolve(body, status));
     };
-    return { settle };
+    return { settle, posts };
   }
 
   const action = (name: string) => row(name).getByRole("button") as HTMLButtonElement;
@@ -349,12 +399,17 @@ describe("updating several coding agents at once", () => {
   }
 
   test("each clicked agent stays busy until its own request settles, and a failure shows on its row only", async () => {
-    const { settle } = deferredUpdates();
+    const { settle, posts } = deferredUpdates();
     await renderAgents();
 
     fireEvent.click(action("Pi"));
     fireEvent.click(action("OpenCode"));
     fireEvent.click(action("Codex"));
+    expect(posts().map((call) => call.path.split("/").slice(-3).join("/"))).toEqual([
+      "managedagents/pi/update",
+      "managedagents/opencode/update",
+      "managedagents/codex/update",
+    ]);
 
     expectBusy("Pi", "Updating…");
     expectBusy("OpenCode", "Updating…");

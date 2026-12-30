@@ -10,6 +10,12 @@ const POLL_MS = 3000;
 
 type Busy = "update" | "rollback";
 
+interface ActionError {
+  message: string;
+  /** For a failed update, the version it was to replace: another one there means it got through after all. */
+  replacing?: string | null;
+}
+
 export const storedSize = (bytes: number | null) =>
   bytes === null ? "size not measured yet" : formatBytes(bytes);
 
@@ -45,7 +51,7 @@ const isInstalled = (agent: ManagedAgentStatus) => agent.installedVersion != nul
 
 const formatDate = (iso: string) => new Date(iso).toLocaleDateString();
 
-/** The lines under an agent's name saying where it stands; one of them is always shown. */
+/** The lines under an installed agent's name saying where it stands. */
 function statusLines(agent: ManagedAgentStatus): string[] {
   if (!isInstalled(agent)) return [];
   const lines: string[] = [];
@@ -77,7 +83,7 @@ interface AgentVersionsProps {
 
 /**
  * The coding agents ILD installs: what is installed, what happens to it next, and the two things
- * a person can do about it. Read again only while the server says an agent is installing.
+ * a person can do about it.
  */
 export default function AgentVersions({ stored, settled }: AgentVersionsProps) {
   const [agents, setAgents] = useState<ManagedAgentStatus[] | null>(null);
@@ -85,7 +91,7 @@ export default function AgentVersions({ stored, settled }: AgentVersionsProps) {
   const [reads, setReads] = useState(0);
   // Keyed by agent key: each action owns its own entry, so several can run at once.
   const [busy, setBusy] = useState<Record<string, Busy>>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, ActionError>>({});
   const [confirming, setConfirming] = useState<ManagedAgentStatus | null>(null);
   // Only the newest read counts, and it does not overwrite the row of an agent whose action is
   // running, or finished after the read began and so already holds the action's result.
@@ -94,6 +100,7 @@ export default function AgentVersions({ stored, settled }: AgentVersionsProps) {
   const acting = useRef(new Set<string>());
   const actionDoneAt = useRef<Record<string, number>>({});
   const card = useRef<HTMLElement>(null);
+  const movedOn = useRef(false);
   const { hash } = useLocation();
 
   const load = useCallback(async () => {
@@ -110,6 +117,16 @@ export default function AgentVersions({ stored, settled }: AgentVersionsProps) {
         ),
       );
       setLoadError(null);
+      setErrors((prev) => {
+        const next = { ...prev };
+        for (const fresh of result ?? []) {
+          const replacing = next[fresh.key]?.replacing;
+          if (replacing === undefined) continue;
+          if (fresh.installedVersion != null && fresh.installedVersion !== replacing)
+            delete next[fresh.key];
+        }
+        return next;
+      });
     } catch (error) {
       console.error("Failed to load coding agents:", error);
       if (seq !== readSeq.current) return;
@@ -130,10 +147,25 @@ export default function AgentVersions({ stored, settled }: AgentVersionsProps) {
     return () => clearTimeout(timer);
   }, [installing, reads, load]);
 
-  // Again once the agents are in: until then the page may be too short to scroll this far.
+  useEffect(() => {
+    if (hash !== "#agents") return;
+    movedOn.current = false;
+    const note = () => {
+      movedOn.current = true;
+    };
+    const signs = ["wheel", "touchstart", "pointerdown", "keydown"];
+    for (const sign of signs) window.addEventListener(sign, note, { passive: true });
+    return () => {
+      for (const sign of signs) window.removeEventListener(sign, note);
+    };
+  }, [hash]);
+
+  // Again once the agents are in, as until then the page may be too short to scroll this far; never
+  // once the person has moved on by themselves.
   const answered = agents !== null;
   useEffect(() => {
-    if (settled && hash === "#agents") card.current?.scrollIntoView?.({ block: "start" });
+    if (settled && hash === "#agents" && !movedOn.current)
+      card.current?.scrollIntoView?.({ block: "start" });
   }, [settled, answered, hash]);
 
   const run = async (
@@ -154,7 +186,11 @@ export default function AgentVersions({ stored, settled }: AgentVersionsProps) {
       actionDoneAt.current[agent.key] = ++clock.current;
       setAgents((prev) => (prev ?? []).map((a) => (a.key === updated.key ? updated : a)));
     } catch (error) {
-      setErrors((prev) => ({ ...prev, [agent.key]: (error as ApiError)?.message ?? failure }));
+      const failed: ActionError = {
+        message: (error as ApiError)?.message ?? failure,
+        replacing: kind === "update" ? agent.installedVersion : undefined,
+      };
+      setErrors((prev) => ({ ...prev, [agent.key]: failed }));
       // What the action was based on may be out of date; show what is there now.
       acting.current.delete(agent.key);
       void load();
@@ -179,7 +215,7 @@ export default function AgentVersions({ stored, settled }: AgentVersionsProps) {
     const locked = working !== undefined || agent.installing;
     const previous = agent.previousVersion ?? null;
     const held = storedOf(agent.displayName);
-    const error = installingNow ? null : (errors[agent.key] ?? agent.installError);
+    const error = installingNow ? null : (errors[agent.key]?.message ?? agent.installError);
     const updateLabel = notInstalled
       ? canUpdate
         ? `Install ${agent.latestVersion}`

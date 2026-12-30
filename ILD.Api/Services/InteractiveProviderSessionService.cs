@@ -269,7 +269,7 @@ public sealed class InteractiveProviderSessionService
     /// back to the bare command on PATH — exactly as the loop adapters resolve
     /// it via <see cref="ManagedAgentInstall.ResolveCommand(ManagedAgent, string)"/>.
     /// Without this the terminal would ignore the install the user just made on
-    /// Settings → AI Providers and try a binary that is no longer baked into the image.
+    /// Settings → Tools and try a binary that is no longer baked into the image.
     /// </summary>
     public static string ResolveLaunchCommand(AiProvider provider, string dataRoot)
     {
