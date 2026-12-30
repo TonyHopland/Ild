@@ -199,7 +199,7 @@ export default function IldSettings() {
           unit="days"
         >
           A run&apos;s worktree, local branch and AI session data are removed when it completes or
-          is cancelled; a failed run keeps them for a retry. History (path, log, feedback, PR) goes
+          is cancelled; a failed run keeps them for a retry, and one that lost its work item as long as history. History (path, log, feedback, PR) goes
           after this many days (<strong>0</strong>: next cleanup), once the work item is Done or
           deleted. A pinned run keeps everything.
         </NumericSettingField>

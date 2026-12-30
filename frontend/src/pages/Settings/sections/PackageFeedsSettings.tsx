@@ -92,7 +92,7 @@ function FeedForm({ form, onSaved, onCancel }: FeedFormProps) {
       <SettingRow
         label="PAT"
         htmlFor={`${field}-pat`}
-        help="Use a token with only the Packaging (Read) scope, for this one organization, with a short expiry. It is stored encrypted and can't be shown again."
+        help="Use a token with only the Packaging (Read) scope, for this one organization, with a short expiry. It can't be shown again."
       >
         <input
           id={`${field}-pat`}

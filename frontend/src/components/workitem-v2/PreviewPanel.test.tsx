@@ -302,7 +302,6 @@ describe("PreviewPanel against the services", () => {
     await renderPreview();
 
     const warning = await screen.findByRole("note");
-    expect(warning.textContent).toMatch(/Stored encrypted/);
     expect(warning.textContent).toMatch(/every work item of the .* repository, not just this one/);
 
     // Egress out of the container is dropped silently, so the .env editor says

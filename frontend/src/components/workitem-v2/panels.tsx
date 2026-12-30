@@ -1176,7 +1176,7 @@ function RepoEnvEditor({
         <span className="preview-env-state">{repository.hasPreviewEnv ? "(set)" : "(none)"}</span>
       </summary>
       <div className="preview-message preview-env-warning" role="note">
-        ⚠ Stored encrypted. Applies to <strong>every</strong> work item of the{" "}
+        ⚠ Applies to <strong>every</strong> work item of the{" "}
         <strong>{repository.name}</strong> repository, not just this one. Used from the next preview
         start, and never written into the worktree.
       </div>

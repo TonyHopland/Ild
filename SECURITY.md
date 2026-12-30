@@ -49,16 +49,17 @@ instance. Understanding the trust boundaries matters when deploying it:
   network boundary or reverse proxy; CORS defaults to localhost and is configurable via
   `ILD_ALLOWED_ORIGINS`. PostgreSQL is not published to the host by the compose stack.
 - **Agents run apart from ILD.** ILD's image runs every loop run, chat and provider
-  sign-in in a container of its own, or a pod on Kubernetes
-  ([ADR-0036](docs/adr/0036-runs-always-in-containers.md)), on a network that by default
-  reaches only ILD: not PostgreSQL, the WorkItem Server or another run. That default has
-  three exceptions, each an operator's choice: network mode `off` gives runs a direct
-  route out, a declared forward reaches the one destination it names, and a protected
-  destination switched off in Settings → Network is no longer refused. The connection strings,
-  `ILD_SECRET_KEY` and `ILD_SESSION_TOKEN_PEPPER` never reach an agent's environment, and
-  the database passwords are per deployment rather than constants shipped in this
-  repository. ILD started with `dotnet run` runs agents as its own processes, with none of
-  this isolation; it is for development only.
+  sign-in in a container, or a pod on Kubernetes, never in its own; chats share one
+  ([ADR-0036](docs/adr/0036-runs-always-in-containers.md)). A run's and the chats'
+  network by default reaches only ILD: not PostgreSQL, the WorkItem Server or another
+  run. That default has three exceptions, each an operator's choice: network mode `off`
+  gives a direct route out, a declared forward reaches the one destination it names, and
+  a protected destination switched off in Settings → Network is no longer refused. A
+  provider sign-in reaches the internet directly, to reach its provider. The connection
+  strings, `ILD_SECRET_KEY` and `ILD_SESSION_TOKEN_PEPPER` never reach an agent's
+  environment, and the database passwords are per deployment rather than constants shipped
+  in this repository. ILD started with `dotnet run` runs agents as its own processes, with
+  none of this isolation; it is for development only.
 - **The container engine socket is root-equivalent on a rootful engine.** ILD holds the
   Docker or Podman socket it is given, and whoever holds it controls every container on
   that engine; no run or chat container is given it. Prefer rootless Podman, and see

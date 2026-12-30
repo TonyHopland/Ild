@@ -35,7 +35,8 @@ sign-in survive switching between the direct run and compose. It is the one vari
 here that is optional: `unset ILD_SESSION_TOKEN_PEPPER` and session tokens are hashed
 unkeyed as they were before the pepper existed, which startup reports as a warning.
 
-For the standalone WorkItem Server outside compose:
+For the standalone WorkItem Server outside compose (it listens on 5001, so point ILD at
+`http://localhost:5001`; an ILD that has a saved connection changes it in Settings):
 
 ```bash
 set -a; . ./.env; set +a

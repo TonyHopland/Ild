@@ -66,7 +66,7 @@ The webhook routes take no ILD token: the git host proves itself with the provid
 
 **Preview URLs are not reachable from the host**
 
-A preview's own port is not published: the browser reaches it through ILD's port, on a `wi-<workItemId>` host under `ILD_PREVIEW_PROXY_BASE`. A 404 there is explained in ILD's log; see [Worktree preview proxy](deployment.md#worktree-preview-proxy).
+A preview's own port is not published: the browser reaches it through ILD's port, on a `wi-<workItemId>` host under `ILD_PREVIEW_PROXY_BASE`. ILD's log says why it answers 404, for most causes only at `Debug` level; see [Worktree preview proxy](deployment.md#worktree-preview-proxy).
 
 **A preview service starts, but the app behaves as if it has no configuration**
 

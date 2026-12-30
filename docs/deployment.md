@@ -19,8 +19,8 @@ are deliberately no shipped defaults: a credential that is the same on every ins
 a credential every install's attacker already knows.
 
 It also needs `ILD_CONTAINER_SOCKET_HOST`, the socket of the engine compose talks to:
-ILD runs every loop run, chat and provider sign-in in a container of its own on that
-engine. [Which socket](#which-socket) lists the paths, and
+ILD runs every loop run, chat and provider sign-in in a container on that engine, apart
+from its own. [Which socket](#which-socket) lists the paths, and
 [Container run host](#container-run-host) says what ILD does with it.
 
 `ILD_PASSWORD` is deliberately not one of them. It seeds the bootstrap user on first
@@ -493,7 +493,7 @@ A restore needs the typed word `RESTORE`, and is refused with a 409 while a loop
 
 The compose stack runs `postgres:19-alpine`. PostgreSQL 19 cannot open the files of a 17 cluster, so a stack on 17 moves its data with a dump and a restore. The `postgres-data` volume keeps its name: it is emptied, 19 creates a new cluster in it, and the dump is loaded back. Afterwards the volume holds only the 19 cluster, and the dump is the only copy of the old data until you delete it.
 
-**If you start the release without these steps**, nothing is lost, but the stack does not come up. Postgres 19 finds the 17 files in the volume and exits with `Error: in 18+, these Docker images are configured to store database data in a format which is compatible with "pg_ctlcluster"`. Compose keeps restarting it, and ILD and the WorkItem Server never start, since they wait for it to be healthy. The 17 data is untouched: go back to the previous release's `docker-compose.yml` and `docker compose up -d`, then follow the steps below.
+**If you start the release without these steps**, nothing is lost, but the stack does not come up. Postgres 19 finds the 17 files in the volume and exits with `Error: in 18+, these Docker images are configured to store database data in a format which is compatible with "pg_ctlcluster"`. Compose keeps restarting it, and ILD and the WorkItem Server never start, since they wait for it to be healthy. The 17 data is untouched: `git checkout <previous release tag>`, `docker compose up -d --build`, then follow the steps below, running `git checkout main` in step 5 before the pull.
 
 What changed in the image, already handled by the compose file:
 
@@ -588,9 +588,9 @@ done
 docker compose up -d --build
 ```
 
-You get the data as it was at step 2. Anything written on 19 since then is not in it.
+You get the data as it was at step 2. Anything written on 19 since then is not in it. Run `git checkout main` before you try the upgrade again.
 
-**Without a shell on the host**, the **Backup and restore** page above can do steps 4 and 6 instead. On 17, back up the work items and the ILD data. Remove the volume and start every service on 19 (`docker compose up -d --build`). Then restore the work items, then the ILD data. It is slower, there are no counts to compare, and the browser holds each file in memory, so use the commands when you can.
+**Without a shell on the host**, the **Backup and restore** page above can do steps 4 and 6 instead. On 17, back up the work items and the ILD data. Finish or cancel every run that has not ended: ILD starts on an empty database and removes the containers and volumes of runs it does not find there. Make sure `.env` sets `ILD_PASSWORD`, to sign in to it. Then remove the volume and start every service on 19 (`docker compose up -d --build`). Then restore the work items, then the ILD data. It is slower, there are no counts to compare, and the browser holds each file in memory, so use the commands when you can.
 
 ## Images
 

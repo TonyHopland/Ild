@@ -614,7 +614,7 @@ export default function Repositories() {
                   </span>
                 )}
                 <span className="repo-hint">
-                  Stored encrypted. Set as environment variables when a preview installs and starts,
+                  Set as environment variables when a preview installs and starts,
                   never written into the worktree. Overrides the env in ild.config.json. Clear the
                   field to remove it.
                 </span>

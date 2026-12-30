@@ -345,7 +345,7 @@ The days run from 1 to 3650. A chat's last activity is its newest message, from 
 
 The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub Copilot, Codex) keep themselves up to date (Antigravity does not: see [Antigravity](#antigravity-agy)); there is no switch for it. If a release turns out to be a problem, roll back to the version before it, or update by hand, from the **Installed agent CLIs** menu under Settings → AI Providers.
 
-`ILD_AGENT_UPDATE_COOLDOWN_DAYS` is how many days a release must have been published before it is installed automatically: a whole number from 0 to 365, default `1`, `0` installing the newest release at once. It is read once when ILD starts, so changing it needs a restart. A missing or invalid value falls back to `1` with a warning in the log.
+`ILD_AGENT_UPDATE_COOLDOWN_DAYS` is how many days a release must have been published before it is installed automatically: a whole number from 0 to 365, default `1`, `0` installing the newest release at once. It is read once when ILD starts, so changing it needs a restart. A missing or invalid value falls back to `1`, an invalid one with a warning in the log.
 
 **What gets installed.** For each installed agent, the newest stable version (no prereleases) that is at least that many days old, that the registry still offers and that is not newer than its latest, and only if it is newer than the installed one. An agent that is not installed is never installed this way; use **Install** for that.
 
@@ -424,7 +424,7 @@ API keys of remote and AI providers, webhook secrets, the settings JSON of AI pr
 Behaviour is backwards-compatible so you can adopt it on an existing database without a data migration:
 
 - When `ILD_SECRET_KEY` is unset, secrets are stored as plaintext (a warning is logged). Restrict access to the database volume accordingly.
-- Existing plaintext rows remain readable after a key is added, and are re-written in encrypted form the next time that value is changed (a save that does not modify it leaves the stored value untouched). To encrypt existing secrets immediately, save them again.
+- Existing plaintext rows remain readable after a key is added, and until they are written again. Any save of an AI provider or agent encrypts it; other secrets are only rewritten when you save a different value.
 - **Losing the key makes already-encrypted secrets unrecoverable.** Back it up, and treat rotating it as re-entering those secrets.
 
 Other credentials follow their own paths: the bootstrap password is hashed (PBKDF2), ILD stores its WorkItem Server API key unencrypted, and session tokens are hashed under the pepper below.
@@ -435,7 +435,7 @@ A sign-in is a row in `UserSessions` addressed by a hash of the bearer token; th
 
 Docker Compose requires the variable and refuses to start without it. A direct run without it falls back to the unkeyed SHA-256 that predates the pepper and says so at startup, so development and any not-yet-migrated deployment keep working.
 
-Unkeyed hashes are **not** accepted once a pepper is configured: accepting them would hand back the exact row the pepper exists to make unforgeable. Setting the pepper for the first time, or rotating it, therefore re-addresses every row and signs every device out once. Nothing else about a session changes, and losing the value costs only a re-login — unlike `ILD_SECRET_KEY`, which is why the two are separate variables.
+Unkeyed hashes are **not** accepted once a pepper is configured: accepting them would hand back the exact row the pepper exists to make unforgeable. Setting the pepper for the first time, or rotating it, therefore re-addresses every row and signs every device out once. Nothing else about a session changes, and losing the value costs a re-login and renewing external-agent grants — unlike `ILD_SECRET_KEY`, which is why the two are separate variables.
 
 ## ild.config.json
 
@@ -559,9 +559,8 @@ launch. Two rules follow from that, and both are enforced rather than left to yo
   alias.
 - **A service is not started while a service it references is down.** Starting it
   would hand it a port nothing is listening on and then report it healthy — its
-  own health check only asks about itself — so the start is refused with a message
-  naming both services. Start the referenced service first, or start the whole
-  profile, which launches everything in one run.
+  own health check only asks about itself — so an agent's start is refused with a message
+  naming both services. The **Preview** tab starts the missing services first.
 
 `suggestedPort` pins a service to a fixed port across restarts (ILD uses it when
 it is free and chooses one as above when it is not), which is worth
@@ -743,14 +742,14 @@ Three things follow that are worth knowing when you write a profile:
 ### Giving a preview its own configuration
 
 Nothing is inherited on your behalf, so anything your app needs — a database URL,
-an API key, a bucket name — you supply, in the repository's encrypted preview
+an API key, a bucket name — you supply, in the repository's preview
 `.env` (Settings → Repositories, or a work item's **Preview** tab) or in a service's
-`env` block. The `.env` is the better of the two for a credential: it is stored
-encrypted, never written into the worktree, and never returned through the agent
+`env` block. The `.env` is the better of the two for a credential: it is
+[encrypted at rest](#secret-encryption-at-rest), never written into the worktree, and never returned through the agent
 API, so it does not end up committed to your repository or readable straight out
 of ILD.
 
-**When both set the same name, the `.env` wins.** The order a preview process's
+**When both set the same name, the `.env` wins**, though [package feed](#package-feeds) credentials go over both. The order a preview process's
 environment is built in is: ILD's base defaults, then the service's `env` block,
 then the `.env` last. `ild.config.json` lives in the worktree and is what the
 profile's author committed; the `.env` is what you typed for this ILD, so it is
@@ -782,7 +781,7 @@ also unlocks something else.
 
 Removing a name from what is _inherited_ does not stop you setting it
 deliberately. The strip runs before your values are applied, so anything you set
-wins — including one of ILD's own names, if your app genuinely uses it. Point it
+but a package feed's variables wins — including one of ILD's own names, if your app genuinely uses it. Point it
 at your own infrastructure rather than expecting ILD's.
 
 ### Reaching a database from a preview
@@ -924,7 +923,7 @@ docker compose up -d
 
 | Build arg                  | Purpose                                                                                                         |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `WITH_CERTS`               | `1` imports the `.crt` and `.pem` files in `certs/` into ILD's image (not the runner image); `.env` sets it too |
+| `WITH_CERTS`               | `1` imports the `.crt` files in `certs/` into ILD's image (not the runner image); `.env` sets it too |
 | `DOTNET_VERSION`           | Tag of the .NET images both of ILD's services are built and run on (default `10.0`)                             |
 | `NODE_VERSION`             | Tag of the Node image the frontend is built with (default `26-alpine`)                                          |
 | `NODE_RUNTIME_VERSION`     | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                            |
@@ -1067,8 +1066,8 @@ has no route at all. Network mode `off` is the way to give such a client one: se
 
 **`off` is not a filter.** Agents launched in `off` get no proxy variables and
 connect directly, to any host, any port and any protocol (SSH, UDP, QUIC, raw TCP),
-and nothing is logged except what goes through a declared forward (whose
-relay still goes through the proxy). In a container or pod that takes a direct route
+and nothing is logged except model calls through the gateway and what goes
+through a declared forward (whose relay still goes through the proxy). In a container or pod that takes a direct route
 for the run, which is a hole in the network described above:
 
 - **Docker and Podman:** ILD connects the run's container (or the chat container) to a
@@ -1249,7 +1248,7 @@ does today.
   with `/{project}` for a project-scoped feed. It is shown as you typed it; either
   form covers the feed on both hosts. One feed serves both npm and NuGet;
 - a **PAT** with only the _Packaging (Read)_ scope, for that one organization,
-  with a short expiry. It is stored encrypted like every other secret and is
+  with a short expiry. It is [encrypted at rest](#secret-encryption-at-rest) like every other secret and is
   write-only: after saving, only a masked hint (`••••3fa9`) is shown, and an edit
   that leaves the field empty keeps it.
 
