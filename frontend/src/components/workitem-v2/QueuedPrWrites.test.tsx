@@ -224,15 +224,21 @@ describe("what the round is about to say on the pull request", () => {
 });
 
 describe("when the item asks before pull-request comments go out", () => {
-  test("a pending write is left to its request card, not queued", () => {
-    const { container } = render(
+  test("a pending write is one line to decide on its card, with no button when it has none", () => {
+    render(
       <QueuedPrWrites
         workItem={workItem()}
         detail={detail([queued({ requestId: "req-1", requestState: "pending" })])}
+        cardIds={new Set(["req-other"])}
+        onShow={vi.fn()}
       />,
     );
 
-    expect(container.textContent).toBe("");
+    expect(screen.getByText("Waiting for your approval (1)")).toBeTruthy();
+    expect(screen.getByText("Reply · src/A.cs:10")).toBeTruthy();
+    expect(screen.queryByText("That compiles.")).toBeNull();
+    expect(screen.queryByText(/Waiting to go out/)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   test("an approved write says it goes out at the next visit and can still be dropped", () => {

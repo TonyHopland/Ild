@@ -174,11 +174,15 @@ function PrDetails({
   detail,
   runId,
   onOpen,
+  cardIds,
+  onShowCard,
 }: {
   workItem: WorkItem;
   detail: WorkItemDetail;
   runId: string | null;
   onOpen: (panel: HTMLElement) => void;
+  cardIds: ReadonlySet<string>;
+  onShowCard: (requestId: string) => void;
 }) {
   // null until the user opens or shuts it: the panel then starts open while
   // replies are queued, since the feedback asks the human to read them first.
@@ -255,7 +259,12 @@ function PrDetails({
           ) : (
             <div className="wiv2-empty">The pull request has not been fetched yet.</div>
           )}
-          <QueuedPrWrites workItem={workItem} detail={detail} />
+          <QueuedPrWrites
+            workItem={workItem}
+            detail={detail}
+            cardIds={cardIds}
+            onShow={onShowCard}
+          />
         </div>
       )}
     </section>
@@ -377,6 +386,15 @@ function RunThread({
     el.scrollIntoView?.({ block: "start" });
   };
 
+  // The request PR details last asked to see; `click` counts the presses, so each one scrolls again.
+  const [shown, setShown] = useState<{ requestId: string; click: number } | null>(null);
+  const showCard = (requestId: string) =>
+    setShown((last) => ({ requestId, click: (last?.click ?? 0) + 1 }));
+  const revealAndFocus = (card: HTMLElement) => {
+    revealFromTop(card);
+    card.focus({ preventScroll: true });
+  };
+
   const { head, afterTurn, live } = placeActionRequests(runId, messages, requests);
   // A suggested answer is for the question the run waits at; once it has left, there is nothing to answer.
   const decidable = (request: AiRequest) =>
@@ -395,11 +413,20 @@ function RunThread({
         decidable={decidable(request)}
         connectedOutputs={connectedOutputsOf(request)}
         itemKnown={request.workItemId === workItem.id}
-        onSettled={refreshRequests}
-        // Revealed once the turns it follows are in place, so none lands above it afterwards.
+        onSettled={() => {
+          refreshRequests();
+          // PR details lists the run's queued writes, which a decision here changes.
+          void detail.refreshCurrentRun().catch(() => {});
+        }}
+        // A link's card is revealed once the turns it follows are in place, so none lands above it afterwards.
         reveal={
-          view.conversationRead && request.id === revealGlobalProposalId ? revealFromTop : undefined
+          request.id === shown?.requestId
+            ? revealAndFocus
+            : view.conversationRead && request.id === revealGlobalProposalId
+              ? revealFromTop
+              : undefined
         }
+        revealKey={request.id === shown?.requestId ? shown.click : undefined}
       />
     ));
 
@@ -493,6 +520,8 @@ function RunThread({
       detail={detail}
       runId={runId}
       onOpen={revealFromTop}
+      cardIds={new Set(requests.map((request) => request.id))}
+      onShowCard={showCard}
     />,
     asksRepository && (
       <ConfirmRepository

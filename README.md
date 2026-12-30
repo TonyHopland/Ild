@@ -79,7 +79,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ![Needs you](docs/screenshots/NeedsYou.png)
 
-**Human gates** — when a loop reaches a `Human` or `PR` node it parks and waits. The work item's Action tab shows why, with the pull request's state and review thread and one button per way out — here **Merge**, **send_back** and **Reject**.
+**Human gates** — when a loop reaches a `Human` or `PR` node it parks and waits. The work item's Action tab shows why, with the pull request's state and review thread and one button per way out — here **Merge**, **send_back** and **Reject**. When the agent has to ask before it comments on the pull request, **PR details** lists what waits for your approval, with a button that scrolls to the card where you approve or reject it.
 
 ![Human gates](docs/screenshots/HumanFeedbackPr.png)
 

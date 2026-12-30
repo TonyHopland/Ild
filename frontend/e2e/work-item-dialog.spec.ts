@@ -1,4 +1,5 @@
 import { graph, visits, runOf, workItem } from "../src/test-fixtures/runs";
+import { makeRequest } from "../src/test-support.requests";
 import { EdgeType, LoopRunNodeStatus, LoopRunStatus, NodeType, WorkItemStatus } from "../src/types";
 import type { Locator } from "playwright/test";
 import { expect, test } from "./support/app";
@@ -8,6 +9,7 @@ import {
   expectInside,
   expectNoSidewaysScroll,
   expectOnScreen,
+  expectTouchable,
 } from "./support/geometry";
 
 const description = `## Goal\n\n${"The export button downloads every row of the table. ".repeat(20)}`;
@@ -325,6 +327,76 @@ test(
     await press("Retry node");
     await expectThumbSized(confirmation("Confirm retry"));
     await expectThumbSized(dialog.locator(".wiv2-footer .btn"));
+  },
+);
+
+test(
+  "PR details leads to each comment waiting for approval, also the second time",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    const write = (id: string, line: number, requestState: "pending" | null) => ({
+      id,
+      kind: "reply" as const,
+      targetId: id,
+      body: "That compiles.",
+      path: "src/Example.Application/Features/Exporting/SpreadsheetExportRequestHandler.cs",
+      line,
+      queuedAt: "2026-06-01T10:30:00Z",
+      requestId: requestState && `req-${id}`,
+      requestState,
+    });
+    server.items = [workItem({ prUrl: "https://example.com/owner/repo/pull/1" })];
+    server.runs = [
+      runOf({
+        prQueuedWrites: [
+          write("first", 10, "pending"),
+          write("second", 20, "pending"),
+          write("third", 30, null),
+        ],
+      }),
+    ];
+    server.requests = ["first", "second"].map((id) =>
+      makeRequest({
+        id: `req-${id}`,
+        kind: "prComment",
+        requester: { ...makeRequest().requester, id: runOf({}).id, runNodeId: id },
+        payload: { kind: "reply", body: `The ${id} answer.` },
+      }),
+    );
+    server.on("GET", "/loopruns/*/conversation", () => ({
+      runId: runOf({}).id,
+      messages: ["first", "second", "later", "latest"].map((id, at) => ({
+        id: at + 1,
+        runId: runOf({}).id,
+        runNodeId: id,
+        role: "ai",
+        name: "Developer",
+        text: "The export button downloads every row of the table.\n\n".repeat(15),
+        timestamp: "2026-06-01T10:00:00Z",
+      })),
+      lastEventId: 4,
+    }));
+    await page.goto("/taskboard/wi-1");
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    await dialog.getByRole("tab", { name: "Action" }).click();
+    const details = dialog.locator(".wiv2-pr-details");
+    await expect(details.getByText("3 pending")).toBeVisible();
+    await expect(details.locator(".wiv2-pr-approval li, .wiv2-pr-queue-item")).toHaveCount(3);
+    const card = dialog.getByTestId("request-card").filter({ hasText: "The second answer." });
+    const show = details.getByRole("button", { name: /^Show Reply · .*:20$/ });
+    await expectTouchable(page, show);
+    await expectNoSidewaysScroll(page, dialog);
+
+    for (let press = 0; press < 2; press++) {
+      await show.scrollIntoViewIfNeeded();
+      await expect(card).not.toBeInViewport();
+      await show.click();
+      await expect(card).toBeFocused();
+      const panel = dialog.getByRole("tabpanel", { name: "Action" });
+      await expect
+        .poll(async () => Math.abs((await box(card)).y - (await box(panel)).y))
+        .toBeLessThan(2);
+    }
   },
 );
 

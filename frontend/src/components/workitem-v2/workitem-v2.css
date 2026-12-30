@@ -162,6 +162,33 @@
   font-size: 0.72rem;
   font-weight: 600;
   color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.wiv2-pr-approval ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wiv2-pr-approval li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.wiv2-pr-approval .wiv2-pr-queue-where {
+  min-width: 0;
+}
+
+.wiv2-pr-approval .btn {
+  flex-shrink: 0;
+}
+
+.wiv2-pr-approval + .wiv2-pr-queue-title {
+  margin-top: 0.75rem;
 }
 
 .wiv2-pr-queue-body {
@@ -2340,6 +2367,7 @@
   .wiv2-feedback .feedback-actions > .btn,
   .wiv2-feedback .wiv2-abandon-confirm > .btn,
   .wiv2-pr-details .feedback-actions > .btn,
+  .wiv2-pr-approval .btn,
   .merge-confirm-actions > .btn,
   .merge-confirm-option {
     min-height: 44px;

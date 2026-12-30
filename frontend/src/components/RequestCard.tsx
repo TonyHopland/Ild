@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import { requestService } from "../services/requests";
 import RelativeTime from "./RelativeTime";
@@ -132,6 +132,7 @@ export default function RequestCard({
 
   // Once each time the card starts being the one to show, and per new key, not on every render.
   const cardRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   const revealedRef = useRef<{ key: number | undefined } | null>(null);
   useEffect(() => {
     if (!reveal) {
@@ -151,9 +152,12 @@ export default function RequestCard({
       className={`proposal-card proposal-card--${state}`}
       data-testid="request-card"
       data-request-kind={request.kind}
+      role="group"
+      aria-labelledby={titleId}
+      tabIndex={-1}
     >
       <div className="proposal-header">
-        <div className="proposal-title">
+        <div className="proposal-title" id={titleId}>
           <span className={subject ? "proposal-kind" : "proposal-heading"}>
             {requestKindLabel(request.kind)}
           </span>
