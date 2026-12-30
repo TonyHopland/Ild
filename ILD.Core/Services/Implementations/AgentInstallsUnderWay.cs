@@ -1,12 +1,18 @@
+using System.Collections.Concurrent;
+
 namespace ILD.Core.Services.Implementations;
 
-/// <summary>The managed agent installs ILD has queued or running now, for a step that needs one of them to wait on.</summary>
+/// <summary>
+/// The managed agent installs ILD has queued or running now, for a step that needs one of them to wait on, and
+/// why each agent's last install failed, for Settings to show.
+/// </summary>
 public sealed class AgentInstallsUnderWay
 {
     private readonly Lock _gate = new();
     // A null key stands for any agent: ILD has not yet said which ones it will install.
     private readonly List<string?> _keys = [];
     private TaskCompletionSource _ended = NewSignal();
+    private readonly ConcurrentDictionary<string, string> _failures = new();
 
     /// <summary>Counts the install of <paramref name="agentKey"/>, or of an agent not yet known (null), as under way until the result is disposed.</summary>
     public IDisposable Begin(string? agentKey)
@@ -19,6 +25,18 @@ public sealed class AgentInstallsUnderWay
     {
         lock (_gate) return _keys.Any(key => key is null || key == agentKey);
     }
+
+    /// <summary>Whether an install of this very agent is under way; unlike <see cref="Covers"/>, one of an agent not yet known does not count.</summary>
+    public bool IsInstalling(string agentKey)
+    {
+        lock (_gate) return _keys.Contains(agentKey);
+    }
+
+    public void RecordFailure(string agentKey, string error) => _failures[agentKey] = error;
+
+    public void ClearFailure(string agentKey) => _failures.TryRemove(agentKey, out _);
+
+    public string? FailureOf(string agentKey) => _failures.GetValueOrDefault(agentKey);
 
     /// <summary>Returns once no install of <paramref name="agentKey"/> is under way, however it ended.</summary>
     public async Task WaitAsync(string agentKey, CancellationToken ct)

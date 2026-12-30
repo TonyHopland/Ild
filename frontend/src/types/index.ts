@@ -1592,6 +1592,10 @@ export interface ManagedAgentStatus {
   autoInstallVersion: string | null;
   /** When {@link autoInstallVersion} has passed its cooldown (an ISO timestamp). */
   autoInstallAfter: string | null;
+  /** Whether an install or update is queued or running on the server. */
+  installing: boolean;
+  /** Why the last install failed, while the agent is still not installed. */
+  installError: string | null;
 }
 
 /**
