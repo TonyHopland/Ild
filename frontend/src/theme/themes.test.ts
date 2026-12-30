@@ -132,3 +132,17 @@ test("colours that are hard to read are warned about", () => {
   expect(contrastWarnings(colors)).toEqual([]);
   expect(contrastWarnings({ ...colors, text: "#33333f" })[0]).toMatch(/hard to read/);
 });
+
+test.each(PRESETS)("the $label theme keeps the changed words of a diff readable", (preset) => {
+  const vars = { ...defaults, ...themeOf({ preset: preset.id }).vars };
+
+  for (const [tone, text] of [
+    ["success", "diff-add-word-text"],
+    ["danger", "diff-del-word-text"],
+  ]) {
+    // workitem-v2.css: the changed line is tinted 18%, and the changed words 54% over that.
+    const line = mix(vars["--surface"], vars[`--${tone}`], 0.18);
+    const words = mix(line, vars[`--${tone}`], 0.42);
+    expect(contrast(parse(vars[`--${text}`])[0], words), text).toBeGreaterThanOrEqual(4.5);
+  }
+});

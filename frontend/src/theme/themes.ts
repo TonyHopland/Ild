@@ -92,6 +92,20 @@ export const PRESETS: Preset[] = [
       info: "#66a8f0",
     },
   },
+  {
+    id: "light",
+    label: "Light",
+    colors: {
+      bg: "#f3f4f8",
+      surface: "#ffffff",
+      text: "#1c1d29",
+      accent: "#4f46e5",
+      attention: "#b45309",
+      danger: "#c62828",
+      success: "#15803d",
+      info: "#1d4ed8",
+    },
+  },
 ];
 
 export function presetOf(id: string): Preset | undefined {

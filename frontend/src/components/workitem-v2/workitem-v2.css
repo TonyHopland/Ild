@@ -2084,18 +2084,18 @@
 }
 
 /* Dark tier: within a changed line, the words that actually differ from the
-   line it was paired with. Roughly 3x the light tier's alpha so the two read as
+   line it was paired with. Well over twice the light tier's alpha so the two read as
    clearly different weights. The fills stack — a segment sits on its line's
    tint, not on the panel — so the words take their own text colours to hold
    contrast. */
 .wiv2-diff-seg-add {
-  background-color: color-mix(in srgb, var(--success) 54%, transparent);
+  background-color: color-mix(in srgb, var(--success) 42%, transparent);
   color: var(--diff-add-word-text);
   border-radius: 2px;
 }
 
 .wiv2-diff-seg-del {
-  background-color: color-mix(in srgb, var(--danger) 54%, transparent);
+  background-color: color-mix(in srgb, var(--danger) 42%, transparent);
   color: var(--diff-del-word-text);
   border-radius: 2px;
 }

@@ -44,6 +44,7 @@ What runs and previews do in a repository comes from its [ild.config.json](confi
 - **Browser notifications**: tells you when a run needs you. Each browser also has to allow it.
 - **AI chat bubble**: shows or hides the floating chat.
 - **Submit default on Enter**: in a run's feedback box, Enter takes the default output and Shift+Enter adds a line.
+- **Appearance**: pick a theme: Default, a dark preset or Light. **Customize colours** starts from a preset and changes its main colours, with the whole app as preview until you **Save** or **Cancel**, and warns when text would be hard to read. A browser remembers the theme, so its login page shows it too.
 - **Signed-in devices**: **Sign out** one device, or **Sign out everywhere else**.
 - **Sign-in expiry**: **Sign out after inactivity** (default 30 days) and **Sign out after, however active** (default 90 days). 0 turns a limit off. See [Session expiry](configuration.md#session-expiry).
 

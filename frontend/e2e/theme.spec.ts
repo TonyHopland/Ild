@@ -79,3 +79,36 @@ test.describe("theme", () => {
     await expect(background(page)).toHaveCSS("background-color", "rgb(32, 0, 48)");
   });
 });
+
+test("an open terminal takes the server's theme over the cached one, without reconnecting", async ({
+  server,
+  page,
+}) => {
+  let answer!: () => void;
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/v1/preferences", async (route) => {
+    await asked;
+    await route.fulfill({ json: { [KEY]: forest } });
+  });
+  server.on("GET", `/aiproviders/${server.providers[0].id}/configure/review`, () => ({
+    pending: false,
+    review: null,
+  }));
+  let connections = 0;
+  await page.routeWebSocket(/\/configure\?/, (socket) => {
+    connections++;
+    socket.send("shell ready");
+  });
+  await page.goto("/settings/ai-providers");
+  const card = page.getByRole("region", { name: server.providers[0].name });
+  await card.getByRole("button", { name: "Configure in CLI" }).first().click();
+  const screen = page.locator(".xterm-scrollable-element");
+  await expect(page.locator(".pt-screen")).toContainText("shell ready");
+  await expect(screen).toHaveCSS("background-color", "rgb(15, 15, 31)");
+
+  answer();
+
+  await expect(screen).not.toHaveCSS("background-color", "rgb(15, 15, 31)");
+  await expect(background(page)).toHaveCSS("background-color", FOREST_BG);
+  expect(connections).toBe(1);
+});
