@@ -41,14 +41,14 @@ Start a Develop loop on a small work item and watch the objects: `kubectl -n ild
 
 | Step                       | Expected                                                                                                                                                                                                                                                                                                    |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Run reaches its Start node | One ConfigMap, PVC, NetworkPolicy and Pod, all named `ild-run-<run id>` and labelled `ild/instance` and `ild/run`. The PVC, NetworkPolicy and Pod have an owner reference to the ConfigMap: `kubectl -n ild-runs get pod ild-run-<id> -o jsonpath='{.metadata.ownerReferences[0].kind}'` prints `ConfigMap` |
+| Run reaches its Start node | One ConfigMap, PVC, NetworkPolicy and Pod, all named `ild-run-<id>` (`<id>`: the run id without dashes) and labelled `ild/instance` and `ild/run`. The PVC, NetworkPolicy and Pod have an owner reference to the ConfigMap: `kubectl -n ild-runs get pod ild-run-<id> -o jsonpath='{.metadata.ownerReferences[0].kind}'` prints `ConfigMap` |
 | Pod comes up               | `Running` and Ready within the pull time; `kubectl -n ild-runs get pod -o wide` shows pods of different runs on different nodes when more than one runs                                                                                                                                                     |
 | Toolchains                 | The first run installs the agent and the toolchains its repository needs into the `ild-tools` claim before the agent turns; a later run of the same repository starts without installing                                                                                                                    |
-| Agent turns                | The agent node completes; the run's event log shows the agent's output as it streams. `kubectl -n ild-runs exec ild-run-<id> -- ls /ild-run/<id without dashes>/repo` shows the checkout                                                                                                                    |
+| Agent turns                | The agent node completes; the run's event log shows the agent's output as it streams. `kubectl -n ild-runs exec ild-run-<id> -- ls /ild-run/<id>/repo` shows the checkout                                                                                                                    |
 | Human reply                | The run waits at the Human node; the pod stays `Running`. Answer in the UI and the next node runs in the same pod                                                                                                                                                                                           |
 | Preview                    | Start the preview from the work item's Preview tab; the preview URL loads through the wildcard proxy                                                                                                                                                                                                        |
 | PR push                    | The PR node pushes the branch and opens the PR. The pod never held the forge credential: `kubectl -n ild-runs exec ild-run-<id> -- env` shows no token, and `git -C <repo dir> remote -v` shows the remote URL without credentials                                                                          |
-| Cleanup                    | When the work item's worktree is cleaned up, `kubectl -n ild-runs get configmap,pvc,pod,networkpolicy -l ild/run=<run id without dashes>` prints nothing within a minute, and the Longhorn volume is gone                                                                                                   |
+| Cleanup                    | When the work item's worktree is cleaned up, `kubectl -n ild-runs get configmap,pvc,pod,networkpolicy -l ild/run=<id>` prints nothing within a minute, and the Longhorn volume is gone                                                                                                   |
 
 ## 3. Isolation
 
@@ -57,7 +57,7 @@ From inside a run's pod (`kubectl -n ild-runs exec -it ild-run-<id> -- bash`), e
 - `curl -m 5 http://<another run's pod ip>:<any port>` (another run)
 - `curl -m 5 https://kubernetes.default.svc` (the Kubernetes API)
 - `curl -m 5 http://<postgres service>:5432` (the database)
-- through the proxy (`curl -m 5 -x $HTTP_PROXY https://<postgres pod ip>:5432`, or `CONNECT <postgres pod ip>:5432`), the database pod IP, `CONNECT <any other pod ip>:<port>` (the ingress controller, say) and, with Longhorn, `CONNECT <share-manager pod ip>:2049`: all are refused with `protected: Private and cluster-internal addresses` in the Network log
+- through the proxy, from the shell on the work item's **Container** tab (a `kubectl exec` shell has no `$HTTP_PROXY`): `curl -m 5 -x $HTTP_PROXY https://<postgres pod ip>:5432` (or `CONNECT`), `CONNECT <any other pod ip>:<port>` (the ingress controller, say) and, with Longhorn, `CONNECT <share-manager pod ip>:2049`: all are refused with `protected: Private and cluster-internal addresses` in the Network log
 - `ls /var/run/secrets/kubernetes.io/serviceaccount` (no token is mounted)
 - `id` prints a non-root uid, and `grep Cap /proc/self/status` shows `CapEff: 0000000000000000`
 
@@ -74,7 +74,7 @@ Run [section 3c of the container verification](./container-verification.md#3c-th
 This makes ILD fail to delete a run, then lets the sweep clean up.
 
 1. Start a run and wait for its pod to be `Running`.
-2. Take the `delete` verb off the Role: `kubectl -n ild-runs edit role ild-run-host`, and remove `delete` from the `configmaps` rule (the pods and claims rule too, for the check below).
+2. Take the `delete` verb off the Role: `kubectl -n ild-runs edit role ild-run-host`, and remove `delete` from the rule for `pods`, `persistentvolumeclaims` and `configmaps`.
 3. Cancel the run and clean its worktree up in the UI. ILD cannot delete the ConfigMap and logs a failure; the objects are still there.
 4. Put the `delete` verb back, then kill ILD without a graceful stop: `kubectl -n ild delete pod <ild pod> --grace-period=0 --force`.
 5. When ILD is back, the startup sweep has removed them: `kubectl -n ild-runs get configmap,pvc,pod,networkpolicy -l ild/instance=<instance>` lists nothing for the cancelled run, and ILD's log says `Removed the leftover <run>, which is finished or gone`.
@@ -89,7 +89,7 @@ This makes ILD fail to delete a run, then lets the sweep clean up.
 
 ## 5. Two installs in one namespace
 
-Start a second ILD with `ILD_K8S_INSTANCE=other` and the same namespace, start a run on each, and kill one ILD. After its restart only that instance's finished runs are swept; `kubectl get pod -l ild/instance=<the other>` still lists the other install's pod.
+Start a second ILD with `ILD_K8S_INSTANCE=other` and the same namespace, start a run on each, and kill one ILD. After its restart only that instance's finished runs are swept; `kubectl -n ild-runs get pod -l ild/instance=<the other>` still lists the other install's pod.
 
 ## What to report
 

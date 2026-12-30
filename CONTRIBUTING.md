@@ -5,25 +5,10 @@ checks your change must pass, and the conventions the project follows.
 
 ## Getting started
 
-ILD runs as a split architecture (ILD API + WorkItem Server + PostgreSQL). The fastest
-way to develop is to run the database and WorkItem Server from compose and run the app
-and frontend from the host. See **[docs/development.md](docs/development.md)** for the
-full setup, and **[docs/architecture.md](docs/architecture.md)** for how the pieces fit
-together.
-
-```bash
-cp .env.example .env                            # then fill in the required secrets and ILD_CONTAINER_SOCKET_HOST
-# uncomment the `ports` line on the postgres service in docker-compose.yml
-docker compose up postgres workitem-server      # infrastructure
-set -a; . ./.env; set +a                        # compose reads .env; your shell does not
-export ILD_PASSWORD=letmein
-export ILD_DB_CONNECTION_STRING="Host=localhost;Port=5432;Database=IldCore;Username=ild_core;Password=$ILD_DB_PASSWORD"
-dotnet run --project ILD.Api                      # backend
-cd frontend && vp install && vp dev               # frontend (Vite+ `vp` CLI)
-```
-
-> The frontend uses **Vite+** (the global `vp` CLI). Do not use raw `pnpm`/`npm`/`npx`
-> or reach into `node_modules`. See [docs/development.md](docs/development.md).
+ILD runs as a split architecture (ILD API + WorkItem Server + PostgreSQL). Run the
+database and WorkItem Server from compose and the app and frontend from the host, as
+**[docs/development.md](docs/development.md)** describes. How the pieces fit together
+is in **[docs/architecture.md](docs/architecture.md)**.
 
 ## Validation — run before opening a PR
 
@@ -32,13 +17,14 @@ Your change must pass the same checks CI runs ([.github/workflows/ci.yml](.githu
 ```bash
 # Backend
 dotnet build ILD.sln --configuration Release
-dotnet test ILD.Tests/ILD.Tests.csproj
+dotnet test --project ILD.Tests/ILD.Tests.csproj
 
 # Frontend
 cd frontend
 vp check          # format + lint + type-check; a lint warning fails it
 vp test --run     # one-shot test run
 vp run e2e        # end-to-end tests of the built app in a browser
+vp run build-storybook
 ```
 
 New behaviour should come with tests. The suite covers loop execution, recovery,
@@ -47,22 +33,17 @@ validation, and frontend page/component behaviour.
 
 ## Database migrations
 
-Migrations are scaffolded from model changes, which `MigrationRuleTests` checks:
-
-```bash
-dotnet ef migrations add <MigrationName> --project ILD.Data --startup-project ILD.Api
-```
-
-Review the generated migration before committing it, and commit it alongside the model
-change.
+Migrations are scaffolded from model changes, which `MigrationRuleTests` checks. See
+[docs/development.md](docs/development.md#database-migrations), review the generated
+migration and commit it alongside the model change.
 
 ## Pull requests
 
 - Branch off `main` and open a PR against `main`; keep PRs focused.
 - Make sure all checks above pass locally.
 - Update the relevant docs under `docs/` when you change behaviour or configuration.
-- Add an entry under the `[Unreleased]` section of [CHANGELOG.md](CHANGELOG.md)
-  (the project follows [Keep a Changelog](https://keepachangelog.com) and
+- When a user would notice the change, add one bold sentence under the `[Unreleased]`
+  section of [CHANGELOG.md](CHANGELOG.md) (the project follows [Keep a Changelog](https://keepachangelog.com) and
   [Semantic Versioning](https://semver.org)).
 - Match the style and idioms of the surrounding code.
 

@@ -696,7 +696,7 @@ export default function NetworkSettings() {
       {mode === "off" && (
         <div className="net-banner">
           <strong>Network mode is Off.</strong> Agents connect directly, to any host and over any
-          protocol (SSH and UDP too), and only forwards are logged.
+          protocol (SSH and UDP too), and only forwards and model calls are logged.
           {contained && (
             <>
               {" "}

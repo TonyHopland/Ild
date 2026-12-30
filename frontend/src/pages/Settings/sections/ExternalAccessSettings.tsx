@@ -800,7 +800,7 @@ export default function ExternalAccessSettings() {
       <ConfirmModal
         isOpen={revoking !== null}
         title={`Revoke ${revoking?.name ?? ""}`}
-        message="Its token stops working at once. The work items it created stay, and its pending requests stay decidable. You can renew it later."
+        message="Its token stops working at once. The work items it created stay, and its pending requests stay decidable. You can renew it within 7 days."
         confirmText="Revoke"
         onConfirm={() => revoking && void revoke(revoking)}
         onCancel={() => setRevoking(null)}

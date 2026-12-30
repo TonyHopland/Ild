@@ -1,5 +1,7 @@
 # ADR-0031: The agent holds a placeholder; the ILD model gateway adds the real credential
 
+> **Amended by [ADR-0036](./0036-runs-always-in-containers.md).** There is no agent uid: agents run in containers or pods, apart from ILD's credential store.
+
 An agent CLI used to run with the provider's login on disk where the agent uid could read and rewrite it ([ADR-0014](./0014-agent-uid-isolation.md) shared the credential store between the two uids), and with the model hosts open to it ([ADR-0019](./0019-agent-egress-through-in-container-proxy.md)). A prompt-injected agent could therefore copy an operator's Claude OAuth token, or plant a poisoned login for the next run. This ADR keeps provider credentials where only the orchestrator can read them.
 
 ## Decision

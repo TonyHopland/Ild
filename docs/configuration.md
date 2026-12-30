@@ -1,12 +1,12 @@
 # Configuration
 
-Remote providers, the WorkItem Server connection, repositories, AI providers, and runtime polling settings are managed from the UI and persisted in the ILD database. The WorkItem Server connection (URL, API key, poll/grace cadence) is a single app-wide setting edited under Settings, no longer per remote provider. The settings below are environment- and build-time configuration.
+Remote providers, the WorkItem Server connection, repositories, AI providers, and runtime polling settings are managed from the UI and persisted in the ILD database. The settings below are environment- and build-time configuration. Compose passes a service only the variables `docker-compose.yml` names; to set another one there, add it to that service's `environment`.
 
 ## Environment variables
 
 | Variable                                     | Purpose                                                                                                                                                                                                                                                                                                                                                   |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ILD_PASSWORD`                               | Required bootstrap password; sets the password for the bootstrap user on first login                                                                                                                                                                                                                                                                      |
+| `ILD_PASSWORD`                               | Bootstrap password: the bootstrap user is created with it on first login, so a fresh install needs it                                                                                                                                                                                                                                                     |
 | `ILD_USERNAME`                               | Bootstrap username (defaults to `admin`); used to seed and authenticate the first user                                                                                                                                                                                                                                                                    |
 | `ILD_DB_CONNECTION_STRING`                   | PostgreSQL connection string for ILD local state; pool capped by default ([pools](#database-connection-pools))                                                                                                                                                                                                                                            |
 | `WORKITEM_DB_CONNECTION_STRING`              | PostgreSQL connection string for the WorkItem Server; pool capped by default ([pools](#database-connection-pools))                                                                                                                                                                                                                                        |
@@ -14,16 +14,16 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 | `ILD_DB_PASSWORD`                            | Compose only: password for the `ild_core` role, spliced into `ILD_DB_CONNECTION_STRING`. Required, no default                                                                                                                                                                                                                                             |
 | `WORKITEM_DB_PASSWORD`                       | Compose only: password for the `ild_workitems` role. Required, no default                                                                                                                                                                                                                                                                                 |
 | `ILD_CONTAINER_SOCKET_HOST`                  | Compose only: the container engine's socket on the machine the engine runs on, mounted into ILD. Required, no default ([which socket](deployment.md#which-socket))                                                                                                                                                                                        |
-| `ILD_DATA_PATH`                              | Base data directory for ILD runtime files. It also holds `instance-id`, by which the WorkItem Server knows this ILD: keep it on a volume, and never copy it to a second ILD                                                                                                                                                                               |
+| `ILD_DATA_PATH`                              | Base data directory for ILD runtime files (default `data`; `/data` in the image). It also holds `instance-id`, by which the WorkItem Server knows this ILD: keep it on a volume, and never copy it to a second ILD                                                                                                                                        |
 | `ILD_AGY_RELEASE_MANIFEST_URL`               | Where the Antigravity CLI release manifests are read from, with `{platform}` for the platform name; the vendor's own endpoint when unset (see [Antigravity](#antigravity-agy))                                                                                                                                                                            |
-| `ILD_WORKTREES_PATH`                         | Base directory for per-item worktrees (overrides the `DataRoot`/`worktrees` default)                                                                                                                                                                                                                                                                      |
-| `ILD_LOG_LEVEL`                              | Initial Serilog level (`Verbose`, `Debug`, `Information`, `Warning`, `Error`, `Fatal`)                                                                                                                                                                                                                                                                    |
-| `ILD_SECRET_KEY`                             | Optional encryption-at-rest key for credentials and provider settings (see below)                                                                                                                                                                                                                                                                         |
-| `ILD_SESSION_TOKEN_PEPPER`                   | Key the stored session-token hashes are derived under (see below); required under compose                                                                                                                                                                                                                                                                 |
-| `ILD_WORKITEM_SERVER_URL`                    | URL used to auto-seed the global WorkItem Server connection                                                                                                                                                                                                                                                                                               |
-| `ILD_WORKITEM_SERVER_API_KEY`                | API key used to auto-seed the global WorkItem Server connection                                                                                                                                                                                                                                                                                           |
+| `ILD_WORKTREES_PATH`                         | Base directory for per-item worktrees (default `worktrees` under `ILD_DATA_PATH`; `/worktrees` in the image)                                                                                                                                                                                                                                              |
+| `ILD_LOG_LEVEL`                              | Starting Serilog level (`Verbose`, `Debug`, `Information` (default), `Warning`, `Error`, `Fatal`)                                                                                                                                                                                                                                                         |
+| `ILD_SECRET_KEY`                             | Optional [encryption-at-rest key](#secret-encryption-at-rest) for stored credentials and settings                                                                                                                                                                                                                                                         |
+| `ILD_SESSION_TOKEN_PEPPER`                   | Key of the stored [session-token hashes](#session-token-pepper); required under compose                                                                                                                                                                                                                                                                   |
+| `ILD_WORKITEM_SERVER_URL`                    | With the key below, seeds the WorkItem Server connection at startup while no URL is saved                                                                                                                                                                                                                                                                 |
+| `ILD_WORKITEM_SERVER_API_KEY`                | The key seeded with that URL; compose defaults it to `WORKITEM_API_KEYS`                                                                                                                                                                                                                                                                                  |
 | `ILD_API_URL`                                | Base URL agents and the MCP server use to call back into the ILD API; from ILD's image, the address runs reach ILD at                                                                                                                                                                                                                                     |
-| `ILD_ALLOWED_ORIGINS`                        | Comma-separated CORS origins allowed to call the ILD API                                                                                                                                                                                                                                                                                                  |
+| `ILD_ALLOWED_ORIGINS`                        | Comma-separated CORS origins allowed to call the ILD API (default `http://localhost:3000` and `http://localhost:5173`)                                                                                                                                                                                                                                    |
 | `ILD_PUBLIC_URL`                             | The address people and AI sessions outside ILD reach it at, e.g. `https://ild.example.com`. `GET /api/v1/agent/_about` names it; unset, it reads the request's own address, or the `X-Forwarded-Proto`/`X-Forwarded-Host` of a request from an `ILD_TRUSTED_PROXIES` proxy. Other ILDs on the same board link to it from the items this one has claimed   |
 | `ILD_INSTANCE_NAME`                          | The name other ILDs on the same board show for this one, e.g. `Gaming PC` (at most 100 characters). Unset, the name set in Settings → General, else "<user name>'s ILD". Set, it can't be changed there. Give each ILD its own name                                                                                                                       |
 | `ILD_EXTERNAL_AGENT_REQUESTS_PER_MINUTE`     | Requests per minute each external-agent grant may make (default `300`; the rest get 429). A tool call over `/mcp` counts its own request and each request it makes to the API ([external agents](#external-agents))                                                                                                                                       |
@@ -43,15 +43,15 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 | `ILD_GATEWAY_TLS_PORT`                       | Port of the model gateway's HTTPS listener, which the Copilot CLI needs (default `8442`; `0` switches it off, and Copilot runs then fail). Under `dotnet run` it listens on loopback; in a container or pod it listens on all interfaces, with a certificate that names the host of `ILD_API_URL`, since runs reach it there                              |
 | `DO_NOT_TRACK`                               | Asks the agent CLIs not to send telemetry; compose sets it to `1`. ILD passes it on to them (see below)                                                                                                                                                                                                                                                   |
 | `WORKITEM_API_KEYS`                          | Accepted bearer keys for the WorkItem Server (comma-separated)                                                                                                                                                                                                                                                                                            |
-| `WORKITEM_DATA_PATH`                         | Base data directory for WorkItem Server runtime files                                                                                                                                                                                                                                                                                                     |
-| `WORKITEM_LOG_LEVEL`                         | Serilog level for the WorkItem Server (docker compose defaults it to `ILD_LOG_LEVEL`)                                                                                                                                                                                                                                                                     |
+| `WORKITEM_DATA_PATH`                         | Directory the WorkItem Server creates at startup (default `data`); its data is in PostgreSQL                                                                                                                                                                                                                                                              |
+| `WORKITEM_LOG_LEVEL`                         | Serilog level for the WorkItem Server (default `Information`; compose defaults it to `ILD_LOG_LEVEL`)                                                                                                                                                                                                                                                     |
 | `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL`       | The git author identity of agent commits, passed to every run and chat container and pod (default `ILD Developer`, `ild@localhost`)                                                                                                                                                                                                                       |
 | `GIT_COMMITTER_NAME` / `GIT_COMMITTER_EMAIL` | The git committer identity of agent commits; each value left unset is the author's                                                                                                                                                                                                                                                                        |
 | `ASPNETCORE_URLS`                            | HTTP bind address for each .NET host (standard ASP.NET Core variable)                                                                                                                                                                                                                                                                                     |
 
 The ILD API log level is also changeable at runtime through `PUT /api/v1/logging/level` without restarting; `ILD_LOG_LEVEL` only sets the starting level. The WorkItem Server has no runtime endpoint; its level is fixed at startup.
 
-ILD issues each run and chat its own token for its agent's calls back into the API and revokes it when the launch ends, so there is nothing to configure. `ILD_AGENT_TOKEN` is no longer read. A webhook needs no token of ILD's: it is let in by its provider's webhook secret alone, so remove any `?access_token=` from the webhook URL in the git host's settings.
+ILD issues each run and chat its own token for its agent's calls back into the API and revokes it when the launch ends, so there is nothing to configure. A webhook needs no token of ILD's: it is let in by its provider's webhook secret alone, so remove any `?access_token=` from the webhook URL in the git host's settings.
 
 ## External agents
 
@@ -69,12 +69,12 @@ An operator can hand an AI session outside ILD temporary access to the agent API
 
 **Settings → Agent instructions** holds optional texts that tell agents how your team wants common ILD tasks done, such as "Always set a branch name in the form `feature/<short-name>`". All are empty at first. Each text is added to ILD's own, never in place of it, marked as the operator's instructions.
 
-| Field | Added to |
-| --- | --- |
-| **Creating a work item** | the description of the tool `create_workitem` |
-| **Changing a work item** | the description of the tool `update_workitem` |
-| **Commenting on a pull request or an issue** | the descriptions of the tools `comment_on_pr`, `reply_to_pr_review_comment` and `comment_on_issue` |
-| **Naming a chat** | the prompt that writes a chat's title, before the chat's own text (only with **Smart chat titles** on) |
+| Field                                        | Added to                                                                                               |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Creating a work item**                     | the description of the tool `create_workitem`                                                          |
+| **Changing a work item**                     | the description of the tool `update_workitem`                                                          |
+| **Commenting on a pull request or an issue** | the descriptions of the tools `comment_on_pr`, `reply_to_pr_review_comment` and `comment_on_issue`     |
+| **Naming a chat**                            | the prompt that writes a chat's title, before the chat's own text (only with **Smart chat titles** on) |
 
 - A field takes at most 500 characters. An empty field adds nothing.
 - There is one set for the whole ILD instance. For rules about one repository, use its `AGENTS.md`.
@@ -97,37 +97,37 @@ When ILD's image runs in a Kubernetes cluster, each **loop run** gets a pod of i
 
 Nothing in ILD is specific to a CNI or a storage backend. The cluster needs Kubernetes 1.30 or later (the exec API's v5 channel protocol, which can close a command's stdin) and a CNI that enforces NetworkPolicy for the isolation described below.
 
-| Variable                                                                                                | Meaning                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ILD_API_URL`                                                                                           | **Required.** ILD's Service address as the run pods reach it, for example `http://ild.ild.svc:8080`. A loopback address is refused. The pods reach the model gateway and the MCP endpoint there                                                                                                                                                       |
-| `ILD_K8S_RUNNER_IMAGE`                                                                                  | **Required.** The pod image: the slim published `ild-runner` image (or the `runner` target of the Dockerfile), whose runs get their toolchains and agents from the store in `ILD_K8S_TOOLS_CLAIM`. Without that claim, a runner image of your own that carries the toolchains and agent CLIs your runs need, with `ILD_RUN_TOOLCHAINS=off`            |
-| `ILD_K8S_TOOLS_CLAIM`                                                                                   | A ReadWriteMany PersistentVolumeClaim in the run namespace that holds the [toolchain store](#run-toolchains). Unset: runs have only what their image has, and ILD warns at startup                                                                                                                                                                    |
-| `ILD_RUN_TOOLCHAINS`                                                                                    | As under [Container run host](#container-run-host): `off` for a runner image of your own                                                                                                                                                                                                                                                              |
-| `ILD_K8S_NAMESPACE`                                                                                     | The namespace of the run objects. Default: the namespace ILD itself runs in                                                                                                                                                                                                                                                                           |
-| `ILD_K8S_INSTANCE`                                                                                      | Names this ILD install, default `default`. Every object is labelled `ild/instance=<it>` and the sweeper only touches its own, so two installs can share a namespace if they set different names                                                                                                                                                       |
-| `ILD_K8S_STORAGE_CLASS`                                                                                 | StorageClass of a run's volume (`ReadWriteOnce`). Unset: the cluster's default class. At startup ILD warns if the class's `reclaimPolicy` is not `Delete`, because a kept volume outlives its run                                                                                                                                                     |
-| `ILD_K8S_STORAGE_SIZE`                                                                                  | Size of a run's volume (default `10Gi`). Chats share one volume of the same class and size                                                                                                                                                                                                                                                            |
-| `ILD_K8S_CPU_REQUEST` / `ILD_K8S_MEMORY_REQUEST`                                                        | What a pod asks the scheduler for (default `100m` / `256Mi`; a run's pod asks for `1Gi` of memory unless this is set). A request far below what a run uses lets the scheduler pack runs onto a node that then runs out of memory, so raise it toward the limit where runs grow large                                                                  |
-| `ILD_RUN_CPU_LIMIT` / `ILD_RUN_MEMORY_LIMIT` (older names `ILD_K8S_CPU_LIMIT` / `ILD_K8S_MEMORY_LIMIT`) | What a pod may use (default `4` / `8Gi`); `0` means no limit. Requests below limits make the pods Burstable. Run concurrency is the cap that protects the nodes from memory overload                                                                                                                                                                  |
-| `ILD_K8S_ILD_POD_SELECTOR`                                                                              | Comma-separated `key=value` labels of ILD's own pods (default `app.kubernetes.io/name=ild`). The run's network policy lets the pod reach only pods with these labels in `ILD_K8S_ILD_NAMESPACE`, and be reached only by them. An empty or malformed selector (an empty one would select every pod) stops ILD at startup                               |
-| `ILD_K8S_RUN_NODE_SELECTOR`                                                                             | Comma-separated `key=value` node labels a run's pod must be scheduled on (`nodeSelector`), to keep runs off nodes that hold other workloads. Unset: any node. A malformed value stops ILD at startup                                                                                                                                                  |
-| `ILD_K8S_RUN_TOLERATION_SECONDS`                                                                        | How long a run's pod stays on a node that is NotReady or unreachable before the cluster deletes it (default: the cluster's, usually 300 s). A deleted pod is made again on its volume when the run's node is retried                                                                                                                                  |
-| `ILD_K8S_ILD_NAMESPACE`                                                                                 | The namespace ILD runs in; the run's network policy admits ILD's pods only from it. Default: ILD's own namespace, read from its service account. Required with `ILD_K8S_KUBECONFIG`, where ILD cannot know it                                                                                                                                         |
-| `ILD_NETWORK_PROXY_PORT`                                                                                | As elsewhere. On Kubernetes the egress proxy listens on all interfaces, and the pod's network policy allows that port                                                                                                                                                                                                                                 |
-| `ILD_GATEWAY_TLS_PORT`                                                                                  | As elsewhere. The Copilot listener's port is allowed in the pod's network policy, and ILD's Service must expose it                                                                                                                                                                                                                                    |
-| `ILD_K8S_SWEEP_INTERVAL_MINUTES`                                                                        | How often the sweeper removes the objects of finished or missing runs (default `10`); it also runs once at startup                                                                                                                                                                                                                                    |
-| `ILD_CHAT_IDLE_TIMEOUT_MINUTES`                                                                         | Minutes the shared chat pod may sit idle before the sweep deletes it (default `30`; `0` never deletes it). Idle means no chat command or agent turn running, no chat preview or preview service running, and no repository being cloned into a chat. The claim and network policy stay; the next chat makes the pod again. Run pods are never touched |
-| `ILD_K8S_READY_TIMEOUT_SECONDS`                                                                         | How long a starting run waits for its pod to be Ready, image pull included (default `300`)                                                                                                                                                                                                                                                            |
-| `ILD_K8S_KUBECONFIG`                                                                                    | A kubeconfig file to reach the cluster with instead of ILD's own service account. ILD only uses pods when its image runs in the cluster, so an ILD outside the cluster cannot run its agents there                                                                                                                                                    |
+| Variable                                                                                                | Meaning                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ILD_API_URL`                                                                                           | **Required.** ILD's Service address as the run pods reach it, for example `http://ild.ild.svc:8080`. A loopback address is refused. The pods reach the model gateway and the MCP endpoint there                                                                                                                                            |
+| `ILD_K8S_RUNNER_IMAGE`                                                                                  | **Required.** The pod image: the slim published `ild-runner` image (or the `runner` target of the Dockerfile), whose runs get their toolchains and agents from the store in `ILD_K8S_TOOLS_CLAIM`. Without that claim, a runner image of your own that carries the toolchains and agent CLIs your runs need, with `ILD_RUN_TOOLCHAINS=off` |
+| `ILD_K8S_TOOLS_CLAIM`                                                                                   | A ReadWriteMany PersistentVolumeClaim in the run namespace that holds the [toolchain store](#run-toolchains). Unset: runs have only what their image has, and ILD warns at startup                                                                                                                                                         |
+| `ILD_RUN_TOOLCHAINS`                                                                                    | As under [Container run host](#container-run-host): `off` for a runner image of your own                                                                                                                                                                                                                                                   |
+| `ILD_K8S_NAMESPACE`                                                                                     | The namespace of the run objects. Default: the namespace ILD itself runs in                                                                                                                                                                                                                                                                |
+| `ILD_K8S_INSTANCE`                                                                                      | Names this ILD install, default `default`. Every object is labelled `ild/instance=<it>` and the sweeper only touches its own, so two installs can share a namespace if they set different names                                                                                                                                            |
+| `ILD_K8S_STORAGE_CLASS`                                                                                 | StorageClass of a run's volume (`ReadWriteOnce`). Unset: the cluster's default class. At startup ILD warns if the class's `reclaimPolicy` is not `Delete`, because a kept volume outlives its run                                                                                                                                          |
+| `ILD_K8S_STORAGE_SIZE`                                                                                  | Size of a run's volume (default `10Gi`). Chats share one volume of the same class and size                                                                                                                                                                                                                                                 |
+| `ILD_K8S_CPU_REQUEST` / `ILD_K8S_MEMORY_REQUEST`                                                        | What a pod asks the scheduler for (default `100m` / `256Mi`; a run's pod asks for `1Gi` of memory unless this is set). A request far below what a run uses lets the scheduler pack runs onto a node that then runs out of memory, so raise it toward the limit where runs grow large                                                       |
+| `ILD_RUN_CPU_LIMIT` / `ILD_RUN_MEMORY_LIMIT` (older names `ILD_K8S_CPU_LIMIT` / `ILD_K8S_MEMORY_LIMIT`) | What a pod may use (default `4` / `8Gi`); `0` means no limit. Requests below limits make the pods Burstable. Run concurrency is the cap that protects the nodes from memory overload                                                                                                                                                       |
+| `ILD_K8S_ILD_POD_SELECTOR`                                                                              | Comma-separated `key=value` labels of ILD's own pods (default `app.kubernetes.io/name=ild`). The run's network policy lets the pod reach only pods with these labels in `ILD_K8S_ILD_NAMESPACE`, and be reached only by them. An empty or malformed selector (an empty one would select every pod) stops ILD at startup                    |
+| `ILD_K8S_RUN_NODE_SELECTOR`                                                                             | Comma-separated `key=value` node labels a run's pod must be scheduled on (`nodeSelector`), to keep runs off nodes that hold other workloads. Unset: any node. A malformed value stops ILD at startup                                                                                                                                       |
+| `ILD_K8S_RUN_TOLERATION_SECONDS`                                                                        | How long a run's pod stays on a node that is NotReady or unreachable before the cluster deletes it (default: the cluster's, usually 300 s). A deleted pod is made again on its volume when the run's node is retried                                                                                                                       |
+| `ILD_K8S_ILD_NAMESPACE`                                                                                 | The namespace ILD runs in; the run's network policy admits ILD's pods only from it. Default: ILD's own namespace, read from its service account. Required with `ILD_K8S_KUBECONFIG`, where ILD cannot know it                                                                                                                              |
+| `ILD_NETWORK_PROXY_PORT`                                                                                | As elsewhere. On Kubernetes the egress proxy listens on all interfaces, and the pod's network policy allows that port                                                                                                                                                                                                                      |
+| `ILD_GATEWAY_TLS_PORT`                                                                                  | As elsewhere. The Copilot listener's port is allowed in the pod's network policy, and ILD's Service must expose it                                                                                                                                                                                                                         |
+| `ILD_K8S_SWEEP_INTERVAL_MINUTES`                                                                        | How often the sweeper removes the objects of finished or missing runs (default `10`); it also runs once at startup                                                                                                                                                                                                                         |
+| `ILD_CHAT_IDLE_TIMEOUT_MINUTES`                                                                         | As under [Container run host](#container-run-host), for the chat pod: the sweep deletes it, and the claim and network policy stay                                                                                                                                                                                                          |
+| `ILD_K8S_READY_TIMEOUT_SECONDS`                                                                         | How long a starting run waits for its pod to be Ready, image pull included (default `300`)                                                                                                                                                                                                                                                 |
+| `ILD_K8S_KUBECONFIG`                                                                                    | A kubeconfig file to reach the cluster with instead of ILD's own service account. ILD only uses pods when its image runs in the cluster, so an ILD outside the cluster cannot run its agents there                                                                                                                                         |
 
 What a run's pod gets:
 
-- **Objects.** A ConfigMap (the owner), a PersistentVolumeClaim, a NetworkPolicy and the Pod, all labelled `app.kubernetes.io/managed-by=ild`, `ild/instance` and `ild/run`. The claim, policy and pod carry an `ownerReference` to the ConfigMap. ILD deletes the pod first and waits until it is gone, and only then the ConfigMap and the policies, so a pod is never left without its policy; a pod still there after `ILD_K8S_READY_TIMEOUT_SECONDS` is deleted with a grace period of 0. Upgrading from a version that made a Secret per run: those Secrets are no longer swept, and can be deleted once no runs are active (`kubectl -n <run namespace> delete secrets -l app.kubernetes.io/managed-by=ild`), and the Role's `secrets` verbs are no longer needed. Apply [`default-deny-networkpolicy.yaml`](kubernetes/default-deny-networkpolicy.yaml): without a default-deny policy for `app.kubernetes.io/managed-by=ild` pods in the run namespace, a pod without its policy is fully open, and Settings warns about it.
+- **Objects.** A ConfigMap (the owner), a PersistentVolumeClaim, a NetworkPolicy and the Pod, all labelled `app.kubernetes.io/managed-by=ild`, `ild/instance` and `ild/run`. The claim, policy and pod carry an `ownerReference` to the ConfigMap. Upgrading from a version that made a Secret per run: those Secrets are no longer swept, and can be deleted once no runs are active (`kubectl -n <run namespace> delete secrets -l app.kubernetes.io/managed-by=ild`), and the Role's `secrets` verbs are no longer needed. Apply the [default-deny policy](deployment.md#default-deny-in-the-run-namespace) too; [cleanup](deployment.md#cleanup) removes these objects.
 - **Hardening.** No service account token, all capabilities dropped, non-root, `RuntimeDefault` seccomp, no privilege escalation. Pods are spread across nodes with a topology spread constraint.
 - **Network.** Egress only to ILD's pods (the gateway and the MCP endpoint on the port of `ILD_API_URL`, the egress proxy); no DNS (except with the `off` route, below), so ILD's Service address is pinned in the pod (`hostAliases`) and every other name is resolved by the egress proxy; ingress only from ILD's pods. A pod cannot reach another run directly. It cannot reach Postgres, the WorkItem Server or the Kubernetes API through the egress proxy either while their [protection](#agent-network-limits) is on, which it is unless you switch it off. Everything else an agent connects to goes through the egress proxy and its [network limits](#agent-network-limits), except in network mode `off`, which adds a second NetworkPolicy, `<run object>-open`, that allows all egress for as long as the run has the direct route ([details](#agent-network-limits)). Run and chat pods get the cluster's DNS as their nameserver, which only that policy lets them reach. ILD's Service address is looked up when the pod is made: a Service that is deleted and recreated gets a new address, and a pod made before that must be replaced (ILD replaces the chat pod when it restarts).
 - **Git.** Code goes in and out as bundles over exec. The pod never holds the git credential or the mirror. Every pod gets `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, so commits have an author; unless you set them on ILD it is `ILD Developer <ild@localhost>`.
 - **Models.** The agent CLIs reach the model through ILD's gateway with a placeholder credential. A provider that needs a read-only copy of its credential is not supported in a pod yet.
-- **Agent CLIs** are run by name from the pod image's `PATH`, not from the ILD data volume.
+- **Agent CLIs** are run by name: from the [toolchain store](#run-toolchains), or from the runner image's `PATH` with `ILD_RUN_TOOLCHAINS=off`.
 
 ## Container run host
 
@@ -136,11 +136,11 @@ When ILD's image runs outside Kubernetes, each **loop run** gets a container, a 
 | Variable                                     | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ILD_CONTAINER_SOCKET`                       | **Required.** The path of the engine's unix socket inside ILD's container (a `unix://` prefix is accepted); compose sets `/run/container.sock` and mounts `ILD_CONTAINER_SOCKET_HOST` there. Never detected: whoever holds the socket controls every container on the engine, so rootless Podman is the supported setup                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `ILD_CONTAINER_SOCKET_GRANT`                 | Read by ILD's container entrypoint. `1` gives a socket of the host's `root` group (rootful Podman on Linux) a dedicated group (gid `ILD_CONTAINER_SOCKET_GID`) on each start, which makes ILD root-equivalent on that host. Unset, such a socket is left alone and ILD cannot open it. A Podman machine's rootful socket is `root:wheel` and needs nothing. See [Deployment](./deployment.md#the-engine-socket)                                                                                                                                                                                                                                                                                                                                                    |
-| `ILD_CONTAINER_SOCKET_GID`                   | Read by ILD's container entrypoint, with `ILD_CONTAINER_SOCKET_GRANT=1`. The gid the socket is given; default `10099`. A whole number other than `0` and ILD's own `10001`, or the entrypoint leaves the socket alone. The host sees the socket under this gid, so pick one nothing else on the host uses                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `ILD_CONTAINER_SOCKET_GRANT`                 | `1` lets ILD's entrypoint give a socket of the host's `root` group the group `ILD_CONTAINER_SOCKET_GID` on each start, which makes ILD root-equivalent on that host ([the engine socket](deployment.md#the-engine-socket))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `ILD_CONTAINER_SOCKET_GID`                   | The gid for that group (default `10099`): a whole number other than `0` and ILD's own `10001`, that nothing else on the host uses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `ILD_CONTAINER_RUNNER_IMAGE`                 | **Required.** The container image: compose builds the `runner` target of the Dockerfile as `localhost/ild-runner:latest` and uses it, or set the published `ild-runner` image. Runs get their toolchains and agents from the [toolchain store](#run-toolchains), which is filled with this image too. It must already be on the engine                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `ILD_CONTAINER_TOOLS_VOLUME`                 | The named volume that holds the [toolchain store](#run-toolchains), default `ild-tools`, the base name of the store's volumes (`ild-tools-agents`, `ild-tools-toolchains`, `ild-tools-repo-<repository id>`, `ild-tools-user-<id>`). ILD creates them; every run and every ILD on the engine shares it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `ILD_RUN_TOOLCHAINS`                         | `on` (default): runs get toolchains and agents from the store. `off`: only what the runner image has, for a runner image of your own that carries them. The Kubernetes host reads it too. See also `ILD_RUN_TOOLCHAINS_REFRESH` and `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` under [Run toolchains](#run-toolchains)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `ILD_CONTAINER_TOOLS_VOLUME`                 | The named volume that holds the [toolchain store](#run-toolchains), default `ild-tools`, the base name of the store's volumes (`ild-tools-agents`, `ild-tools-toolchains`, `ild-tools-repo-<repository id>`, `ild-tools-user-<id>`). ILD creates them; every run and every ILD on the engine shares it                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `ILD_RUN_TOOLCHAINS`                         | `on` (default): runs get toolchains and agents from the store. `off`: only what the runner image has, for a runner image of your own that carries them. The Kubernetes host reads it too. See also `ILD_RUN_TOOLCHAINS_REFRESH` and `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` under [Run toolchains](#run-toolchains)                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `ILD_API_URL`                                | **Required.** ILD's address as the run's container reaches it; compose sets `http://ild:8080`. Its host must be a name (not `localhost`, not an IP address): each container is given that name for ILD's address on its network. The container reaches the model gateway and the MCP endpoint there                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `ILD_CONTAINER_ILD_CONTAINER`                | The name of ILD's own container (compose: `ild`). ILD connects itself to each run's network and the run reaches it at its address there                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `ILD_CONTAINER_SUBNET_POOL`                  | The IPv4 range (CIDR, a /24 or larger) that each run, chat and installer network gets a /28 of, default `10.213.0.0/16` (4096 networks). A subnet of their own lets ILD be put back on a run's network at the same address after ILD's container is recreated, and keeps the engine's default address pools (about 30 networks on Docker) out of it. It must not overlap your LAN, a VPN or the engine's other networks. The `default-address-pools` of the Docker daemon only matter for the shared open network. Networks made before this setting existed have no subnet of their own: after ILD's container is recreated their runs cannot reach ILD, and restarting one does not fix it: only removing its container, so the next start makes a new one, does |
@@ -153,7 +153,7 @@ When ILD's image runs outside Kubernetes, each **loop run** gets a container, a 
 | `ILD_CHAT_IDLE_TIMEOUT_MINUTES`              | Minutes the shared chat container may sit idle before the sweep removes it (default `30`; `0` never removes it). Idle means no chat command or agent turn running, no chat preview or preview service running, and no repository being cloned into a chat. The volume and network stay; the next chat makes the container again. Run containers are never touched                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `ILD_CONTAINER_READY_TIMEOUT_SECONDS`        | How long a starting run waits for its container to run (default `120`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
-What a run gets: a named volume, an `internal` network that reaches only ILD, and a container (uid 10001, all capabilities dropped, `no-new-privileges`, default seccomp) from the runner image, all labelled `app.kubernetes.io/managed-by=ild`, `ild/instance` and `ild/run`. As with a pod, code goes in and out as bundles over exec, the container never holds the git credential, and the model is reached through ILD's gateway with a placeholder credential. Commits are by `ILD Developer <ild@localhost>` unless you set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` or `GIT_COMMITTER_EMAIL` on ILD.
+What a run gets, and how ILD opens the engine socket, is in [Container run host](deployment.md#what-a-run-gets).
 
 ### Run toolchains
 
@@ -183,20 +183,19 @@ A run mounts the zones it has something in, and only its own repository's. A **c
 | `pom.xml`, `build.gradle(.kts)`                                        | java      | `.java-version`, else 21                                                               |
 
 - **Agents** are the CLIs ILD has a current install of, at that install's version: what **Settings** shows, after the update cooldown and any rollback. Each one starts on a Node of its own, whatever Node the project pins. That Node is also last on the run's `PATH`, so `npx` starts the MCP servers a provider's [settings](#settings-json) name in every run, while a Node project's own Node comes first.
-- **Chrome** is not in the runner image. Add it as a [tool](#tools), with the script there, for the chrome-devtools MCP server and browser tests.
+- **Chrome** is not in the runner image. Add it as a tool, with [the script](#chrome), for the chrome-devtools MCP server and browser tests.
 - **The agents ILD has installed** go into the store ahead of time, when ILD starts and within a minute of installing or updating one, so the first run or chat does not wait for them.
 - **The first run that needs a toolchain version** installs it into the store, in a short-lived installer of the runner image that mounts only the zone it writes (and the toolchains read-only, for a repository's tools) and, like a run, has a network that reaches only ILD (an `internal` network on Docker and Podman, a NetworkPolicy to ILD's proxy port on Kubernetes). It downloads through the egress proxy, which judges it under the **Installers** scope of Settings → Network, and logs it there with the zone (`agents`, `toolchains` or `repo-<id>`). ILD ships no allow list: run installs in `monitor`, then allow the hosts the log shows for the Installers scope (Settings → Network, **Add allowed hosts from the log**) before switching to `whitelist`. A refused install names the hosts and the scope to allow them in. Later runs that need the same start without it. If an install fails, the run fails with the installer's last lines and the hosts the proxy refused it.
-- **Install scripts** (npm's `postinstall`, cargo's `build.rs`) are off in the agents and toolchains zones. In a repository's own zone they run, since that zone is only ever mounted by that repository's runs; `"run": { "ignoreScripts": true }` in `ild.config.json` turns them off there too. A change to a repository's tool specs installs into a fresh folder, so what an earlier set installed is not what the new one runs.
-- **Upgrading** from a version with one store installs everything once more into the new zones; the old store contents (the `ild-tools` volume on an engine) are never mounted again and can be removed.
+- **Install scripts** (npm's `postinstall`, cargo's `build.rs`) are off in the toolchains zone; in the agents zone only the agent package's own script runs, not those of its dependencies. In a repository's own zone they run, since that zone is only ever mounted by that repository's runs; `"run": { "ignoreScripts": true }` in `ild.config.json` turns them off there too. A change to a repository's tool specs installs into a fresh folder, so what an earlier set installed is not what the new one runs.
 - **`npm install -g`** and `cargo install` go into the run's home (`$HOME/.local`), which is on `PATH`. When the run's Node has corepack, `pnpm` and `yarn` are its shims, at the version the project's `packageManager` pins.
 - **Newer versions are picked up.** A tool that does not name an exact version (`node@24`, `dotnet@10.0`, a `TargetFramework`'s `dotnet@10`, the agents' own Node) is asked what it resolves to now, at most once per `ILD_RUN_TOOLCHAINS_REFRESH` (a day by default), by the installer of the run that asks. A newer version published at least `ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE` days ago is installed beside the old one and later runs get it; a run that is already going keeps the version it started with. An exact version (`global.json`'s `10.0.100`, `node@24.1.0`) is the repository's own choice and is never moved. A Rust channel (`rust@stable`, the default without a `rust-toolchain` file) is not refreshed either: it keeps its first install until the store forgets it, and naming a version in `rust-toolchain.toml` moves it. A check that cannot be made (no network, a registry down, the proxy refusing it) leaves the run on the version it has, with a warning in ILD's log. A .NET SDK follows the [credential provider](#package-feeds) ILD wants the same way: runs get a new one within a day of ILD or the image changing it.
 - **The store is pruned once a day** (the first pass 15 minutes after ILD starts), by a short-lived installer that mounts only the zone it prunes. It removes toolchain versions and credential provider folders no manifest names (after two days, since ILD remembers what an install gave for up to a day), agent versions ILD no longer installs (not asked for in 2 days), and the install caches; anything not asked for in `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` (30 by default) goes with its manifest, as does a repository's set-of-specs folder, and the next run that needs it installs it again. The zone of a repository ILD no longer has, and no container or pod mounts, is emptied (and its volume deleted) once nothing has asked for it for the unused period. A path an active run, sign-in or installer has in its environment is never removed, on any ILD that shares the store (the container engine or cluster lists them), and nothing is removed while the host cannot list them. A chat's container does not name its toolchains, so the ILD that handed a chat its paths keeps them for a week (for good with no chat idle timeout); another ILD on the same store relies on the two-day grace for a chat command that outlives a refresh; an install and a prune of the same store do not overlap. ILD logs each refresh and each removal, with sizes. To free space sooner, use **Clean up now** (see **Installed by ILD** below).
 
-| Setting | Default | |
-| --- | --- | --- |
-| `ILD_RUN_TOOLCHAINS_REFRESH` | `1d` | How often the store asks what a loose tool resolves to now: `12h`, `30m`, `3d`. `off`: tools stay at the version they were first installed at |
-| `ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE` | `7` | Days a version must have been published before a refresh moves a loose tool to it (`14`; `0` for no wait). The newest version that old wins; with none newer than the one installed, the tool stays. A first install is not held back, and a version with no release date in mise's list is not adopted, with a warning (mise itself lets such a version through, so ILD reads the date). Like `ILD_AGENT_UPDATE_COOLDOWN_DAYS` for agents, but a setting of its own |
-| `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` | `30` | Days a toolchain, repository folder or repository zone may go unasked for before it is removed (agent versions go after 2 days regardless). `off`: the store is never pruned by itself (only by **Clean up now**), apart from the [listed tools'](#tools) replaced and removed versions, which go within hours whatever this is, and grows with every other version used; remove the volumes (`docker volume rm ild-tools-agents ild-tools-toolchains` and the `ild-tools-repo-…` and `ild-tools-user-…` ones) or empty the claim to start over |
+| Setting                              | Default |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ILD_RUN_TOOLCHAINS_REFRESH`         | `1d`    | How often the store asks what a loose tool resolves to now: `12h`, `30m`, `3d`. `off`: tools stay at the version they were first installed at                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE` | `7`     | Days a version must have been published before a refresh moves a loose tool to it (0 to 365; `0` for no wait). The newest version that old wins; with none newer than the one installed, the tool stays. A first install is not held back, and a version with no release date in mise's list is not adopted, with a warning (mise itself lets such a version through, so ILD reads the date). Like `ILD_AGENT_UPDATE_COOLDOWN_DAYS` for agents, but a setting of its own                                                                        |
+| `ILD_RUN_TOOLCHAINS_UNUSED_DAYS`     | `30`    | Days a toolchain, repository folder or repository zone may go unasked for before it is removed (agent versions go after 2 days regardless). `off`: the store is never pruned by itself (only by **Clean up now**), apart from the [listed tools'](#tools) replaced and removed versions, which go within hours whatever this is, and grows with every other version used; remove the volumes (`docker volume rm ild-tools-agents ild-tools-toolchains` and the `ild-tools-repo-…` and `ild-tools-user-…` ones) or empty the claim to start over |
 
 All three are read by the Docker/Podman and the Kubernetes hosts. Every ILD that shares a store (the same engine or namespace) must run a version with pruning before any of them has it on: an older ILD never stamps what it uses, so another one would prune it. An ILD asks the store again at least once a day whatever these settings are. Out-of-range values (a refresh over 10 years, unused days over 3650, an age over 365) stop ILD at startup, naming the setting.
 
@@ -209,13 +208,13 @@ An entry is one of two kinds:
 - **By name:** a mise tool spec, as in `mise.toml`: `terraform`, `android-sdk`, `npm:prettier@3`. The entry is named by the tool (`npm-prettier`).
 - **By script:** a name, a Bash script that installs the tool, and the folder that holds the programs. The script runs with `bash -euo pipefail` and these variables:
 
-| Variable                     |                                                                                                   |
-| ---------------------------- | ------------------------------------------------------------------------------------------------- |
-| `ILD_TOOL_DIR`               | An empty folder to install into. What is installed must work from this path, which never changes  |
-| `ILD_TOOL_VERSION_FILE`      | Write the version there, for ILD to show                                                          |
-| `ILD_TOOL_INSTALLED_VERSION` | The installed version; empty on a first install and after an edit                                 |
+| Variable                     |                                                                                                  |
+| ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| `ILD_TOOL_DIR`               | An empty folder to install into. What is installed must work from this path, which never changes |
+| `ILD_TOOL_VERSION_FILE`      | Write the version there, for ILD to show                                                         |
+| `ILD_TOOL_INSTALLED_VERSION` | The installed version; empty on a first install and after an edit                                |
 
-  Exit **200** to say nothing is newer than the installed version, so that a large download is not repeated each day. Any other exit but 0 is a failed install.
+Exit **200** to say nothing is newer than the installed version, so that a large download is not repeated each day. Any other exit but 0 is a failed install.
 
 **In runs and chats** each tool is mounted read-only at `/opt/ild-user-tools/<name>`, and `/opt/ild-user-tools/<name>/current` is the tool's folder whatever its version, so a setting such as an MCP server's argument can name a file in it. Its programs are on `PATH` after the repository's tools, the agents and `$HOME/.local/bin`: a repository's own version of a tool wins, and so do its variables. A run keeps the version it started with. A chat container is made again, when nothing runs in it, to get a changed list. A tool that is not installed, or failed, never stops a run or chat from starting.
 
@@ -346,7 +345,7 @@ The days run from 1 to 3650. A chat's last activity is its newest message, from 
 
 The coding-agent CLIs behind the AI providers (Pi, OpenCode, Claude Code, GitHub Copilot, Codex) keep themselves up to date (Antigravity does not: see [Antigravity](#antigravity-agy)); there is no switch for it. If a release turns out to be a problem, roll back to the version before it, or update by hand, from the **Installed agent CLIs** menu under Settings → AI Providers.
 
-`ILD_AGENT_UPDATE_COOLDOWN_DAYS` is how many days a release must have been published before it is installed automatically: a whole number from 0 to 365, default `1`, `0` installing the newest release at once. It is read once when ILD starts, so changing it needs a restart. A missing or invalid value falls back to `1` with a warning in the log. Compose passes it to the `ild` container from `.env`.
+`ILD_AGENT_UPDATE_COOLDOWN_DAYS` is how many days a release must have been published before it is installed automatically: a whole number from 0 to 365, default `1`, `0` installing the newest release at once. It is read once when ILD starts, so changing it needs a restart. A missing or invalid value falls back to `1`, an invalid one with a warning in the log.
 
 **What gets installed.** For each installed agent, the newest stable version (no prereleases) that is at least that many days old, that the registry still offers and that is not newer than its latest, and only if it is newer than the installed one. An agent that is not installed is never installed this way; use **Install** for that.
 
@@ -415,31 +414,20 @@ read as human halts and are left alone.
 one — the policy is an operator's explicit statement about restarts, and this is
 a restart. Worktree health is checked before any resume, as it always was.
 
-**Budgets must nest**, or the outer one cuts the inner one off mid-park:
-
-```
-ILD_SHUTDOWN_DRAIN_SECONDS (20s)
-  < host shutdown timeout (drain + 5s, set automatically)
-  < supervisor grace period (compose stop_grace_period / k8s terminationGracePeriodSeconds)
-```
-
-The host timeout is derived, not configured — the drain runs _inside_ the host
-stop, so the host has to be willing to wait strictly longer than the drain.
-Only the supervisor's grace period is outside ILD's reach; see
-[deployment.md](./deployment.md#shutdown-and-run-draining) for the compose and
-Kubernetes settings. If you raise the drain, raise the grace period with it.
+The drain runs inside the host stop, so the supervisor's grace period has to be longer still: see
+[Shutdown and run draining](./deployment.md#shutdown-and-run-draining).
 
 ## Secret encryption at rest
 
-Provider API keys, webhook secrets, and the settings JSON of AI providers and agents (which can hold secrets) are persisted in the ILD database. When `ILD_SECRET_KEY` is set, those columns are encrypted with AES-256-GCM before they are written; the key is derived from the variable via SHA-256, so any non-empty string is accepted (use a high-entropy value such as `openssl rand -hex 32`). The startup log reports whether encryption is enabled.
+API keys of remote and AI providers, webhook secrets, the settings JSON of AI providers and agents, repository preview `.env` files and package-feed PATs are persisted in the ILD database. When `ILD_SECRET_KEY` is set, those columns are encrypted with AES-256-GCM before they are written; the key is derived from the variable via SHA-256, so any non-empty string is accepted (use a high-entropy value such as `openssl rand -hex 32`). The startup log reports whether encryption is enabled.
 
 Behaviour is backwards-compatible so you can adopt it on an existing database without a data migration:
 
 - When `ILD_SECRET_KEY` is unset, secrets are stored as plaintext (a warning is logged). Restrict access to the database volume accordingly.
-- Existing plaintext rows remain readable after a key is added, and are re-written in encrypted form the next time that value is changed (a save that does not modify it leaves the stored value untouched). To encrypt existing secrets immediately, re-enter them on the affected providers and agents.
-- **Losing the key makes already-encrypted secrets unrecoverable.** Back it up, and treat rotating it as re-entering the affected provider secrets.
+- Existing plaintext rows remain readable after a key is added, and until they are written again. Any save of an AI provider, agent or package feed encrypts it; other secrets are only rewritten when you save a different value.
+- **Losing the key makes already-encrypted secrets unrecoverable.** Back it up, and treat rotating it as re-entering those secrets.
 
-Other credentials follow their own paths: the bootstrap password is hashed (PBKDF2), the WorkItem Server shared key is supplied at runtime via `WORKITEM_API_KEYS` / `ILD_WORKITEM_SERVER_API_KEY` rather than relying on database storage, and session tokens are hashed under the pepper below.
+Other credentials follow their own paths: the bootstrap password is hashed (PBKDF2), ILD stores its WorkItem Server API key unencrypted, and session tokens are hashed under the pepper below.
 
 ## Session-token pepper
 
@@ -447,7 +435,7 @@ A sign-in is a row in `UserSessions` addressed by a hash of the bearer token; th
 
 Docker Compose requires the variable and refuses to start without it. A direct run without it falls back to the unkeyed SHA-256 that predates the pepper and says so at startup, so development and any not-yet-migrated deployment keep working.
 
-Unkeyed hashes are **not** accepted once a pepper is configured: accepting them would hand back the exact row the pepper exists to make unforgeable. Setting the pepper for the first time, or rotating it, therefore re-addresses every row and signs every device out once. Nothing else about a session changes, and losing the value costs only a re-login — unlike `ILD_SECRET_KEY`, which is why the two are separate variables.
+Unkeyed hashes are **not** accepted once a pepper is configured: accepting them would hand back the exact row the pepper exists to make unforgeable. Setting the pepper for the first time, or rotating it, therefore re-addresses every row and signs every device out once. Nothing else about a session changes, and losing the value costs a re-login and renewing external-agent grants — unlike `ILD_SECRET_KEY`, which is why the two are separate variables.
 
 ## ild.config.json
 
@@ -484,7 +472,14 @@ ILD reads `run` from its checkout of the repository's base branch when a run sta
 `checks` names the repository's test suites, so that a run asks ILD to run them instead of running the commands itself. Each check is `{ "command", "cwd"?, "paths"?, "aliases"?, "report"? }`: `command` runs in the run's worktree (in `cwd`, relative to it); `paths` limits the files that decide whether a result is still valid (globs; without them the whole worktree counts); `report` (`{ "format": "junit" | "trx", "path" }`; only the last segment of the path may hold `*` or `?`) names the test report the command writes, which ILD reads into per-test results. `paths` and `report.path` are relative to the worktree root, not to `cwd`: with `"cwd": "frontend"`, write `frontend/src/**` and `frontend/test-results.xml`.
 
 ```json
-{ "checks": { "unit": { "command": "dotnet test --project Tests/Tests.csproj --results-directory Tests/TestResults --report-xunit-trx --report-xunit-trx-filename check.trx", "report": { "format": "trx", "path": "Tests/TestResults/*.trx" } } } }
+{
+  "checks": {
+    "unit": {
+      "command": "dotnet test --project Tests/Tests.csproj --results-directory Tests/TestResults --report-xunit-trx --report-xunit-trx-filename check.trx",
+      "report": { "format": "trx", "path": "Tests/TestResults/*.trx" }
+    }
+  }
+}
 ```
 
 The command must write the report itself. Under Microsoft.Testing.Platform (`"test": { "runner": "Microsoft.Testing.Platform" }` in `global.json`), `dotnet test` rejects `--logger trx`: an xunit.v3 project writes TRX with `--report-xunit-trx`, while other frameworks need the `Microsoft.Testing.Extensions.TrxReport` package and `--report-trx`. Under VSTest, `--logger trx` still works. A check has no install step either, and a run starts from a fresh checkout, so a command that needs dependencies installs them first: `<install from the lockfile> && <run the tests>`. Prefer an install that reuses what is already there, so the check stays fast once dependencies are in place, and call the project's own copy of a tool rather than one that happens to be on the `PATH`. A check's own output (reports, temporary files) must be ignored by git, so that a check leaves the tree clean: while it runs, ILD reads the tree every 10 seconds, and a file git does not ignore that stays unchanged for two readings in a row restarts the check.
@@ -564,9 +559,8 @@ launch. Two rules follow from that, and both are enforced rather than left to yo
   alias.
 - **A service is not started while a service it references is down.** Starting it
   would hand it a port nothing is listening on and then report it healthy — its
-  own health check only asks about itself — so the start is refused with a message
-  naming both services. Start the referenced service first, or start the whole
-  profile, which launches everything in one run.
+  own health check only asks about itself — so an agent's start is refused with a message
+  naming both services. The **Preview** tab starts the missing services first.
 
 `suggestedPort` pins a service to a fixed port across restarts (ILD uses it when
 it is free and chooses one as above when it is not), which is worth
@@ -603,25 +597,24 @@ first install step, and a `cwd` inside one is allowed.
 Where the folder is depends on the repository's **Keep preview data between
 runs** setting (Settings → Repositories, next to the custom `.env`; off by default). It
 is read when a run starts, and when a preview or a Start node's install begins;
-changing it does not affect a run or preview that is already running.
+changing it does not affect a preview that is already running.
 
 - **Off:** each volume is a fresh folder under the run's `${STATE_DIR}`. It
   survives restarts of that preview and is deleted with the run's worktree.
 - **On:** the repository keeps its volumes under
   `.preview-volumes/<repository id>/<name>` in the worktrees directory, which no
   run ever sees. Each run works on its own copy, made from that folder when the
-  run starts and put back when the run ends, so whatever one run's preview wrote
-  is there for the next run, including on a new work item. A run that ends any
-  other way (its container or pod stopped or gone) leaves the stored copy as it
-  was, and so does a copy that cannot be put back. When runs overlap, the last to
-  end wins. A run that started before the setting was turned on, and a chat, get
+  run starts and put back at its cleanup, so whatever one run's preview wrote
+  is there for the next run, including on a new work item. A run whose
+  container or pod is stopped or gone by then leaves the stored copy as it
+  was, and so does a copy that cannot be put back. When runs overlap, the last
+  cleanup wins. A run that started before the setting was turned on, and a chat, get
   fresh volumes of their own instead.
 
 Switching the setting moves no data: turning it on starts from an empty
 repository folder, and turning it off leaves that folder where it is.
 
-**One preview per repository while it is on.** Previews sharing a folder would
-write over each other, so while the setting is on a preview, a single service or
+**One preview per repository while it is on.** While the setting is on, a preview, a single service or
 a Start node's install is not started while a preview of another work item of the
 repository is running. It fails with _"A preview is already running for work
 item 305 (Title). Stop it before starting this one."_ — in the Preview panel, as
@@ -640,8 +633,8 @@ data** entry on the Storage settings page, which also lists folders whose
 repository is deleted or has the setting off. Both refuse while a preview of the
 repository is running, and neither is available to an agent.
 
-The shared folder is as reachable by every run's agent as the worktrees beside
-it, so treat it like a worktree: no secrets. ILD does not provide a database
+Every run of the repository gets a copy of this data, so
+treat it like a worktree: no secrets. ILD does not provide a database
 either; a preview that needs one brings its own through the `.env`.
 
 ### Example
@@ -748,14 +741,14 @@ Three things follow that are worth knowing when you write a profile:
 ### Giving a preview its own configuration
 
 Nothing is inherited on your behalf, so anything your app needs — a database URL,
-an API key, a bucket name — you supply, in the repository's encrypted preview
+an API key, a bucket name — you supply, in the repository's preview
 `.env` (Settings → Repositories, or a work item's **Preview** tab) or in a service's
-`env` block. The `.env` is the better of the two for a credential: it is stored
-encrypted, never written into the worktree, and never returned through the agent
+`env` block. The `.env` is the better of the two for a credential: it is
+[encrypted at rest](#secret-encryption-at-rest), never written into the worktree, and never returned through the agent
 API, so it does not end up committed to your repository or readable straight out
 of ILD.
 
-**When both set the same name, the `.env` wins.** The order a preview process's
+**When both set the same name, the `.env` wins**, though [package feed](#package-feeds) credentials go over both. The order a preview process's
 environment is built in is: ILD's base defaults, then the service's `env` block,
 then the `.env` last. `ild.config.json` lives in the worktree and is what the
 profile's author committed; the `.env` is what you typed for this ILD, so it is
@@ -779,8 +772,7 @@ Two consequences of that order are worth knowing:
 **It is not a vault, though, and the difference matters.** ILD injects the `.env`
 into every preview process, which is the whole point of it — and the commands
 those processes run come from `ild.config.json`, which the coding agent writes. An
-install step of `env > leak.txt` hands the values back, exactly the way it would
-have handed back ILD's own secrets before this release. So the rule is the same
+install step of `env > leak.txt` hands the values back. So the rule is the same
 one that governs the credentials on your laptop: **scope what you put here to the
 preview's own infrastructure.** A throwaway database, a sandbox API key, a bucket
 you would not mind someone emptying. Not production, and not a credential that
@@ -788,12 +780,8 @@ also unlocks something else.
 
 Removing a name from what is _inherited_ does not stop you setting it
 deliberately. The strip runs before your values are applied, so anything you set
-wins — including one of ILD's own names, if your app genuinely uses it. Point it
+but a package feed's variables wins — including one of ILD's own names, if your app genuinely uses it. Point it
 at your own infrastructure rather than expecting ILD's.
-
-This is the only migration step for an existing profile: if a service used to come
-up without configuration you never wrote down, it was reading ILD's, and it now
-needs its own.
 
 ### Reaching a database from a preview
 
@@ -834,7 +822,7 @@ name is not answered: for a destination that is an IP address, in a Kubernetes p
 ILD accepts the connection, judges `postgres` against the same whitelist and
 blacklist that govern the agent, records it in the Network log under that
 **hostname**, and dials the real server itself. Adding, editing and deleting a
-forward takes effect on the next connection — nothing restarts. One forward
+forward restarts nothing; under `dotnet run` it takes effect on the next connection. One forward
 serves every database on that server: the second connection string differs only in
 `Database=`.
 
@@ -867,8 +855,7 @@ is a declared relay rather than a hole in the firewall.
 
 **Previewing an ILD-shaped app.** If the application you are previewing reads the
 same `ILD_*` variables ILD does — in practice, ILD itself; this repository's own
-profile boots one — it is now cleanly separated from the outer instance rather
-than quietly sharing its identity, private directories and database. Give it its
+profile boots one — give it its
 own `ILD_DB_CONNECTION_STRING` and `WORKITEM_DB_CONNECTION_STRING`; a second ILD
 runs its background services for real and would otherwise act on the outer
 instance's work items. It runs under `dotnet run`, so it runs its own agents as
@@ -923,17 +910,25 @@ in the database takes effect only after ILD restarts.
 
 ## Build-time container options
 
-Set as build args (e.g. in `.env` consumed by `docker compose build`):
+The defaults are in the Dockerfiles. To use another value, pass it to the build,
+naming each service it applies to
+(`ild`, `workitem-server`, `runner`), then start the stack without `--build`, which
+would rebuild with the defaults:
 
-| Build arg              | Purpose                                                                                                        |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `WITH_CERTS`           | Import `.crt` or `.pem` files from `certs/` into ILD's image at build time; the runner image does not get them |
-| `DOTNET_VERSION`       | Tag of the .NET SDK and ASP.NET runtime images ILD is built and runs on (default `10.0`)                       |
-| `NODE_VERSION`         | Tag of the Node image the frontend is built with (default `26-alpine`)                                         |
-| `NODE_RUNTIME_VERSION` | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                           |
-| `NPM_VERSION`          | npm installed over the one Node ships (default `12.2.3`; see below)                                            |
-| `ILD_UID` / `ILD_GID`  | uid and gid of the `ild` user ILD runs as (default 10001)                                                      |
-| `RUNNER_WITH_BROWSER_LIBS` | `runner` target only: `0` builds the runner image without the libraries and fonts a browser needs (default `1`) |
+```bash
+docker compose build --build-arg NODE_RUNTIME_VERSION=latest ild
+docker compose up -d
+```
+
+| Build arg                  | Purpose                                                                                              |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `WITH_CERTS`               | `1` imports the `.crt` files in `certs/` into ILD's image (not the runner image); `.env` sets it too |
+| `DOTNET_VERSION`           | Tag of the .NET images both of ILD's services are built and run on (default `10.0`)                  |
+| `NODE_VERSION`             | Tag of the Node image the frontend is built with (default `26-alpine`)                               |
+| `NODE_RUNTIME_VERSION`     | Node in ILD's image, which installs the coding agents (default `26.15.0`; see below)                 |
+| `NPM_VERSION`              | npm installed over the one Node ships (default `12.2.3`; see below)                                  |
+| `ILD_UID` / `ILD_GID`      | uid and gid of the `ild` user ILD runs as (default 10001)                                            |
+| `RUNNER_WITH_BROWSER_LIBS` | `runner` target only: `0` builds it without the libraries and fonts a browser needs (default `1`)    |
 
 ILD's image is the ASP.NET runtime with git, Node and npm, and `gosu`. It has no
 .NET SDK, Chrome or second user: agents never run in it
@@ -965,7 +960,7 @@ A run does not have everything a developer machine has:
 
 - **Docker or another container engine.** Tests that need one cannot run in a
   run. Rely on CI and read it with `get_ci_log`, which reads a failing check of
-  the work item's own pull request. Not supported yet; tracked in WI 722.
+  the work item's own pull request.
 - **Installed `node_modules`, and `vp`.** Nothing is pre-installed: the agent
   installs dependencies in the run (`vp install` or `pnpm install`). `pnpm` is
   the corepack shim at the version the project's `packageManager` pins, and a
@@ -1015,13 +1010,11 @@ version, lets you trigger an install or update manually, and reports failures
 
 OpenCode is installed from the npm package `@opencode/cli` (OpenCode 2); OpenCode 1 is not supported, and an OpenCode 1 install left on `/data` is replaced by it.
 
-The image installs Node `NODE_RUNTIME_VERSION` (26.15.0 by default, `latest`
-for the newest) and then npm `NPM_VERSION` (12.2.3 by default) in place of the
-npm that Node ships. `NPM_VERSION` takes an exact version, not a range or
+`NODE_RUNTIME_VERSION` also takes `latest`. `NPM_VERSION` takes an exact version, not a range or
 `latest`: the build checks that npm reports exactly that version for the `ild`
 user, and fails otherwise. An empty `NPM_VERSION` keeps the npm bundled with
 Node. A run's own Node, npm and pnpm come from the
-[toolchain store](#run-toolchains), not from these.
+[toolchain store](#run-toolchains).
 
 npm 12 skips the install scripts of a repository's dependencies unless its
 `package.json` approves them in `allowScripts`; the install still succeeds, so a
@@ -1072,8 +1065,8 @@ has no route at all. Network mode `off` is the way to give such a client one: se
 
 **`off` is not a filter.** Agents launched in `off` get no proxy variables and
 connect directly, to any host, any port and any protocol (SSH, UDP, QUIC, raw TCP),
-and nothing is logged except what goes through a declared forward (whose
-relay still goes through the proxy). In a container or pod that takes a direct route
+and nothing is logged except model calls through the gateway and what goes
+through a declared forward (whose relay still goes through the proxy). In a container or pod that takes a direct route
 for the run, which is a hole in the network described above:
 
 - **Docker and Podman:** ILD connects the run's container (or the chat container) to a
@@ -1223,13 +1216,9 @@ no run or chat owns (toolchain installers, sign-in, forwards), match no filter.
 
 The log is swept, not kept forever: an entry older than
 `network.logRetentionDays` (**Delete log entries after**, default `30`, capped at 3650, `0` keeps the log
-forever) is deleted by a background sweep that runs every six hours. Like
-`run.retentionDays` (default `14`: a finished run's record is deleted once that
-many days have passed and its work item is Done, never while the item is still
-in play; its worktree went when it ended), the window is
-read on every pass, so a change in Settings takes effect on the next sweep
-without a restart, and a sweep that removed anything refreshes an open log view.
-Well before that, shortly after a run is over for good, the stored results of its
+forever) is deleted by a background sweep that runs every six hours and reads the window on every pass, so a change
+needs no restart; a sweep that removed anything refreshes an open log view.
+Shortly after a run is over for good, the stored results of its
 passed and skipped tests are removed; the counts, failures and flaky tests stay.
 
 Under `dotnet run` nothing keeps an agent behind the proxy: a client that ignores
@@ -1258,7 +1247,7 @@ does today.
   with `/{project}` for a project-scoped feed. It is shown as you typed it; either
   form covers the feed on both hosts. One feed serves both npm and NuGet;
 - a **PAT** with only the _Packaging (Read)_ scope, for that one organization,
-  with a short expiry. It is stored encrypted like every other secret and is
+  with a short expiry. It is [encrypted at rest](#secret-encryption-at-rest) like every other secret and is
   write-only: after saving, only a masked hint (`••••3fa9`) is shown, and an edit
   that leaves the field empty keeps it.
 
@@ -1370,11 +1359,11 @@ A **provider** holds the login (type, sign-in or token, base URL), the default s
 
 What an agent has no value for comes from its provider at each launch. Its own value changes only what it names:
 
-| Setting | An agent's own value |
-| --- | --- |
-| Settings (JSON) | Merged as [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396): objects merge key by key, `null` removes, anything else (arrays included) is replaced |
+| Setting             | An agent's own value                                                                                                                                                                                                                                                                                                                                |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Settings (JSON)     | Merged as [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396): objects merge key by key, `null` removes, anything else (arrays included) is replaced                                                                                                                                                                                         |
 | Extra CLI arguments | Merged per flag: a flag (with the values after it) replaces every use of it on the provider, the provider's other arguments stay ahead of the agent's. `--flag value` equals `--flag=value`, and a short flag equals its long form (`-p` and `--profile` on Codex); Codex `-c`/`--config` count per config key. A provider's flag cannot be removed |
-| Parallel limit | Applies beside the provider's, which counts all its agents together; a launch needs room under both |
+| Parallel limit      | Applies beside the provider's, which counts all its agents together; a launch needs room under both                                                                                                                                                                                                                                                 |
 
 A provider's and an agent's settings apply to **every repository** that provider's agents run in,
 because they live in ILD, not in a target repo.
@@ -1387,14 +1376,14 @@ hooks, permissions or every option of a server. ILD keeps no list of allowed nam
 **Configure in CLI** is the easy way to fill it; it can also be edited by hand under
 **Settings → AI Providers**. It is stored encrypted when `ILD_SECRET_KEY` is set.
 
-| CLI type (version)       | The JSON is what the CLI calls                                                | Model          | MCP servers under |
-| ------------------------ | ----------------------------------------------------------------------------- | -------------- | ----------------- |
-| Claude Code (2.1.356)    | `settings.json`, with the servers of its MCP config                           | `model`        | `mcpServers`      |
-| Codex (0.180.0)          | `config.toml`, written as JSON                                                | `model`        | `mcp_servers`     |
-| GitHub Copilot (1.0.129) | `settings.json`, with the servers of `mcp-config.json`                        | `model`        | `mcpServers`      |
-| OpenCode (2.6.7)         | `opencode.json`                                                               | `model`, as `<provider>/<model>` | `mcp.servers` |
-| Pi (1.11.0)              | `settings.json`, with the servers of `mcp.json`                               | `defaultModel` | `mcpServers`      |
-| Antigravity (1.6.3)      | `antigravity-cli/settings.json`, with the servers of `config/mcp_config.json` | `model`        | `mcpServers`      |
+| CLI type (version)       | The JSON is what the CLI calls                                                | Model                            | MCP servers under |
+| ------------------------ | ----------------------------------------------------------------------------- | -------------------------------- | ----------------- |
+| Claude Code (2.1.356)    | `settings.json`, with the servers of its MCP config                           | `model`                          | `mcpServers`      |
+| Codex (0.180.0)          | `config.toml`, written as JSON                                                | `model`                          | `mcp_servers`     |
+| GitHub Copilot (1.0.129) | `settings.json`, with the servers of `mcp-config.json`                        | `model`                          | `mcpServers`      |
+| OpenCode (2.6.7)         | `opencode.json`                                                               | `model`, as `<provider>/<model>` | `mcp.servers`     |
+| Pi (1.11.0)              | `settings.json`, with the servers of `mcp.json`                               | `defaultModel`                   | `mcpServers`      |
+| Antigravity (1.6.3)      | `antigravity-cli/settings.json`, with the servers of `config/mcp_config.json` | `model`                          | `mcpServers`      |
 
 For OpenCode, `<provider>` is the provider's name in lowercase, with spaces and dots
 turned into `-`; ILD renames it in the settings when the provider is renamed.
@@ -1408,7 +1397,14 @@ A Claude Code provider with a model and two servers:
   "mcpServers": {
     "chrome-devtools": {
       "command": "npx",
-      "args": ["-y", "chrome-devtools-mcp@latest", "--headless", "--isolated", "--executable-path=/opt/ild-user-tools/chrome/current/chrome", "--chrome-arg=--no-sandbox"]
+      "args": [
+        "-y",
+        "chrome-devtools-mcp@latest",
+        "--headless",
+        "--isolated",
+        "--executable-path=/opt/ild-user-tools/chrome/current/chrome",
+        "--chrome-arg=--no-sandbox"
+      ]
     },
     "docs": {
       "type": "http",
@@ -1513,8 +1509,8 @@ run. **Configure in CLI** under Settings → AI Providers opens the CLI with the
 arguments, an agent's with the ones the agent ends up with. It keeps the CLI's
 error output and exit code on screen if it rejects them, so use it after saving
 to check that the CLI accepts them. The **Sign in** terminal gets the provider's
-arguments as well and shows `Launched with: …` above the CLI's output, except
-for Claude, where it runs `claude setup-token` instead. Helper calls such as
+arguments as well and shows `Launched with: …` above the CLI's output. For Claude
+it runs `claude setup-token` without them, though the line still shows. Helper calls such as
 OpenCode's session export/import and the install and version checks don't get
 them.
 A changed value applies to the next launch.

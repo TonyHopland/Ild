@@ -31,8 +31,8 @@ instance. Understanding the trust boundaries matters when deploying it:
   write the database without also holding the key. Without it, running from source, the
   hash is an unkeyed SHA-256 and anyone who can write the sessions table can mint a
   sign-in; startup warns when this is the case. All API and SignalR endpoints require
-  authentication except health, metrics, login, the runtime log-level endpoint and the
-  webhook routes, which take no ILD token and admit a caller on a provider's webhook
+  authentication except health, metrics, login, the runtime log-level endpoint, the
+  agent API's `_about` description and the webhook routes, which take no ILD token and admit a caller on a provider's webhook
   secret alone.
 - **The application executes commands and external agent CLIs by design.** `Cmd` nodes
   and preview commands in loop templates run shell commands inside per-item git worktrees,
@@ -40,8 +40,8 @@ instance. Understanding the trust boundaries matters when deploying it:
   authenticated admin) can run arbitrary commands there, and through ILD's egress proxy
   reach whatever its network limits allow. **Do not expose ILD to untrusted users, and do
   not import loop templates from untrusted sources.**
-- **Secrets at rest.** Provider API keys, webhook secrets and the CLI settings
-  of AI providers and agents are encrypted with AES-256-GCM when `ILD_SECRET_KEY` is
+- **Secrets at rest.** Provider API keys, webhook secrets, repository `.env`
+  files, package feed tokens and the settings of AI providers and agents are encrypted with AES-256-GCM when `ILD_SECRET_KEY` is
   set; otherwise they are stored in plaintext. See
   [docs/configuration.md](docs/configuration.md#secret-encryption-at-rest). API keys and
   webhook secrets are masked (`***`) in API responses.
@@ -49,17 +49,17 @@ instance. Understanding the trust boundaries matters when deploying it:
   network boundary or reverse proxy; CORS defaults to localhost and is configurable via
   `ILD_ALLOWED_ORIGINS`. PostgreSQL is not published to the host by the compose stack.
 - **Agents run apart from ILD.** ILD's image runs every loop run, chat and provider
-  sign-in in a container of its own, or a pod on Kubernetes
-  ([ADR-0036](docs/adr/0036-runs-always-in-containers.md)), on a network that by default
-  reaches only ILD: not PostgreSQL, the WorkItem Server or another run. That default has
-  three exceptions, each an operator's choice: network mode `off` gives runs a direct
-  route out, a declared forward reaches the one destination it names, and a protected
-  destination switched off in Settings → Network is no longer refused. The connection strings,
-  `ILD_SECRET_KEY` and `ILD_SESSION_TOKEN_PEPPER` never reach an agent's environment, and
-  the database passwords are per deployment rather than constants shipped in this
-  repository. Add any new orchestrator secret to `ILD_AGENT_ENV_DENYLIST` or the built-in
-  scrub list. ILD started with `dotnet run` runs agents as its own processes, with none of
-  this isolation; it is for development only.
+  sign-in in a container, or a pod on Kubernetes, never in its own; chats share one
+  ([ADR-0036](docs/adr/0036-runs-always-in-containers.md)). A run's and the chats'
+  network by default reaches only ILD: not PostgreSQL, the WorkItem Server or another
+  run. That default has three exceptions, each an operator's choice: network mode `off`
+  gives a direct route out, a declared forward reaches the one destination it names, and
+  a protected destination switched off in Settings → Network is no longer refused. A
+  provider sign-in reaches the internet directly, to reach its provider. The connection
+  strings, `ILD_SECRET_KEY` and `ILD_SESSION_TOKEN_PEPPER` never reach an agent's
+  environment, and the database passwords are per deployment rather than constants shipped
+  in this repository. ILD started with `dotnet run` runs agents as its own processes, with
+  none of this isolation; it is for development only.
 - **The container engine socket is root-equivalent on a rootful engine.** ILD holds the
   Docker or Podman socket it is given, and whoever holds it controls every container on
   that engine; no run or chat container is given it. Prefer rootless Podman, and see

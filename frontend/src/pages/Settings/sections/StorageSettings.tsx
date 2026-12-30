@@ -111,8 +111,10 @@ export default function StorageSettings() {
           </button>
         </div>
         <p className="settings-card-note">
-          Worktrees exist only for runs still in progress or pinned: a run's worktree is removed
-          when the run ends.
+          A run's worktree is removed when it completes or is cancelled. A failed run keeps its
+          worktree until its work item is Done, and a pinned run until it is unpinned. If the run
+          loses its work item, for example to another ILD, the worktree is kept as long as set under
+          Settings → General, Keep finished runs for.
         </p>
         {overview.loading && (
           <p className="settings-card-note" role="status">

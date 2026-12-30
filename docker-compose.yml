@@ -29,8 +29,6 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.WorkItemServer
-      args:
-        DOTNET_VERSION: ${DOTNET_VERSION:-10.0}
     container_name: ild-workitem-server
     # Same reasoning as `ild` below: the entrypoint drops root to the runtime
     # user with gosu at startup and nothing afterwards needs to gain privilege
@@ -62,10 +60,6 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        NODE_VERSION: ${NODE_VERSION:-26-alpine}
-        DOTNET_VERSION: ${DOTNET_VERSION:-10.0}
-        NODE_RUNTIME_VERSION: ${NODE_RUNTIME_VERSION:-26.15.0}
-        NPM_VERSION: ${NPM_VERSION-12.2.3}
         WITH_CERTS: ${WITH_CERTS:-0}
     # ILD joins each run's and chat's network by this name, and they reach it by
     # it (ILD_CONTAINER_ILD_CONTAINER and ILD_API_URL below).
@@ -76,10 +70,8 @@ services:
     # privilege.
     security_opt:
       - "no-new-privileges:true"
-    # Worktree previews no longer need a published port each: they are served
-    # through 8080 on wildcard subdomains of ILD_PREVIEW_PROXY_BASE below. The
-    # old 3100/5100 mappings only ever worked for the two ports this repo's own
-    # preview profile happened to suggest, and never for a second concurrent run.
+    # Worktree previews need no ports of their own: they are served through 8080
+    # on wildcard subdomains of ILD_PREVIEW_PROXY_BASE below.
     ports:
       - "8080:8080"
     environment:

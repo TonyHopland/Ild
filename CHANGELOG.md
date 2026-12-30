@@ -14,30 +14,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Step through a work item's images in the full screen preview with arrows or the arrow keys.**
 - **Tell agents how your team does common ILD tasks, in Settings → Agent instructions.**
 - **A chat can read ILD's own documentation, and knows which Settings section you have open.**
-- **Review a co-worker's branch with the new Review loop and post the findings on their pull request.**
+- **Review a co-worker's branch with the new Review loop; an existing install imports `example-loops/Review.json`.**
 - **List tools in Settings → Tools for every run and chat, and see there what ILD installs itself.**
 - **Free space in the toolchain store with Clean up now in Settings → Tools.**
 - **A Ready item says when it waits for a free slot, and how many slots wait for you.**
 - **A preview service can have a fixed address: give it a `hostname` in `ild.config.json`.**
 - **A linked issue can be on any server, and a repository can name where its issues are when not with the code.**
 - **AI providers now hold agents, listed under each provider in Settings → AI Providers, and you pick an agent wherever you choose what to run on.** An agent can be moved to another provider of its type, and agents and providers that have none can be deleted.
-- **Configure in CLI opens a provider's or agent's own CLI, where you change its settings in its menus, then review each old and new value and save.** OpenCode and Pi providers can now be saved without a model.
+- **Configure in CLI opens a provider's or agent's own CLI, where you change its settings in its menus, then review each old and new value and save.**
 - **MCP servers can be reached by a web address with headers, and Pi takes MCP servers too.**
 - **The Container tab can open any configured agent in the run's worktree, signed in and ready to use, and the run waits until you close it.** It offers the run's sessions, says when continuing one switches agent, and counts what you spend in the run's totals and Analytics where the CLI records it.
-- **A run continues its work item's branch when that branch already exists, and creates it otherwise; the "Continue an existing branch" checkbox is gone.** The work item form shows Branch name up front, with Base branch under Overrides.
+- **A run continues its work item's branch when that branch already exists, linking any open pull request; the "Continue an existing branch" checkbox is gone.** The work item form shows Branch name up front, with Base branch under Overrides.
 - **Six header tabs, and a username menu for the signed-in user.** The header shows Taskboard, Needs you, Chat, Loop Editor, Analytics and Settings; on a phone Settings is under More. Repositories and AI Providers are now Settings sections, and the old addresses redirect. The username menu holds User settings and Log out. Global variables open from the Loop Editor. A crash in one page or Settings section no longer replaces the whole app, and the Chat button shows a chat icon.
 - **The new-item and edit form picks the loop from cards instead of a tag, keeps Tags for filtering, folds the permissions into one sentence, and offers Save to backlog and Create and queue.** A tag that names a second loop is flagged. Linked issue stays in view.
-- **A new instance shows a "Set up ILD" checklist in place of the empty taskboard** (repository, AI provider, loop, first work item), which goes away for good once set up or dismissed. The scheduler chip reads "idle" until something can run, and the first AI provider's agent becomes the default.
+- **A new instance shows a "Set up ILD" checklist in place of the empty taskboard** (repository, AI provider, loop, first work item), which goes for good once set up or dismissed. The scheduler chip reads "Needs setup" until then, and your first AI agent is the default.
 - **Large loops are readable in the Loop Editor: frame nodes in named groups that collapse to one box, find a node with Ctrl+F, see a minimap, and lay the graph out with Tidy up.** A header bar holds Save, Versions and Export, a floating toolbar holds the nodes, and Shift+click selects several. In the loops list, Archive, Clone and Versions are in a ••• menu. The Develop example ships with its sections collapsed.
 - **The Runs tab opens with a map of the loop showing the path the run took, and Retry appears only on the node a run can go on from.** The network logs and Abandon are in the run's ••• menu.
 - **Page back through the whole network log and filter it by work item, run or chat.** Rows from earlier days show the date.
-- **The runner image has `python3` and the `dotnet-ef` tool,** so agents can script edits and check migrations in a run. Rebuild or pull the runner image to get them.
+- **The runner image has `python3` and the `dotnet-ef` tool,** so agents can script edits and check migrations in a run.
 - **Agents can put screenshots and other visual evidence on their pull request without committing any image.**
 - **Agent commits are by `ILD Developer <ild@localhost>` unless you set another git identity.**
 - **Work items name their repository by its address, and a card says when this ILD does not have it.**
 - **After a repository moves, answer once on a work item and all with its old address follow.**
 - **Several ILDs can work on one board: each work item shows which ILD claimed it and is read-only on the others.**
-- **Work items of an ILD that is off are free after 15 minutes, or wait for you if they have a pull request.**
+- **Work items of an ILD that is off are free after 15 minutes, unless they wait for you or have a pull request.**
 - **Name your ILD in Settings → General or with `ILD_INSTANCE_NAME`, so that other ILDs can show who has an item.**
 - **The board updates by itself when another ILD changes a work item.**
 - **Needs you lists what waits on another ILD separately and does not count it.**
@@ -46,25 +46,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Dragging a card does what the dialog does, shows where it can go and asks before ending a run.**
 - **New installs come with an Ask loop in place of Q&A: it answers sooner and changes nothing.**
-- **ILD now downloads Microsoft's NuGet credential provider itself; a whitelist has to allow `api.nuget.org`.**
-- **On Needs you, the number keys also answer a request, with the numbers on its buttons.**
 - **On AI Providers, less used actions are in a ⋯ menu, which says why one cannot be used.**
 - **Needs you has the Board's filters and no title, and Back to the list stays in view on a phone.**
 - **A work item's Overview always shows its branch, under Base branch, also before its first run.**
 - **On a phone, a waiting work item shows more of what you answer, and answers just name the next step.**
 - **The chat button can now be dragged on a phone, and dropping it on Remove turns it off on any screen.**
 - **Texts and error messages are corrected and much shorter, and use one word for one thing.**
-- **An agent's direct calls to its AI provider follow the network mode and lists, and appear in the Network Log, like any other call.**
-- **Needs you is an inbox: pick an item on the left and answer it on the right, with each answer saying where the run goes next.** J/K move through the list and the number keys press the answers.
+- **An agent's direct calls to its AI provider follow the network mode and lists, and appear in the network log, like any other call.**
+- **Needs you is an inbox: pick an item on the left and answer it on the right, with each answer saying where the run goes next.** J/K move through the list and the number keys press the answers, also those of a request.
 - **A pull request is called ready to merge only when ILD knows nothing that would stop the merge, and Needs you links to it.**
-- **AI providers and agents now hold one JSON of the CLI's own settings in place of the Model, Custom MCP servers and Custom OpenCode config fields.** The forms name the settings ILD sets itself and so does not use, a provider's type changes only once it and its agents have no settings, and Claude Code providers and agents with `--settings` in their extra CLI arguments are refused.
+- **AI providers and agents now hold one JSON of the CLI's own settings in place of the Model, Custom MCP servers and Custom OpenCode config fields.** The forms name the settings ILD sets itself and so does not use, and a provider's type changes only once it and its agents have no settings.
 - **The provider button "Open terminal" is now "Sign in", and shows only where signing in has an effect.**
 - **The default agent can't be unticked; choose another default instead.**
 - **A work item needs a loop to be queued or started.**
 - **New and Edit use the Overview's layout, and Edit shows only on the Overview tab,** with the dialog's other actions.
 - **A work item's dependencies, blocked items and attachments take one line each, and long lists show the first five.**
 - **A work item that is done leaves the selected work items of chats and external agents by itself.**
-- **Add several work items in a row from the keyboard: arrows and Enter pick a search result, and the search box stays ready for the next one.**
+- **Pick several selected work items in a row from the keyboard: arrows and Enter pick a search result, and the search box stays ready for the next one.**
 - **A working chat shows the same pulsing dot in the chat list as in the conversation, and "Needs you" is an amber "!".** Clicking it takes you to the request waiting for your decision.
 - **Chat and the Action thread no longer pull you to the bottom while you read earlier messages.** Scrolled up, you stay put and a "↓ New messages" button takes you back down.
 - **The clock on chats a schedule started sits with the other icons under the chat's name, in the chat box too.**
@@ -78,9 +76,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A card shows the loop its work item will run, no longer every tag that matches a loop.**
 - **A work item whose loop is missing stays in the Work queue and says so, instead of going to Needs you.**
 - **Renaming a loop or an AI agent also renames it on the unfinished work items that use it.**
-- **Two work items with the same custom branch no longer run at the same time.**
+- **Two work items of a repository with the same custom branch no longer run at the same time.**
 - **An answer, merge, retry or clean-up changes nothing when the WorkItem Server refuses it or does not answer.**
 - **Saving a work item changes only the fields you edited.**
+- **Settings and Analytics no longer show a large title, and count badges centre their number.**
 - **Claude Code, Codex and OpenCode take prompts of any size.** Copilot and Antigravity still stop at 128 KB.
 
 ### Removed
@@ -89,22 +88,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Settings and Analytics no longer show a large title, and count badges centre their number.**
-- **The New messages button no longer stays when a chat is already at the bottom.**
 - **Fields fill the room they have, long names and addresses wrap, and failed loads say so.**
 - **Open in VS Code is only offered where it can work, and says why when it cannot open.**
 - **A run sees the repository's current git tags, so an agent finds the latest release.**
 - **A check no longer fails when a temporary file disappears just before it starts.**
-- **A request to create a work item shows its base branch when not the default, and its branch name.**
+- **A request to create a work item shows its base branch also when it names no branch of its own.**
 - **The Files tab no longer sometimes shows "Internal Server Error" after a restart on Docker or Podman.**
 - **On Kubernetes, an install that worked no longer fails when its installer pod cannot be removed.**
 - **A resumed run no longer hangs when the WorkItem Server stops answering just as it starts.**
+- **`ILD_PUBLIC_URL` in your `.env` now reaches ILD under Docker Compose.**
 - **`DO_NOT_TRACK` now reaches the agents in runs, chats and sign-ins, and blanking it turns it off.**
 - **Runs and chats started at the same moment on Podman no longer fail because a subnet is already used.**
 - **Agents' screenshots show proportional text, emoji and symbols instead of monospace and boxes.**
 - **Selections, follows and requests no longer apply to another WorkItem Server's items.**
 - **The first page load on a new instance no longer fails when several requests save a setting at once.**
-- **The Merge button names the step the run goes to after a merge, and says it stops only when it does.**
 - **The health check answers 503 and says the database is unhealthy when it cannot be reached.**
 - **A step waits for its agent CLI to be installed, and Retry works on a run that started without it.**
 - **Changing a repository's remote provider in its form is now saved.**
@@ -112,7 +109,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A run survives ILD or the WorkItem Server being off for long, unless its work item was moved or claimed.**
 - **Rows of the Traffic log in Settings → Network have one straight line, and their text lines up.**
 - **A failed action now says so where you pressed it, typed text stays until the server has accepted it, and lost or stale updates are read again instead of being shown as current.**
-- **A refused move says why.**
 - **Mark as Done and dropping a card in the Done column work again instead of saying "Transition not allowed".**
 - **A lost connection, a killed check or a failed restore no longer counts as a result or loses a run's work, and a preview can be stopped whatever its config file holds.**
 - **A pull request's merge or new state is no longer missed after someone else's push or an interruption, a merge is recorded however it was made, and Azure DevOps is not merged when its policies or checks cannot be read or a check result belongs to an earlier push.**
@@ -137,7 +133,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Saving a provider from a form opened earlier no longer takes the default mark back.**
 - **Dialog buttons line up with the content.**
 - **On a phone, "+ New Provider" fits on the screen, and a long repository name no longer pushes the Needs you filter off it.**
-- **Old `/global-variables` and `/work-item-server` links keep their query.**
 - **Delete in a text field or dialog no longer removes the connection selected in the Loop Editor.**
 - **Saving a loop with a connection to an unknown node is refused instead of dropping it.**
 - **A provider form can't be closed while it saves, so a finished save no longer closes another form.**
@@ -148,16 +143,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **The health check now answers 503 when the database is down: use it for readiness, not liveness.**
+- **`NODE_VERSION`, `DOTNET_VERSION`, `NODE_RUNTIME_VERSION` and `NPM_VERSION` in your `.env` are now ignored.** To build with another version, use `docker compose build --build-arg`.
 - **Chrome has left the runner image: add it in Settings → Tools with the script in the configuration docs.** Without the toolchain store, install it in your own runner image.
 - **A chrome-devtools MCP server now needs `--executable-path=/opt/ild-user-tools/chrome/current/chrome`.**
 - **The runner image's `RUNNER_WITH_CHROME` build argument is now `RUNNER_WITH_BROWSER_LIBS`.**
-- **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, and keep `ILD_SECRET_KEY`.
+- **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, keep `ILD_SECRET_KEY`, and check AI Providers afterwards for unconverted values.
+- **Remove `--settings` from Claude Code's extra CLI arguments, or that provider or agent does not start.**
+- **A network whitelist has to allow `api.nuget.org`: ILD now downloads Microsoft's NuGet credential provider.**
 - **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.
 - **Update the WorkItem Server first, then every ILD that uses it.** Once a new ILD has connected, the server refuses an older one.
-- **Existing work items do not start until you confirm their repository, once per repository, on the Action tab of one of them.** Their cards say "Confirm repository".
+- **Existing work items do not start until you confirm their repository, once per repository, on the Action tab of one of them.** Their Work queue cards say "Confirm repository".
 - **Work items cannot use a repository whose URL is a local path or a `file://` URL.**
 - **ILD keeps its identity in its data folder and does not start when it cannot write there.** Keep that folder on a volume.
-- **Rebuild or pull the runner image along with ILD** to get the fix for `npm:` tools on NFS.
+- **Rebuild or pull the runner image along with ILD** for `python3`, `dotnet-ef`, the added fonts and the fix for `npm:` tools on NFS.
 
 ## [0.32.0] - 2026-12-19
 

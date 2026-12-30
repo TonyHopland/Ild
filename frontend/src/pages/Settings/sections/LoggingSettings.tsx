@@ -20,7 +20,7 @@ const LEVEL_TAG: Record<Level, string> = {
 };
 
 const LEVEL_HELP: Record<Level, string> = {
-  Debug: "Everything, including each node transition and every proxy decision. Noisy.",
+  Debug: "Everything, including the commands ILD runs. Noisy.",
   Information: "Runs, nodes and requests as they happen. The default.",
   Warning: "Only what went wrong or nearly did.",
   Error: "Only failures.",

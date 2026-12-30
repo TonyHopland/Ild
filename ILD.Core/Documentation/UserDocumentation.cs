@@ -67,6 +67,9 @@ public static partial class UserDocumentation
         return parts;
     }
 
+    /// <summary>The anchor GitHub gives a heading, before it numbers repeats.</summary>
+    internal static string Slug(string title) => NotInSlug().Replace(title.ToLowerInvariant(), "").Replace(' ', '-');
+
     private static IEnumerable<Topic> Parse(string file)
     {
         using var stream = typeof(UserDocumentation).Assembly.GetManifestResourceStream($"docs/{file}.md")
@@ -84,7 +87,7 @@ public static partial class UserDocumentation
 
             var level = match.Groups[1].Length;
             var title = match.Groups[2].Value.Replace("`", "").Trim();
-            var slug = NotInSlug().Replace(title.ToLowerInvariant(), "").Replace(' ', '-');
+            var slug = Slug(title);
             var seen = slugs.GetValueOrDefault(slug);
             slugs[slug] = seen + 1;
             headings.Add((i, level, title, level == 1 ? file : $"{file}#{(seen == 0 ? slug : $"{slug}-{seen}")}"));

@@ -13,7 +13,7 @@ ILD is composed of:
 - A local ILD host exposing the taskboard UI, loop-template editor, provider settings, loop-run views, preview controls, and agent-facing API tools.
 - A standalone WorkItem Server that owns the shared work-item record and claim semantics.
 - A PostgreSQL-backed persistence layer in the supported deployment path.
-- Per-run local git worktrees plus ILD-local runtime state for loop runs, templates, event logs, providers, sessions, and previews.
+- A container or pod per run and per-run git worktrees, plus ILD-local runtime state for loop runs, templates, event logs, providers, sessions, and previews.
 
 ## Primary Outcomes
 
@@ -70,7 +70,7 @@ The product should let a developer:
 
 - Human nodes must suspend execution and surface input controls in the taskboard.
 - PR nodes create or reuse pull requests and suspend until merge or rejection is observed.
-- Manual PR linking and manual merged-state confirmation remain available as operational fallbacks.
+- Manual PR linking and merging from ILD remain available as operational fallbacks.
 - Failed or cancelled work must support explicit cleanup to either `Done` or `Backlog`.
 
 ### UI and Realtime Behavior
@@ -91,7 +91,7 @@ The product should let a developer:
 
 - The supported deployment is the repo's compose stack with PostgreSQL, ILD, and the WorkItem Server.
 - ILD and the WorkItem Server both run EF Core migrations when connection strings are configured.
-- The ILD runtime image may optionally include OpenCode, Pi, Node.js, the .NET SDK, Chrome, and custom CA certificates.
+- The ILD image holds no .NET SDK, browser or coding agent; its Node and npm install the agents. ILD installs agents, and each run's toolchains, into a store runs mount read-only ([ADR-0035](./adr/0035-run-toolchains.md), [ADR-0036](./adr/0036-runs-always-in-containers.md)). Custom CA certificates can be built into the image.
 
 ## Implementation Decisions
 
@@ -130,14 +130,13 @@ The product should let a developer:
 The following items are still desired but not fully delivered in the current codebase:
 
 1. The ILD health endpoint reports database and disk health but does not perform a real remote-provider connectivity probe yet.
-2. Documentation and product messaging should continue avoiding references to the removed single-container and SQLite-first architecture.
 
 ## Non-Goals
 
 - Multi-tenant product behavior
 - OAuth or enterprise identity providers
 - Mobile-native clients
-- Automatic merge approval
+- Automatic approval of a pull request review (ILD may merge, under the item's Merge permission)
 - Plugin marketplaces for custom node types
 - General-purpose collaboration editing in the browser
 
@@ -150,11 +149,9 @@ The following items are still desired but not fully delivered in the current cod
 ## Further Notes
 
 - The system is designed for a single developer running it in a container for personal AI-assisted development
-- Forgejo is the primary git provider target, but the `IRemoteProvider` interface enables GitHub and GitLab support
+- GitHub, Forgejo and Azure DevOps are the supported git providers
 - The event log is the source of truth for AI context — keeping it clean and well-structured is important
 - Template versioning is critical: started workitems must not break if the template changes
 - Recovery is a first-class concern: the system must survive container restarts gracefully
 - The visual loop editor (React Flow) is a key UX surface — investing in good custom node rendering and edge UI is important
-- Tool access should be conservative by default — read-only unless explicitly granted
 - Worktree and branch are one per run, removed with the run's AI session data when the run ends (unless it is pinned); the run record is kept for the retention period (14 days by default) so its history can be reviewed — each new run creates a fresh worktree
-- Vite+ is alpha; keep frontend dependencies minimal and be prepared for potential breaking changes

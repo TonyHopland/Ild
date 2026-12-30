@@ -1088,7 +1088,7 @@ describe("Network modes", () => {
     render(<NetworkSettings />, { wrapper: Providers });
     const local = (await screen.findByText(/Network mode is Off/)).closest("div")!;
     expect(local.textContent).toMatch(/connect directly/i);
-    expect(screen.getByText(/only forwards are logged/i)).toBeTruthy();
+    expect(screen.getByText(/only forwards and model calls are logged/i)).toBeTruthy();
   });
 });
 
