@@ -1,6 +1,6 @@
 using ILD.Core.Documentation;
 
-namespace ILD.Tests;
+namespace ILD.Tests.RepositoryRules;
 
 public class UserDocumentationTests
 {

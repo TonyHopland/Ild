@@ -184,10 +184,6 @@
       "command": "flock -o ILD.Tests dotnet build ILD.Tests/ILD.Tests.csproj && dotnet test --project ILD.Tests/ILD.Tests.csproj --no-build --results-directory ILD.Tests/TestResults --report-xunit-trx --report-xunit-trx-filename ild-check.trx",
       "paths": [
         "ILD.*/**",
-        "docs/configuration.md",
-        "docs/deployment.md",
-        "docs/settings.md",
-        "docs/troubleshooting.md",
         "Directory.Build.props",
         "global.json",
         "ILD.sln",
