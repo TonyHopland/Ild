@@ -18,7 +18,6 @@ import {
   type NetworkStatus,
   type RunHostInfo,
   type WorkItem,
-  type WorkItemPermissions,
   type WorkItemServerConfig,
   type WorktreeCommits,
   type WorktreeFiles,
@@ -57,11 +56,9 @@ export class FakeServer {
   chats: (ChatSession & Pick<ChatSessionSummary, "hasUnread" | "isBusy" | "needsYou">)[] = [];
   /** The numbers of each loop's saved versions; each holds the graph the loop has now. */
   versions: number[] = [];
-  tags: string[] = [];
   requests: object[] = [];
   networkLog: NetworkLogEntry[] = [];
   repositoryName: string = repository.name;
-  defaultPermissions: WorkItemPermissions | undefined;
   providers: AiProvider[] = [aiProvider];
   agents: AiAgent[] = [aiAgent];
   setupChecklist = false;
@@ -162,7 +159,7 @@ export class FakeServer {
         ]),
       ),
     );
-    this.get("/workitems/tags", () => this.tags);
+    this.get("/workitems/tags", () => []);
     this.get("/workitems/*", ({ params: [id] }) => item(id));
     this.post("/workitems", ({ body }) => {
       const created = {
@@ -260,7 +257,6 @@ export class FakeServer {
     const repositoryNow = () => ({
       ...repository,
       name: this.repositoryName,
-      defaultWorkItemPermissions: this.defaultPermissions,
     });
     this.get("/repositories", ({ url }) => slice([repositoryNow()], url));
     this.get("/repositories/*", repositoryNow);

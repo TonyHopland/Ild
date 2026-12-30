@@ -21,7 +21,7 @@ function keepPreferences(server: FakeServer, stored: Record<string, string> = {}
 }
 
 test.describe("theme", () => {
-  test("a picked theme applies at once and stays over a reload, without a flash @phone", async ({
+  test("a picked theme applies at once and stays over a reload, without a flash", async ({
     server,
     page,
   }) => {

@@ -27,13 +27,6 @@ test.describe("work item dialog, Overview", () => {
     await page.goto("/taskboard/wi-1");
   });
 
-  test("the description fills its container's width", { tag: "@phone" }, async ({ page }) => {
-    const panel = page.getByRole("tabpanel", { name: "Overview" });
-    const container = await box(panel.locator(".wiv2-overview-main"));
-    const text = await box(panel.locator(".wiv2-description p"));
-    expect(text.width).toBeGreaterThan(container.width * 0.95);
-  });
-
   test(
     "Edit belongs to the Overview and the footer stays put",
     { tag: "@phone" },
@@ -95,13 +88,6 @@ test.describe("work item dialog, Overview", () => {
       await expect(aside.getByLabel(label)).toBeVisible();
   });
 
-  test("Edit's buttons stay on the screen", { tag: "@phone" }, async ({ page }) => {
-    const dialog = page.getByRole("dialog", { name: "Work item details" });
-    await dialog.getByRole("button", { name: "Edit" }).click();
-    await expectOnScreen(page, dialog.getByRole("button", { name: /^(Delete|Cancel|Update)$/ }));
-    await expectNoSidewaysScroll(page, dialog);
-  });
-
   test(
     "each attachment keeps its actions on one line, with Remove in one column",
     { tag: "@phone" },
@@ -138,7 +124,7 @@ test.describe("work item dialog, Overview", () => {
   );
 
   test(
-    "a refused save leaves Edit's actions on one row, clear of the chat button",
+    "Edit's buttons stay on the screen, and after a refused save on one row clear of the chat button",
     { tag: "@phone" },
     async ({ page }) => {
       await page.route("**/api/v1/workitems/wi-1", (route) =>
@@ -148,10 +134,12 @@ test.describe("work item dialog, Overview", () => {
       );
       const dialog = page.getByRole("dialog", { name: "Work item details" });
       await dialog.getByRole("button", { name: "Edit" }).click();
+      const actions = dialog.getByRole("button", { name: /^(Delete|Cancel|Update)$/ });
+      await expectOnScreen(page, actions);
+      await expectNoSidewaysScroll(page, dialog);
       await dialog.getByRole("button", { name: "Update" }).click();
       await expect(dialog.getByRole("alert")).toContainText("Limit reached.");
 
-      const actions = dialog.getByRole("button", { name: /^(Delete|Cancel|Update)$/ });
       await expect(actions).toHaveCount(3);
       const rows = await Promise.all((await actions.all()).map(async (a) => (await box(a)).y));
       expect(new Set(rows).size).toBe(1);
@@ -177,16 +165,22 @@ test.describe("work item dialog, Overview", () => {
     expect(Math.abs(update.x + update.width - (content.x + content.width))).toBeLessThanOrEqual(1);
   });
 
-  test("nothing overflows horizontally", { tag: "@phone" }, async ({ server, page }) => {
-    const branch = `feature/${"export-every-row-of-the-table-".repeat(4)}`;
-    server.items[0].branchNameOverride = branch;
-    await page.reload();
+  test(
+    "the description fills its container's width, and nothing overflows horizontally",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      const branch = `feature/${"export-every-row-of-the-table-".repeat(4)}`;
+      server.items[0].branchNameOverride = branch;
+      await page.reload();
 
-    const dialog = page.getByRole("dialog", { name: "Work item details" });
-    await expect(dialog.locator(".wiv2-description")).toBeVisible();
-    await expectInside(dialog.getByText(branch), dialog.locator(".wiv2-overview-aside:visible"));
-    await expectNoSidewaysScroll(page, dialog);
-  });
+      const dialog = page.getByRole("dialog", { name: "Work item details" });
+      const container = await box(dialog.locator(".wiv2-overview-main:visible"));
+      const text = await box(dialog.locator(".wiv2-description p"));
+      expect(text.width).toBeGreaterThan(container.width * 0.95);
+      await expectInside(dialog.getByText(branch), dialog.locator(".wiv2-overview-aside:visible"));
+      await expectNoSidewaysScroll(page, dialog);
+    },
+  );
 });
 
 test(

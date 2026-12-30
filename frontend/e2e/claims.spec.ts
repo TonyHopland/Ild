@@ -89,25 +89,24 @@ test(
   },
 );
 
-test(
-  "a move refused because another ILD took the item says so where it was pressed and shows the item as taken",
-  { tag: "@phone" },
-  async ({ server, page }) => {
-    const mine = workItem({ ...noRunHere, status: WorkItemStatus.Backlog });
-    server.items = [mine];
-    server.on("POST", "/workitems/wi-1/transition", () => {
-      Object.assign(mine, { status: WorkItemStatus.Running, claim: heldBy("Gaming PC") });
-      return new Refusal(409, { error: "Claimed by Gaming PC", claimedBy: "Gaming PC" });
-    });
-    await page.goto("/taskboard/wi-1");
-    const dialog = page.getByRole("dialog", { name: "Work item details" });
-    await dialog.getByRole("button", { name: "Move to Work queue" }).click();
+test("a move refused because another ILD took the item says so where it was pressed and shows the item as taken", async ({
+  server,
+  page,
+}) => {
+  const mine = workItem({ ...noRunHere, status: WorkItemStatus.Backlog });
+  server.items = [mine];
+  server.on("POST", "/workitems/wi-1/transition", () => {
+    Object.assign(mine, { status: WorkItemStatus.Running, claim: heldBy("Gaming PC") });
+    return new Refusal(409, { error: "Claimed by Gaming PC", claimedBy: "Gaming PC" });
+  });
+  await page.goto("/taskboard/wi-1");
+  const dialog = page.getByRole("dialog", { name: "Work item details" });
+  await dialog.getByRole("button", { name: "Move to Work queue" }).click();
 
-    await expect(dialog.getByRole("note")).toContainText("Claimed by Gaming PC, last seen");
-    await expect(dialog.getByRole("alert")).toHaveText("Claimed by Gaming PC");
-    await expect(dialog.getByRole("button", { name: "Move to Work queue" })).toHaveCount(0);
-  },
-);
+  await expect(dialog.getByRole("note")).toContainText("Claimed by Gaming PC, last seen");
+  await expect(dialog.getByRole("alert")).toHaveText("Claimed by Gaming PC");
+  await expect(dialog.getByRole("button", { name: "Move to Work queue" })).toHaveCount(0);
+});
 
 test(
   "the Runs tab says where the work of a run is that lost its item, once the item has moved on",

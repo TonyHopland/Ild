@@ -62,7 +62,7 @@ public sealed class LocalRunHostAgentTerminalTests : IDisposable
         var (terminal, child) = await OpenAsync("trap '' HUP; sleep 300 & echo $! > child.pid.part && mv child.pid.part child.pid; wait");
         var cli = terminal.Pty.Pid;
 
-        LocalRunHost.EndLocal(terminal.Pty, cli, "no-mark", hasProc: false);
+        LocalRunHost.EndLocal(terminal.Pty, cli, "no-mark", hasProc: false, killGrace: TimeSpan.FromMilliseconds(200));
 
         await EgressProxyTests.WaitUntilAsync(() => !Alive(child) && !Alive(cli));
         terminal.Pty.Dispose();

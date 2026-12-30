@@ -914,7 +914,11 @@ describe("EditPanel loop and tags", () => {
     });
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(create.mock.calls[0][0]).toMatchObject({ tags: ["Reviewer", "frontend", "urgent"] });
+    expect(create.mock.calls[0][0]).toMatchObject({
+      title: "New",
+      repositoryId: "repo-a",
+      tags: ["Reviewer", "frontend", "urgent"],
+    });
   });
 
   const press = (name: string) =>
