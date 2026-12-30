@@ -7,6 +7,10 @@ const BOTTOM_MARGIN = 40;
 
 const distanceFromBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight;
 
+// `scrollHeight` and `clientHeight` are rounded and `scrollTop` is not, so with display scaling the
+// distance at the real bottom can be over 1 px.
+const atBottom = (el: HTMLElement) => distanceFromBottom(el) < 2;
+
 /** Where `target` stands in the view of `scroller`. */
 const topInView = (scroller: HTMLElement, target: HTMLElement) =>
   target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
@@ -54,7 +58,7 @@ export function useFollowBottom(
   const readerMoved = useCallback(
     (scroller: HTMLElement) =>
       scroller.scrollTop !== lastScrollTop.current &&
-      !(distanceFromBottom(scroller) < 1 && scroller.scrollTop < lastScrollTop.current),
+      !(atBottom(scroller) && scroller.scrollTop < lastScrollTop.current),
     [],
   );
 
@@ -79,15 +83,24 @@ export function useFollowBottom(
     lastScrollTop.current = scroller.scrollTop;
   }, [scrollerRef]);
 
+  // With nothing below there is nothing to jump to, however the view got there. A revealed element
+  // is still held where it is.
+  const settleAtBottom = useCallback(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || scroller.clientHeight === 0 || !atBottom(scroller)) return;
+    if (!heldRef.current) followingRef.current = true;
+    setShowJump(false);
+  }, [scrollerRef]);
+
   // Call when the content changed: follows it if the reader is at the bottom, otherwise flags
   // that there is more below.
   const contentChanged = useCallback(() => {
     const scroller = scrollerRef.current;
     if (followingRef.current) return toBottom();
     keepPlace();
-    // A revealed element can be at the bottom while not following, with nothing below to jump to.
-    setShowJump(!scroller || scroller.clientHeight === 0 || distanceFromBottom(scroller) >= 1);
-  }, [scrollerRef, toBottom, keepPlace]);
+    settleAtBottom();
+    if (!scroller || scroller.clientHeight === 0 || !atBottom(scroller)) setShowJump(true);
+  }, [scrollerRef, toBottom, keepPlace, settleAtBottom]);
 
   const jumpToBottom = useCallback(() => {
     release();
@@ -113,7 +126,7 @@ export function useFollowBottom(
       });
       lastScrollTop.current = scroller.scrollTop;
       savedScrollTop.current = scroller.scrollTop;
-      setShowJump(distanceFromBottom(scroller) >= 1);
+      setShowJump(!atBottom(scroller));
       heldRef.current = { target, top: topInView(scroller, target) };
       // The browser's own anchoring would move the view too, and pass for the reader doing it.
       scroller.style.setProperty("overflow-anchor", "none");
@@ -142,7 +155,7 @@ export function useFollowBottom(
       // Content growing never lowers `scrollTop`, so only a lower value means the reader scrolled
       // up, even by a few pixels. Landing exactly on the bottom comes first: a shrinking view
       // clamps `scrollTop` down to the bottom, which is not the reader moving up.
-      if (gap < 1) {
+      if (atBottom(scroller)) {
         followingRef.current = true;
       } else if (scroller.scrollTop < lastScrollTop.current) {
         followingRef.current = false;
@@ -164,8 +177,9 @@ export function useFollowBottom(
     const viewRo =
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
-            if (followingRef.current) toBottom();
-            else keepPlace();
+            if (followingRef.current) return toBottom();
+            keepPlace();
+            settleAtBottom();
           })
         : null;
     viewRo?.observe(scroller);
@@ -182,6 +196,7 @@ export function useFollowBottom(
     toBottom,
     contentChanged,
     keepPlace,
+    settleAtBottom,
     readerMoved,
     release,
     onReaderScrollRef,
