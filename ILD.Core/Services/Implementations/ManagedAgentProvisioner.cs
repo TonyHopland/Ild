@@ -114,7 +114,7 @@ public sealed class ManagedAgentProvisioner : IManagedAgentProvisioner, IHostedS
                 else
                     _log.LogWarning(
                         "Managed agent {Agent} could not be auto-installed ({Error}); install it from Settings → Tools",
-                        agentKey, status.Error ?? "unknown error");
+                        agentKey, status.InstallError ?? status.Error ?? "unknown error");
             }
             catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
             {

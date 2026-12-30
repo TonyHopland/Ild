@@ -88,6 +88,7 @@ public class ManagedAgentProvisionerTests
         providers.SetResult([new() { Type = "pi" }]);
         await installs.WaitAsync("codex", ct).WaitAsync(TestLimits.Wait, ct);
         Assert.True(installs.Covers("pi"));
+        Assert.False(installs.IsInstalling("pi"));
         installing.SetResult(Status("pi"));
         await installs.WaitAsync("pi", ct).WaitAsync(TestLimits.Wait, ct);
     }
