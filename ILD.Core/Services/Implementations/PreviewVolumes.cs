@@ -26,9 +26,6 @@ public static class PreviewVolumes
             ? Path.Combine(Path.GetFullPath(worktrees), DirectoryName)
             : throw new InvalidOperationException("App:WorktreesPath is not set.");
 
-    public static string RepositoryFolder(IConfiguration config, Guid repositoryId)
-        => Path.Combine(Root(config), repositoryId.ToString("D"));
-
     /// <summary>
     /// Throws when <paramref name="declared"/> holds a name that is not letters, digits
     /// and '-', or the same name twice in any case, or when one of

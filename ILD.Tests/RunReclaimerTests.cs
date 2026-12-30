@@ -322,7 +322,7 @@ public class RunReclaimerTests : IDisposable
 
         Assert.False(AgentWritableFiles.EntryExists(stateDirectory), "the run's ${STATE_DIR} was left behind");
         Assert.False(AgentWritableFiles.EntryExists(volume), "the run's volume was left behind");
-        var kept = Path.Combine(PreviewVolumes.RepositoryFolder(configuration, repositoryId), "data", "kept");
+        var kept = Path.Combine(new ILD.Core.Services.RunHosts.PreviewDataStore(PreviewVolumes.Root(configuration)).FolderOf(repositoryId), "data", "kept");
         Assert.Equal(keepPreviewData, File.Exists(kept));
     }
 

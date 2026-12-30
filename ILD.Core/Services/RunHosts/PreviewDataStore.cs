@@ -52,6 +52,8 @@ public sealed class PreviewDataStore(string root, ILogger? logger = null)
     {
         // Not cancellable: a delete stopped halfway leaves the next preview a half-emptied folder.
         using var gate = await LockAsync(repositoryId, CancellationToken.None);
+        // The delete comes first: a full disk must not keep the reset from freeing space.
+        var deleted = await AgentWritableFiles.DeleteAsync([FolderOf(repositoryId)]);
         var reset = ResetFileOf(repositoryId);
         try
         {
@@ -63,12 +65,12 @@ public sealed class PreviewDataStore(string root, ILogger? logger = null)
             logger?.LogWarning(ex, "Could not record the reset of the preview data of repository {Repository}", repositoryId);
             return false;
         }
-        return await AgentWritableFiles.DeleteAsync([FolderOf(repositoryId)]);
+        return deleted;
     }
 
     /// <summary>
-    /// Writes <paramref name="folder"/> to <paramref name="sink"/> as a tar archive, links as links; an empty one when there is no
-    /// such folder. Refuses a folder that is itself a link, which the agent could have pointed at a folder only ILD may read.
+    /// Writes <paramref name="folder"/> to <paramref name="sink"/> as a tar archive, links as links, with <paramref name="alsoFile"/>
+    /// at its top when given; with no such folder, the archive holds that file alone or is empty. Refuses a folder that is itself a link, which the agent could have pointed at a folder only ILD may read.
     /// </summary>
     internal static async Task PackFolderAsync(string folder, Stream sink, CancellationToken ct = default, string? alsoFile = null)
     {

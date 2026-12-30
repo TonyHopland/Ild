@@ -25,7 +25,7 @@ public sealed class LocalRunHostPreviewDataTests : IDisposable
         .AddInMemoryCollection(new Dictionary<string, string?> { ["App:WorktreesPath"] = Path.Combine(_root, "worktrees") })
         .Build();
 
-    private string StoredFolder => PreviewVolumes.RepositoryFolder(Configuration, _repository);
+    private string StoredFolder => new PreviewDataStore(PreviewVolumes.Root(Configuration)).FolderOf(_repository);
 
     private readonly Mock<IRepositoryManager> _worktrees = Worktrees();
 
