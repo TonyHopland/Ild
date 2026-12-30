@@ -1,5 +1,5 @@
-using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.RunHosts;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -15,8 +15,7 @@ public sealed class PreviewDataService(PreviewDataClaims claims, IConfiguration 
 
         try
         {
-            // Not cancellable: a delete stopped halfway leaves the next preview a half-emptied folder.
-            if (await AgentWritableFiles.DeleteAsync([PreviewVolumes.RepositoryFolder(config, repositoryId)]))
+            if (await new PreviewDataStore(PreviewVolumes.Root(config), logger).ResetAsync(repositoryId))
                 return new PreviewDataDeletion(PreviewDataDeletionOutcome.Deleted);
 
             logger.LogWarning("Could not fully delete the preview data of repository {RepositoryId}", repositoryId);

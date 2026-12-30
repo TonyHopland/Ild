@@ -141,6 +141,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Normal use of the web UI no longer logs errors in the browser console when the live connection drops.**
 - **A preview service no longer fails to start now and then because another program took the port ILD had picked for it.**
 - **Runs that need an `npm:` tool start again when the toolchain store is on NFS.**
+- **A run no longer brings old preview data back after Reset preview data.**
 
 ### Upgrade notes
 

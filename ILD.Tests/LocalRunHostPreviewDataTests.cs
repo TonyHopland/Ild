@@ -85,6 +85,25 @@ public sealed class LocalRunHostPreviewDataTests : IDisposable
     }
 
     [Fact]
+    public async Task A_copy_taken_before_a_reset_is_not_put_back_and_one_taken_after_it_is()
+    {
+        Store("data/seed", "old");
+        var host = Host();
+        var before = await RunAsync(host, "wt-before");
+
+        Assert.True(await new PreviewDataStore(PreviewVolumes.Root(Configuration)).ResetAsync(_repository));
+        Assert.False(Directory.Exists(StoredFolder));
+        var after = await RunAsync(host, "wt-after");
+        File.WriteAllText(Path.Combine(Copy(after), "new"), "from after the reset");
+
+        await host.DeleteAsync(new RunEnvironment(_runs[after], after, _repository), Ct);
+        await host.DeleteAsync(new RunEnvironment(_runs[before], before, _repository), Ct);
+
+        Assert.Equal("from after the reset", File.ReadAllText(Path.Combine(StoredFolder, "new")));
+        Assert.False(File.Exists(Path.Combine(StoredFolder, "data", "seed")));
+    }
+
+    [Fact]
     public async Task A_run_ended_without_its_repository_is_removed_without_putting_its_copy_back()
     {
         Store("data/seed", "old");

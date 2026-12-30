@@ -628,7 +628,9 @@ setting off, previews run side by side as before.
 **Reset and cleanup.** A preview inherits whatever an earlier work item, or an
 abandoned branch, left in the shared folder. **Reset preview data** on the
 repository (next to the setting) empties it, after a confirmation that it wipes
-the preview data of every work item in the repository. Nothing else removes it:
+the preview data of every work item in the repository. A run that took its copy
+before the reset does not put it back at its cleanup; a run that starts after it
+does, as usual. Nothing else removes it:
 not Done, the end of a run, run or worktree cleanup, the retention sweep, deleting work items or the
 repository, nor turning the setting off. The only other way is the **Preview
 data** entry on the Storage settings page, which also lists folders whose
