@@ -784,7 +784,9 @@ describe("what is typed, when another row is opened and left again", () => {
       { wrapper: NeedsYouProviders },
     );
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "A better title" } });
+    fireEvent.change(await screen.findByLabelText("Title"), {
+      target: { value: "A better title" },
+    });
 
     fireEvent.click(rows()[1]);
     await waitFor(() => expect(screen.queryByLabelText("Title")).toBeNull());
