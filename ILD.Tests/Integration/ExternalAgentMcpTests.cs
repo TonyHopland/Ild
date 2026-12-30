@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ILD.Core.Documentation;
 using ILD.Data.Entities;
 using ILD.Tests.Fakes;
 using ILD.Data.Enums;
@@ -340,7 +341,7 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
 
         var section = await client.CallToolAsync("get_ild_documentation",
             new Dictionary<string, object?> { ["topic"] = "configuration.md#tools" }, cancellationToken: Ct);
-        Assert.StartsWith("### Tools", TextOf(section));
+        Assert.Equal(UserDocumentation.Read("configuration#tools"), TextOf(section));
     }
 
     [Fact]

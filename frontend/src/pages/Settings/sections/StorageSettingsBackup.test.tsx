@@ -147,7 +147,11 @@ describe("Storage settings: Backup and restore", () => {
       passphrase: "a long enough passphrase",
     });
     await waitFor(() =>
-      expect(saveBlob).toHaveBeenCalledWith(expect.any(Blob), "ild-core-20260101-000000.ildbackup"),
+      expect(saveBlob).toHaveBeenCalledWith(
+        // The response's Blob comes from another realm than the test's Blob under vmThreads.
+        expect.toSatisfy((value) => Object.prototype.toString.call(value) === "[object Blob]"),
+        "ild-core-20260101-000000.ildbackup",
+      ),
     );
   });
 

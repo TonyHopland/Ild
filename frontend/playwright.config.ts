@@ -20,7 +20,7 @@ export default defineConfig({
   use: {
     baseURL,
     launchOptions: chromeLaunchOptions,
-    trace: "retain-on-failure",
+    trace: "off",
     actionTimeout: limits.waitTimeoutMs,
     navigationTimeout: limits.waitTimeoutMs,
   },
