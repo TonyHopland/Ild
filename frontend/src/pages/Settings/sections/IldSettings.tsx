@@ -198,11 +198,12 @@ export default function IldSettings() {
           minLabel="0 (next cleanup)"
           unit="days"
         >
-          A run&apos;s worktree, local branch and AI session data are removed when it completes or
-          is cancelled; a failed run keeps them for a retry, and one that lost its work item as long
-          as history. History (path, log, feedback, PR) goes after this many days (
-          <strong>0</strong>: next cleanup), once the work item is Done or deleted. A pinned run
-          keeps everything.
+          How long a run&apos;s history (path, log, feedback, PR) is kept after it ended. It is
+          deleted once its work item is also Done or deleted; <strong>0</strong> means at the next
+          cleanup. The worktree, local branch and AI session data go earlier: as soon as a run
+          completes or is cancelled, or, for a failed run, when its work item is Done, so that it
+          can be retried until then. If the run loses its work item, for example to another ILD,
+          they are kept as long as set here. A pinned run keeps everything until unpinned.
         </NumericSettingField>
       </section>
 

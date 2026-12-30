@@ -111,9 +111,10 @@ export default function StorageSettings() {
           </button>
         </div>
         <p className="settings-card-note">
-          A run's worktree is removed when it completes or is cancelled. Failed runs keep theirs
-          until their work item is Done, pinned runs until unpinned, and runs that lost their work
-          item for as long as finished runs are kept.
+          A run's worktree is removed when it completes or is cancelled. A failed run keeps its
+          worktree until its work item is Done, and a pinned run until it is unpinned. If the run
+          loses its work item, for example to another ILD, the worktree is kept as long as set under
+          Settings → General, Keep finished runs for.
         </p>
         {overview.loading && (
           <p className="settings-card-note" role="status">
