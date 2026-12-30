@@ -49,7 +49,6 @@ public class RunChecksTests : IDisposable
             ["hanging"] = new { command = $"echo $$ > {Quote("hanging.pid")}; echo x >> {Quote("hanging.count")}; exec sleep 600" },
             ["hangs-after-first"] = new { command = $"n=$(cat {Quote("hangs-after-first.count")} 2>/dev/null | wc -l); echo x >> {Quote("hangs-after-first.count")}; if [ \"$n\" -ge 1 ]; then exec sleep 600; fi" },
             ["changes-once"] = new { command = $"echo x >> {Quote("changes-once.count")}; [ -f changed.txt ] || echo new > changed.txt" },
-            ["churns"] = new { command = $"echo x >> {Quote("churns.count")}; i=0; while [ ! -f {Quote("go")} ]; do i=$((i+1)); echo $i > {Quote("scratch")}; mv {Quote("scratch")} scratch.tmp; sleep 0.02; done; rm -f scratch.tmp" },
             ["changes-many"] = new { command = $"n=$(cat {Quote("changes-many.count")} 2>/dev/null | wc -l); echo x >> {Quote("changes-many.count")}; [ $n -eq 0 ] && exec sleep 600; for f in a01 a02 a03 a04 a05 a06 a07 a08 a09 a10 a11 zz; do echo x >> $f.txt; done" },
             ["changes-always"] = new { command = $"echo x >> {Quote("changes-always.count")}; echo $RANDOM >> churn.txt" },
             ["noisy"] = new { command = $"head -c 200 /dev/zero | tr '\\0' A; echo; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo END" },
@@ -171,6 +170,39 @@ public class RunChecksTests : IDisposable
                 ? Task.FromException<RunHostOutput>(new ReadLimitExceededException(1))
                 : real.RunToolAsync((string)args[0]!, (string)args[1]!, (IReadOnlyList<string>)args[2]!, (RunToolStreams?)args[3], (CancellationToken)args[4]!),
         });
+    }
+
+    /// <summary>A scratch.tmp in the worktree that, between <see cref="Start"/> and <see cref="Stop"/>, is different at every reading of the tree.</summary>
+    private sealed class ChurningFile(string worktree)
+    {
+        private readonly string _path = Path.Combine(worktree, "scratch.tmp");
+        private readonly Lock _gate = new();
+        private bool _churning;
+        private int _readings;
+
+        public int Readings { get { lock (_gate) return _readings; } }
+
+        public IRunCommands Commands(IRunCommands real) => Overriding(real, new()
+        {
+            [nameof(IRunCommands.RunToolAsync)] = args =>
+            {
+                if (((IReadOnlyList<string>)args[2]!).Any(a => a.Contains("write-tree")))
+                    lock (_gate)
+                        if (_churning) File.WriteAllText(_path, $"{++_readings}\n");
+                return real.RunToolAsync((string)args[0]!, (string)args[1]!, (IReadOnlyList<string>)args[2]!, (RunToolStreams?)args[3], (CancellationToken)args[4]!);
+            },
+        });
+
+        public void Start() { lock (_gate) _churning = true; }
+
+        public void Stop()
+        {
+            lock (_gate)
+            {
+                _churning = false;
+                File.Delete(_path);
+            }
+        }
     }
 
     public class Overridable<T> : DispatchProxy
@@ -661,36 +693,44 @@ public class RunChecksTests : IDisposable
     public async Task A_file_that_keeps_changing_and_is_removed_again_does_not_restart_the_check()
     {
         var run = NewRun();
-        var checks = Service(treeWatch: QuickWatch);
-        var start = await checks.StartAsync(run, "churns", ct: Ct);
-        await WaitForAsync(() => File.Exists(Path.Combine(_worktree, "scratch.tmp")));
+        var scratch = new ChurningFile(_worktree);
+        var checks = ServiceWith(treeWatch: QuickWatch, commands: scratch.Commands(_services.GetRunCommands()));
+        var start = await checks.StartAsync(run, "gated", ct: Ct);
+        await WaitForAsync(() => Count("gated") == 1);
 
-        await Task.Delay(QuickWatch * 10, Ct);
+        scratch.Start();
+        await WaitForAsync(() => scratch.Readings >= 5);
+        // Gone before the check may end: the reading after its end would see the file and run the check again.
+        scratch.Stop();
         await File.WriteAllTextAsync(Path.Combine(_outside, "go"), "", Ct);
 
-        var row = Assert.Single(await EndedAsync(checks, run, "churns", 1));
+        var row = Assert.Single(await EndedAsync(checks, run, "gated", 1));
         Assert.Equal(CheckExecutionState.Passed, row.State);
         Assert.Equal(start.TreeHash, row.TreeHash);
-        Assert.Equal(1, Count("churns"));
+        Assert.Equal(1, Count("gated"));
     }
 
     [Fact]
     public async Task A_lasting_edit_restarts_a_check_whose_temporary_file_keeps_changing()
     {
         var run = NewRun();
-        var checks = Service(treeWatch: QuickWatch);
-        await checks.StartAsync(run, "churns", ct: Ct);
-        await WaitForAsync(() => File.Exists(Path.Combine(_worktree, "scratch.tmp")));
+        var scratch = new ChurningFile(_worktree);
+        var checks = ServiceWith(treeWatch: QuickWatch, commands: scratch.Commands(_services.GetRunCommands()));
+        await checks.StartAsync(run, "gated", ct: Ct);
+        await WaitForAsync(() => Count("gated") == 1);
+        scratch.Start();
+        await WaitForAsync(() => scratch.Readings >= 2);
 
         Edit("src/code.txt", "moved\n");
 
-        await WaitForAsync(() => Count("churns") == 2);
+        await WaitForAsync(() => Count("gated") == 2);
+        scratch.Stop();
         await File.WriteAllTextAsync(Path.Combine(_outside, "go"), "", Ct);
-        var row = Assert.Single(await EndedAsync(checks, run, "churns", 1));
+        var row = Assert.Single(await EndedAsync(checks, run, "gated", 1));
         Assert.Equal(CheckExecutionState.Passed, row.State);
-        Assert.Equal(await checks.CurrentTreeHashAsync(run, "churns", Ct), row.TreeHash);
-        // The killed process left its file behind, so the restarted one began with it and removed it: one more run.
-        Assert.Equal(3, Count("churns"));
+        Assert.Equal(await checks.CurrentTreeHashAsync(run, "gated", Ct), row.TreeHash);
+        // The restarted process began with the temporary file in its tree, and it was removed since: one more run.
+        Assert.Equal(3, Count("gated"));
     }
 
     [Fact]
