@@ -161,6 +161,8 @@ public class LoopEngineOpenPrAskTests
         var manager = new Mock<IWorkItemManager>();
         manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(h.WorkItemId, h.RunId, visit.Id, "OnSuccess", string.Empty, TestActors.Human, true)).ReturnsAsync(true);
         var service = ServiceOver(h, manager);
+        // The harness's own context still tracks the run as seeded.
+        h.Db.Context.ChangeTracker.Clear();
         var recovery = new RecoveryManager(h.WorkItemsMock.Object, h.Db.LoopRuns, h.Db.Providers,
             new Mock<IRepositoryManager>().Object, h.Engine, h.Services.GetRequiredService<IEventLogService>(), TestActors.Instance);
 
