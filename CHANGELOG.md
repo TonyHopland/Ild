@@ -89,6 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Settings and Analytics no longer show a large title, and count badges centre their number.**
 - **The New messages button no longer stays when a chat is already at the bottom.**
 - **Fields fill the room they have, long names and addresses wrap, and failed loads say so.**
 - **Open in VS Code is only offered where it can work, and says why when it cannot open.**

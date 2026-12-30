@@ -56,7 +56,7 @@ export default function Header() {
                 {badge && (
                   <>
                     {" "}
-                    <span id={badge.id} className="nav-badge" aria-hidden="true">
+                    <span id={badge.id} className="nav-badge count-badge" aria-hidden="true">
                       {badge.count}
                     </span>
                   </>
@@ -172,6 +172,7 @@ export default function Header() {
         .nav-badge {
           margin-left: 0.15rem;
           min-width: 1rem;
+          height: 1rem;
           padding: 0 0.3rem;
           border-radius: 0.5rem;
           background: var(--danger-fill);
@@ -180,7 +181,6 @@ export default function Header() {
           font-weight: 600;
           line-height: 1rem;
           display: inline-block;
-          text-align: center;
         }
 
         .header-user {

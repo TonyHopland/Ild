@@ -332,7 +332,7 @@ export default function Analytics() {
 
   return (
     <div className="page-container analytics">
-      <h1 className="page-title">Run Analytics &amp; Cost</h1>
+      <h1 className="sr-only">Run Analytics &amp; Cost</h1>
 
       <div className="analytics-filters">
         <div className="analytics-granularity" role="group" aria-label="Time granularity">

@@ -553,7 +553,7 @@ export default function Taskboard() {
                 onClick={() => setMobileColumn(key)}
               >
                 {label}
-                <span className="taskboard-picker-count">{total}</span>
+                <span className="taskboard-picker-count count-badge">{total}</span>
               </button>
             );
           })}

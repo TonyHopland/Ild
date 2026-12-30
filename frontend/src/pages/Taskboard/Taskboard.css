@@ -113,6 +113,7 @@
   }
 
   .taskboard-picker-count {
+    height: 20px;
     padding: 1px 7px;
     border-radius: 999px;
     background: var(--surface-3);

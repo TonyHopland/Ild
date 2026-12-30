@@ -347,7 +347,7 @@ function ChatBubbleFrame() {
                 >
                   <Icon name="menu" />
                   {showUnreadBadge && (
-                    <span id={unreadBadgeId} className="chat-sidebar-badge">
+                    <span id={unreadBadgeId} className="chat-sidebar-badge count-badge">
                       {unreadCount}
                     </span>
                   )}

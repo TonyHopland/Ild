@@ -202,6 +202,7 @@
   font-size: var(--fs-xs);
   color: var(--text-2);
   background-color: var(--surface-3);
+  height: 22px;
   padding: 0.125rem 0.5rem;
   border-radius: 9999px;
 }

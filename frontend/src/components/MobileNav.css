@@ -54,6 +54,7 @@
   top: 6px;
   left: 55%;
   min-width: 16px;
+  height: 16px;
   padding: 0 5px;
   border-radius: 999px;
   background: var(--attention);
@@ -61,5 +62,4 @@
   font-size: 10px;
   font-weight: 700;
   line-height: 16px;
-  text-align: center;
 }
