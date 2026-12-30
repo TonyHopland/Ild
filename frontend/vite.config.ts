@@ -79,6 +79,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test-setup.ts"],
     exclude: ["**/node_modules/**", "dist/**"],
+    pool: "vmThreads",
+    // Per worker: a vm context is not freed until its worker is replaced.
+    vmMemoryLimit: "256MB",
     // .ts tests run in node; one that needs a DOM opts in with a "// @vitest-environment jsdom" docblock.
     projects: [
       {
