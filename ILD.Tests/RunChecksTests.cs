@@ -700,7 +700,7 @@ public class RunChecksTests : IDisposable
 
         scratch.Start();
         await WaitForAsync(() => scratch.Readings >= 5);
-        // Gone before the check may end, so no two readings see it with the same content.
+        // Gone before the check may end: the reading after its end would see the file and run the check again.
         scratch.Stop();
         await File.WriteAllTextAsync(Path.Combine(_outside, "go"), "", Ct);
 
