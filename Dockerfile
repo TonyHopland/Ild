@@ -76,7 +76,7 @@ RUN rid="linux-$( [ "${TARGETARCH:-amd64}" = "arm64" ] && echo arm64 || echo x64
 FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_VERSION} AS final
 WORKDIR /app
 
-ARG NODE_RUNTIME_VERSION=26.15.0
+ARG NODE_RUNTIME_VERSION=26.15.1
 ARG NPM_VERSION=12.2.3
 ARG WITH_CERTS=0
 # Not APP_UID/APP_GID: the .NET base images set those as ENV (1654), and an ENV wins over an ARG of the same
@@ -220,9 +220,9 @@ ARG RUNNER_UID=10001
 # lists only its newest version, so apt cannot hold a pin: the .deb for the pinned version is downloaded from the
 # repository's pool and checked against the SHA-256 below, one per architecture. To bump, change the version and both sums.
 # Do not go back below 2026.12.15: older mise cannot install npm: tools when the toolchain store is on NFS.
-ARG MISE_VERSION=2026.12.15
-ARG MISE_SHA256_AMD64=c1ec0caaa8cb90e9786635d03b3e6142cda0f7535ba5e6cb324ecde67de8acd4
-ARG MISE_SHA256_ARM64=319aad30a4c41947e33b8847b00c25fb86ee240988f64f29822403e213c12539
+ARG MISE_VERSION=2026.12.22
+ARG MISE_SHA256_AMD64=fe2318852a0c085c0acde51139dea5ed31233d037a7afd8386880bc45e349238
+ARG MISE_SHA256_ARM64=154c337aae6c412acd6228e56b2d2c1fd85650578495c3fe5a949021d84933ab
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash tini git ca-certificates curl wget gnupg xz-utils unzip zip jq ripgrep build-essential socat \
