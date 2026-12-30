@@ -105,6 +105,13 @@ the [`chrome` tool](configuration.md#chrome) of Settings → Tools. Do not run
 mocked server: set its state before opening a page; a request it does not answer fails the test. Assert geometry and
 visibility, and leave logic to unit tests. The whole suite stays under 60 seconds.
 
+No trace is recorded by default, as it slows every test. To get one of a failing test, run that test alone with tracing on:
+
+```bash
+vp run e2e e2e/<file>.spec.ts -g "<test title>" --trace on
+vp exec playwright show-trace e2e-artifacts/<test>/trace.zip   # needs a desktop
+```
+
 ## Database migrations
 
 Migrations are scaffolded from model changes, which `MigrationRuleTests` checks:
