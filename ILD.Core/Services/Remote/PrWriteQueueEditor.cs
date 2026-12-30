@@ -48,14 +48,16 @@ public sealed class PrWriteQueueEditor
                 // place that has to tell the UI. The round is mid-flight when an
                 // agent queues, and nothing else refreshes the run until it parks
                 // — by which time the PR node has already sent it.
-                if (_notifier is not null)
-                    await _notifier.PrQueueChangedAsync(runId);
+                await ChangedAsync(runId);
                 return true;
             }
         }
 
         return false;
     }
+
+    /// <summary>For a change that leaves the stored queue as it was but not what is shown of it: a write's request was approved.</summary>
+    public Task ChangedAsync(Guid runId) => _notifier?.PrQueueChangedAsync(runId) ?? Task.CompletedTask;
 
     /// <summary>
     /// A request for a pull-request write that will not be approved or whose run ended takes its write out of the queue and puts its

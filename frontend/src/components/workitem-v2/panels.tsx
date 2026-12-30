@@ -72,21 +72,26 @@ import {
 export function QueuedPrWrites({
   workItem,
   detail,
+  cardIds,
+  onShow,
 }: {
   workItem: WorkItem;
   detail: Pick<WorkItemDetail, "currentRun" | "refreshCurrentRun">;
+  /** The requests with a card on the page, which `onShow` leads to; a write without one gets no button. */
+  cardIds?: ReadonlySet<string>;
+  onShow?: (requestId: string) => void;
 }) {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  // A write still awaiting a decision is a request, decided on its own card in the thread; the queue holds what will go out.
-  const queued = (detail.currentRun?.prQueuedWrites ?? []).filter(
-    (write) => !awaitsDecision(write),
-  );
+  const writes = detail.currentRun?.prQueuedWrites ?? [];
+  // A write still awaiting a decision is a request, decided on its own card; here it is only listed.
+  const waiting = writes.filter(awaitsDecision);
+  const queued = writes.filter((write) => !awaitsDecision(write));
   // The refusal outlives the list it came from: the usual reason a drop is
   // refused is that the round reached the PR node and sent everything, which
   // empties the queue. Returning early on that would swallow the one message
   // saying the comment is already public.
-  if (queued.length === 0 && !actionError) return null;
+  if (writes.length === 0 && !actionError) return null;
 
   const runId = workItem.currentLoopRunId;
   const busy = busyAction !== null;
@@ -120,6 +125,28 @@ export function QueuedPrWrites({
 
   return (
     <div className="wiv2-pr-queue">
+      {waiting.length > 0 && (
+        <div className="wiv2-pr-approval">
+          <div className="wiv2-pr-queue-title">Waiting for your approval ({waiting.length})</div>
+          <ul>
+            {waiting.map((write) => (
+              <li key={write.id}>
+                <span className="wiv2-pr-queue-where">{writeLine(write)}</span>
+                {onShow && cardIds?.has(write.requestId!) && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    aria-label={`Show ${writeLine(write)}`}
+                    onClick={() => onShow(write.requestId!)}
+                  >
+                    Show
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {queued.length > 0 && (
         <>
           <div className="wiv2-pr-queue-title">
@@ -147,10 +174,7 @@ export function QueuedPrWrites({
       )}
       {queued.map((write) => (
         <div key={write.id} className="wiv2-pr-queue-item">
-          <div className="wiv2-pr-queue-where">
-            {writeLabel(write)}
-            {write.path ? ` · ${write.path}${write.line ? `:${write.line}` : ""}` : ""}
-          </div>
+          <div className="wiv2-pr-queue-where">{writeLine(write)}</div>
           {write.body && <div className="wiv2-pr-queue-body">{write.body}</div>}
           {write.requestState === "approved" && (
             <div className="wiv2-pr-queue-state">
@@ -198,6 +222,17 @@ function writeLabel(write: { kind: string; targetId?: string | null }): string {
   if (write.kind === "artifact") return write.targetId ? `Report: ${write.targetId}` : "Report";
   if (write.kind === "comment" && !write.targetId) return "Comment on the pull request";
   return "Reply";
+}
+
+/** The write in one line: what it is, and where in the code if it is about a place there. */
+function writeLine(write: {
+  kind: string;
+  targetId?: string | null;
+  path?: string | null;
+  line?: number | null;
+}): string {
+  if (!write.path) return writeLabel(write);
+  return `${writeLabel(write)} · ${write.path}${write.line ? `:${write.line}` : ""}`;
 }
 
 /** Why the item waits on a person, as far as the run on screen bears it out. */

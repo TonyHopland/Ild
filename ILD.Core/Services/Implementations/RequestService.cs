@@ -154,7 +154,11 @@ public sealed class RequestService : IRequestService
         }
 
         if (applied.Error is null)
+        {
             await _requests.RecordOutcomeAsync(id, applied.Outcome, CancellationToken.None);
+            if (request.Kind == RequestKinds.PrComment)
+                await _queue.ChangedAsync(RequestPayloads.PrComment.Read(request.Payload).RunId);
+        }
         else if (applied.KeepPending)
             await _requests.RevertToPendingAsync(id, applied.Error, CancellationToken.None);
         else

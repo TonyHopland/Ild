@@ -28,6 +28,7 @@ public sealed class PrCommentsPermissionTests : IDisposable
     private readonly TestDb _db = new();
     private readonly PrNodeBuilder _node = new(cloneUrl: CloneUrl);
     private readonly Mock<IEventLogService> _eventLog = new();
+    private readonly Mock<IRunNotifier> _runNotifier = new();
     private readonly List<(EventType Type, string Data)> _logged = [];
     private readonly List<(string Kind, string Target)> _written = [];
     private readonly IRequestStore _store;
@@ -64,7 +65,7 @@ public sealed class PrCommentsPermissionTests : IDisposable
         var events = new RequestEvents(_store, new Mock<IWorkItemNotifier>().Object);
         _requests = new RequestService(
             _store, events, _node.WorkItems.Object, new Mock<IIssueTracker>().Object, new Mock<IGlobalVariableStore>().Object,
-            new Mock<ILoopTemplateManager>().Object, _runs, eventLog: _eventLog.Object);
+            new Mock<ILoopTemplateManager>().Object, _runs, _runNotifier.Object, _eventLog.Object);
         var sessions = new Mock<IAgentSessionResolver>();
         sessions.Setup(s => s.StampAsync(It.IsAny<AgentRequester>())).ReturnsAsync(new RequestStamp(null, null, null, null, null));
         _agent = new PrReviewService(
@@ -229,6 +230,19 @@ public sealed class PrCommentsPermissionTests : IDisposable
 
         Assert.Equal([(PrQueuedWrite.Reply, "4049159495")], _written);
         Assert.Null(Row);
+    }
+
+    [Fact]
+    public async Task Approving_tells_the_run_its_queue_changed_so_an_open_dialog_moves_the_line()
+    {
+        Permission(RemoteWorkItemPermissionState.Ask);
+        await ReplyAsync();
+        var request = await RequestOfAsync(Queue.Single());
+        _runNotifier.Invocations.Clear();
+
+        await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        _runNotifier.Verify(n => n.PrQueueChangedAsync(RunId), Times.Once);
     }
 
     [Fact]

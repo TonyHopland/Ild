@@ -16,7 +16,7 @@ Use a repository with a remote provider, a work item with a linked issue, and a 
 | Open PR | Ask | Run the item to the PR node. | The run stops before it pushes and shows branch, target, title and description in Needs you. **Approve** opens the PR; on a second run, **Reject** with a reason follows `on_rejected` and the agent sees the reason. |
 | Merge PR | Allow | With CI green, let the run reach `PrAwaitingMerge`. | The pull request merges without you. |
 | Comment on PR | Allow | Leave a review comment, let the agent answer. | Replies and resolves are queued and sent at the PR node's next visit; `withdraw_pr_write` removes one before that. |
-| Comment on PR | Ask | Same. | Each reply, resolve or comment is a request. Approving releases it to the queue and it is sent at the next visit; a rejected one is never sent. Switching the permission to Allow with writes queued sends what is queued. |
+| Comment on PR | Ask | Same. | Each reply, resolve or comment is a request. PR details lists it under **Waiting for your approval**, counted in "n pending", and its **Show** button scrolls to the card. Approving releases it to the queue, its line moves to **Waiting to go out on the pull request**, and it is sent at the next visit; a rejected one is never sent. Switching the permission to Allow with writes queued sends what is queued. |
 | Comment on issue | Allow | The agent calls `comment_on_issue` on the linked issue. | The comment is posted at once. |
 | Comment on issue | Ask | Same. | An `issueComment` request; nothing posted. Approve posts it. Change the linked issue first: the request goes Stale. |
 | Create follow-up work items | Allow | The run creates a work item. | It lands in the Backlog; the run edits items it created at once. |
