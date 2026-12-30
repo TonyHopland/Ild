@@ -837,7 +837,9 @@ Three things to know:
 - **The forward is transport, not permission.** In `whitelist` mode with
   `postgres` unlisted, the connection is refused immediately (rather than hanging)
   and logged as blocked; the row's **Allow** button adds the whitelist entry, and
-  the next attempt succeeds with no restart.
+  the next attempt succeeds with no restart. In `blacklist` mode there is no
+  **Allow**: the row names the block rules that stop the forward, and removing
+  them under **Rules** is what lets it through.
 - **`SSL Mode=Verify-Full` works on the real-name form**, since the client connects to
   `postgres` and checks the certificate for that name. On the loopback form
   (`127.0.0.1`) it fails, so use the real name wherever it is answered.

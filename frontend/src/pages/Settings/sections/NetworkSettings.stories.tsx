@@ -64,3 +64,40 @@ export const RowsFromEarlierDays: Story = {
     await expect(await when("today.example")).not.toContain(new Date().toLocaleDateString());
   },
 };
+
+/** Under a blacklist an allow rule has no effect, so the row names the rule to remove. */
+export const ForwardStoppedByABlockRule: Story = {
+  beforeEach: () => {
+    spyOn(settingsService, "get").mockImplementation(async (key: string) => ({
+      key,
+      value: "blacklist",
+    }));
+    spyOn(networkService, "getEntries").mockResolvedValue([
+      {
+        id: "b1",
+        host: ".example.com",
+        listKind: "Blacklist",
+        aiProviderId: null,
+        createdAt: hoursAgo(1),
+      },
+    ]);
+    spyOn(networkService, "getForwards").mockResolvedValue([
+      {
+        id: "f1",
+        name: "postgres",
+        host: "db.example.com",
+        port: 5432,
+        localPort: 15432,
+        createdAt: hoursAgo(1),
+        decision: "Blocked",
+        listenError: null,
+      },
+    ]);
+    spyOn(networkService, "getLog").mockResolvedValue({ entries: [], hasMore: false });
+  },
+  play: async ({ canvasElement }) => {
+    const forwards = within(await within(canvasElement).findByLabelText("Forwards"));
+    await expect(await forwards.findByText(/remove under Rules: \.example\.com/)).toBeVisible();
+    await expect(forwards.queryByRole("button", { name: /to whitelist/ })).toBeNull();
+  },
+};

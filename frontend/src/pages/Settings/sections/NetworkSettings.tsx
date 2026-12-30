@@ -668,6 +668,19 @@ export default function NetworkSettings() {
       (e) => (installer ? e.aiProviderId === null : !e.installers) && coversHost(e.host, host),
     );
 
+  const blockRulesFor = (host: string) =>
+    mode === "blacklist"
+      ? entries
+          .filter(
+            (e) =>
+              e.listKind === "Blacklist" &&
+              e.aiProviderId === null &&
+              !e.installers &&
+              coversHost(e.host, host),
+          )
+          .map((e) => e.host)
+      : [];
+
   const activeMode = MODES.find((m) => m.value === mode);
   const contained = status?.contained === true;
   const routes = status?.directRoutes ?? [];
@@ -848,7 +861,8 @@ export default function NetworkSettings() {
           forwards={forwards}
           onUpdate={updateForward}
           onRemove={removeForward}
-          onWhitelist={whitelistForwardHost}
+          onWhitelist={mode === "whitelist" ? whitelistForwardHost : undefined}
+          blockRulesFor={blockRulesFor}
           answersRealName={answersRealName}
         />
         <AddForwardRow onAdd={addForward} />

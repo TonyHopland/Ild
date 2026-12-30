@@ -9,6 +9,7 @@ import { EditActions, useFormRequest, useRowEdit } from "./networkShared";
 function forwardState(
   forward: NetworkForward,
   answersRealName: boolean,
+  blockRules: string[],
 ): {
   tone: "ok" | "warn" | "blocked";
   label: string;
@@ -21,7 +22,9 @@ function forwardState(
     return {
       tone: "blocked",
       label: "Host not allowed by current mode",
-      detail: `Connections are answered and refused at once; ${forward.host} is not reachable until the rules allow it.`,
+      detail: blockRules.length
+        ? `Connections are answered and refused at once. To reach ${forward.host}, remove under Rules: ${blockRules.join(", ")}.`
+        : `Connections are answered and refused at once; ${forward.host} is not reachable until the rules allow it.`,
     };
   }
   return {
@@ -75,7 +78,10 @@ interface ForwardTableProps {
     localPort: number,
   ) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
-  onWhitelist: (host: string) => Promise<void>;
+  /** Offered on a blocked forward; absent where an allow rule has no effect. */
+  onWhitelist?: (host: string) => Promise<void>;
+  /** The block rules that stop a host, where block rules decide. */
+  blockRulesFor: (host: string) => string[];
   /** Whether the run host maps a forward's name in each run's container; false when it does not or is not known. */
   answersRealName: boolean;
 }
@@ -85,6 +91,7 @@ export function ForwardTable({
   onUpdate,
   onRemove,
   onWhitelist,
+  blockRulesFor,
   answersRealName,
 }: ForwardTableProps) {
   if (forwards.length === 0) {
@@ -110,6 +117,7 @@ export function ForwardTable({
               onUpdate={onUpdate}
               onRemove={onRemove}
               onWhitelist={onWhitelist}
+              blockRules={blockRulesFor(forward.host)}
               answersRealName={answersRealName}
             />
           ))}
@@ -124,6 +132,7 @@ interface ForwardRowProps {
   onUpdate: ForwardTableProps["onUpdate"];
   onRemove: ForwardTableProps["onRemove"];
   onWhitelist: ForwardTableProps["onWhitelist"];
+  blockRules: string[];
   answersRealName: boolean;
 }
 
@@ -132,9 +141,10 @@ function ForwardRow({
   onUpdate,
   onRemove,
   onWhitelist,
+  blockRules,
   answersRealName,
 }: ForwardRowProps) {
-  const state = forwardState(forward, answersRealName);
+  const state = forwardState(forward, answersRealName, blockRules);
   const ip = isIpAddress(forward.host);
   const row = useRowEdit("Failed to save the forward.");
   const [name, setName] = useState("");
@@ -272,7 +282,7 @@ function ForwardRow({
           />
         ) : (
           <>
-            {state.tone === "blocked" && (
+            {state.tone === "blocked" && onWhitelist && (
               <button
                 type="button"
                 className="btn"

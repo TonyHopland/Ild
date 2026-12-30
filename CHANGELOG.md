@@ -145,6 +145,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A new compose installation reaches its WorkItem Server with several keys in `WORKITEM_API_KEYS`.**
 - **Toolchain, chat timeout, shutdown drain and other documented settings in `.env` now reach ILD under Compose.**
 - **`.pem` certificates in `certs/` are now trusted, like `.crt` ones.**
+- **A forward stopped by a blacklist names the rule to remove, instead of an Allow that did nothing.**
 
 ### Upgrade notes
 
