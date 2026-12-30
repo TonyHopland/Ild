@@ -1,6 +1,6 @@
 import { errorMessage } from "../../utils/errorMessage";
 import { useState, useEffect, useRef } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type {
   AgentAdapterDescriptor,
   AiAgent,
@@ -16,7 +16,6 @@ import {
 } from "../../services/auth";
 import ProviderTerminal from "../../components/ProviderTerminal";
 import "../../components/providerCards.css";
-import InstalledAgentsMenu from "./InstalledAgentsMenu";
 import ProviderForm from "./ProviderForm";
 import AgentForm from "./AgentForm";
 import MoveAgentModal from "./MoveAgentModal";
@@ -196,7 +195,9 @@ export default function AiProviders() {
           <h2>AI Providers</h2>
         </div>
         <div className="ap-header-actions">
-          <InstalledAgentsMenu />
+          <Link to="/settings/tools#agents" className="btn btn-secondary">
+            Agent versions
+          </Link>
           <button className="btn btn-primary" onClick={() => setProviderForm({ provider: null })}>
             + New Provider
           </button>
@@ -533,17 +534,6 @@ export default function AiProviders() {
           align-items: center;
           gap: 0.6rem;
           margin-left: auto;
-        }
-
-        /* Hung from the whole button row on a phone: from its own button it would leave the screen. */
-        @media (max-width: 767px) {
-          .ap-header-actions {
-            position: relative;
-          }
-
-          .ap-header-actions .ap-agents-wrap {
-            position: static;
-          }
         }
 
         .ap-default-badge {

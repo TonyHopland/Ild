@@ -99,7 +99,7 @@ public sealed class AgyAdapter : CliAgentAdapterBase
 
     protected override string CliName => "agy";
     protected override string StartHelp
-        => "install or update the Antigravity CLI from Settings → AI Providers, or make sure the agy binary is on PATH.";
+        => "install or update the Antigravity CLI from Settings → Tools, or make sure the agy binary is on PATH.";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)

@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router";
 import ConfirmModal from "../../../components/ConfirmModal";
 import { storeToolService } from "../../../services/auth";
 import type { StoreInventoryItem, StoreTool, StoreToolKind, StoreToolList } from "../../../types";
 import { formatBytes } from "../../../utils/attachments";
-import { formatRelativeTime } from "../../../utils/relativeTime";
 import { Segmented, SettingRow } from "../controls";
+import AgentVersions, { StoredItem, storedSize } from "./AgentVersions";
 
 const POLL_MS = 3000;
 
@@ -13,9 +12,6 @@ function describeError(err: unknown, fallback: string): string {
   const message = (err as { message?: unknown } | null)?.message;
   return typeof message === "string" && message ? message : fallback;
 }
-
-const size = (bytes: number | null) =>
-  bytes === null ? "size not measured yet" : formatBytes(bytes);
 
 function stillKept({ count, bytes }: NonNullable<StoreTool["older"]>) {
   const space = bytes === null ? "" : ` (${formatBytes(bytes)})`;
@@ -203,7 +199,7 @@ function ToolItem({ tool, storeOn, formOpen, onEdit, onInstall, onRemove }: Tool
       </div>
       <div className="tool-detail">
         {tool.spec ?? "Install script"} · <code>{tool.path}</code>
-        {tool.installed && ` · ${size(tool.bytes)}`}
+        {tool.installed && ` · ${storedSize(tool.bytes)}`}
       </div>
       {storeOn && tool.installed && state !== "Installed" && (
         <div className="tool-detail">
@@ -262,42 +258,30 @@ interface InstalledGroupProps {
   items: StoreInventoryItem[];
   /** Says which repository asked for each. */
   byRepository?: boolean;
-  children?: React.ReactNode;
 }
 
-function InstalledGroup({ title, items, byRepository, children }: InstalledGroupProps) {
+function InstalledGroup({ title, items, byRepository }: InstalledGroupProps) {
   const heading = useId();
-  const now = Date.now();
   return (
     <div className="installed-group">
       <h4 className="installed-title" id={heading}>
         {title}
       </h4>
-      {children}
       {items.length === 0 ? (
         <p className="tool-detail">None.</p>
       ) : (
         <ul className="tool-list" aria-labelledby={heading}>
           {items.map((item) => (
-            <li
+            <StoredItem
               key={`${item.name} ${item.version} ${item.repository} ${item.askedAt}`}
-              className="tool-item"
+              item={item}
             >
-              <div className="tool-head">
-                <span className="tool-name">{item.name}</span>
-                <span className="tool-version">{item.version}</span>
-                {item.kept && <span className="settings-badge">Until clean-up</span>}
-              </div>
               {byRepository && (
                 <div className="tool-detail">
                   {item.repository ?? "Another ILD's repository, or one removed here"}
                 </div>
               )}
-              <div className="tool-detail">
-                {size(item.bytes)}
-                {item.askedAt && ` · last asked for ${formatRelativeTime(item.askedAt, now)}`}
-              </div>
-            </li>
+            </StoredItem>
           ))}
         </ul>
       )}
@@ -360,7 +344,9 @@ function CleanUp({
   return (
     <div className="clean-up">
       <p className="settings-card-note">
-        Removes what has not been used for two days. What is needed again is downloaded again.
+        Removes what has not been used for two days. What is needed again is downloaded again. The
+        version an agent&apos;s Roll back returns to stays: ILD keeps that one itself, outside the
+        store.
       </p>
       <button
         type="button"
@@ -392,7 +378,7 @@ function InstalledByIld({
       {list.enabled && <CleanUp cleanUp={list.cleanUp} onCleanUp={onCleanUp} />}
       {!list.enabled ? (
         <p className="settings-card-note">
-          The toolchain store is off, so ILD installs no languages, repository tools or agents.
+          The toolchain store is off, so ILD installs no languages or repository tools.
         </p>
       ) : !list.readAt ? (
         <p className="settings-card-note">
@@ -412,11 +398,6 @@ function InstalledByIld({
           <p className="tool-detail">Last read {new Date(list.readAt).toLocaleString()}</p>
           <InstalledGroup title="Languages" items={list.languages} />
           <InstalledGroup title="Repository tools" items={list.repositoryTools} byRepository />
-          <InstalledGroup title="Agents" items={list.agents}>
-            <p className="tool-detail">
-              Managed under <Link to="/settings/ai-providers">Settings → AI Providers</Link>.
-            </p>
-          </InstalledGroup>
           <p className="tool-detail installed-image">
             Other tools, such as git and Python, come with the runner image and change only with it.
           </p>
@@ -536,6 +517,11 @@ export default function ToolsSettings() {
           </ul>
         )}
       </section>
+
+      <AgentVersions
+        stored={list?.enabled ? list.agents : []}
+        settled={list !== null || loadError !== null}
+      />
 
       {list && (
         <InstalledByIld

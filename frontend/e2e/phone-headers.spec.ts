@@ -8,10 +8,7 @@ test.describe("page headers", () => {
     await expectOnScreen(page, create);
     await expectNoSidewaysScroll(page, page.locator(".settings-pane"));
 
-    await page.getByRole("button", { name: "Installed agent CLIs" }).click();
-    await expectOnScreen(page, page.getByRole("dialog", { name: "Installed agent CLIs" }), {
-      scrolled: true,
-    });
+    await expectOnScreen(page, page.getByRole("link", { name: "Agent versions" }));
   });
 
   test("the Loop Editor's header buttons lie inside it", { tag: "@phone" }, async ({ page }) => {

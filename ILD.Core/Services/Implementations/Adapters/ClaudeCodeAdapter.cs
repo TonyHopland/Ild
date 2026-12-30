@@ -105,7 +105,7 @@ public sealed class ClaudeCodeAdapter : CliAgentAdapterBase
 
     protected override string CliName => "claude-code";
     protected override string StartHelp
-        => "install or update Claude Code from Settings → AI Providers (or make sure the claude CLI is on PATH).";
+        => "install or update Claude Code from Settings → Tools (or make sure the claude CLI is on PATH).";
     protected override ILogger Logger => _logger;
 
     protected override CliAgentTurn CreateTurn(AgentExecutionContext ctx, string worktreePath, Lazy<ModelGatewayLease?> gateway)

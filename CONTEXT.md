@@ -135,7 +135,7 @@ The coding-agent program a launch runs (`claude`, `codex`, `opencode`, …). Whe
 _Avoid_: agent (alone, for the program)
 
 **Installed Agent CLI**:
-An Agent CLI ILD installs and keeps up to date for the provider types in use (the **Installed agent CLIs** menu under Settings → AI Providers). Installed per type, not per **AI Agent**.
+An Agent CLI ILD installs and keeps up to date for the provider types in use (the **Agents** list under Settings → Tools). Installed per type, not per **AI Agent**.
 _Avoid_: installed agent
 
 **Agent Adapter**:

@@ -286,11 +286,11 @@ public sealed class InteractiveProviderSessionService
     /// <summary>
     /// Actionable message shown in the terminal when the resolved CLI can't be
     /// launched: for a managed agent without a custom CLI path point the user at
-    /// "Installed agent CLIs" under Settings → AI Providers; otherwise flag the path.
+    /// Settings → Tools; otherwise flag the path.
     /// </summary>
     public static string BuildUnavailableMessage(AiProvider provider, string binaryPath)
         => ManagedAgentCatalog.Find(provider.Type) is { } managed && AiProviderConfig.Parse(provider.Config).BinaryPath is null
-            ? $"{managed.DisplayName} isn't installed. Install it under \"Installed agent CLIs\" under Settings → AI Providers, then try again."
+            ? $"{managed.DisplayName} isn't installed. Install it under Settings → Tools, then try again."
             : $"'{binaryPath}' was not found. {LaunchRefusal.CustomCliPath(provider.Name)}";
 
     /// <summary>
