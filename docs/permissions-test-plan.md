@@ -36,7 +36,7 @@ Run each row for a **chat** (start it with the permissions under its settings) a
 
 Scope, for a chat and a grant, with the permission set to Allow:
 
-- **own**: items it created follow their own permissions; any other item is a request. A chat cannot follow items. A grant reads only the items it created and the backlog.
+- **own**: items it created follow their own permissions; any other item is a request. A chat can follow the items it created, no others. A grant reads only the items it created and the backlog.
 - **selected**: add an item to the selected list (search by id or title). Items on the list behave like its own; one not on it is a request. Remove it and the next call of a turn already running is a request. A grant also reads the conversation, review, CI log and worktree of selected items.
 - **all**: every item follows its own permissions. A chat can follow any item and is woken when its run parks, completes or fails; deleting the item ends the follow.
 

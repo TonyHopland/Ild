@@ -21,6 +21,6 @@ The per-user chat (ADR-0010) is made aware of what the user has open in the UI v
 
 Run-lifecycle mutation is no longer excluded from chat. A chat queues, starts, answers the stops of, pauses, resumes and stops the run of a work item, and merges its pull request, through the same agent routes and MCP tools a grant uses, as far as its `controlRuns`, `answerRuns` and `actOnWorkItems` permissions and its scope allow. The operator sets them, can change them at any time, and every call reads them from the chat row at that moment. These actions are not part of the `ild` group's definition of "what a chat may do": they stay behind the permissions.
 
-## Amendment: a chat whose scope is not `own` follows work items (ADR-0043)
+## Amendment: a chat follows the work items its scope reaches (ADR-0043)
 
-A chat whose scope is not `own` can follow a work item and is woken, as a turn of its own, when its run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted (`follow_workitem`, `unfollow_workitem`, `list_followed_workitems`). The follow ends when the chat's scope no longer covers the item.
+A chat can follow a work item its scope reaches (at `own`, one it created) and is woken, as a turn of its own, when its run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted (`follow_workitem`, `unfollow_workitem`, `list_followed_workitems`). The follow ends when the chat's scope no longer covers the item.

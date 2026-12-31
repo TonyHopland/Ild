@@ -1,12 +1,14 @@
 import type { ActorPermissions, ChatListedItem, WorkItem } from "../types";
+import { ChatCreatedItems } from "./ChatCreatedItems";
 import ActorPermissionsPanel from "./permissions/ActorPermissionsPanel";
 import { ItemTag, WorkItemPicker } from "./permissions/WorkItemPicker";
 
 /**
  * The chat's settings: the permissions panel (with Repositories, and the selected list at the Selected scope) and, in an open chat,
- * the work items it follows. Shown on the start form and, with the changes applied one by one, in the open chat.
+ * the work items it follows and those it created. Shown on the start form and, with the changes applied one by one, in the open chat.
  */
 export default function ChatSettings({
+  chatSessionId,
   permissions,
   items,
   disabled = false,
@@ -22,6 +24,8 @@ export default function ChatSettings({
   onFollow,
   onStopFollowing,
 }: {
+  /** The open chat, whose created work items are listed. */
+  chatSessionId?: string;
   permissions: ActorPermissions;
   items: ChatListedItem[];
   disabled?: boolean;
@@ -58,7 +62,7 @@ export default function ChatSettings({
       />
       {midChat && <span className="chat-muted">Permission and list changes apply at once.</span>}
 
-      {midChat && permissions.scope !== "own" && onFollow && onStopFollowing && (
+      {midChat && onFollow && onStopFollowing && (
         <>
           <span className="chat-field-label">Following</span>
           <span className="chat-muted">
@@ -85,6 +89,8 @@ export default function ChatSettings({
           />
         </>
       )}
+
+      {midChat && chatSessionId && <ChatCreatedItems chatSessionId={chatSessionId} />}
     </div>
   );
 }

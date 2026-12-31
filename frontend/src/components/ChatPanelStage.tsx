@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import JumpToBottomButton from "./JumpToBottomButton";
+import { SettingsOpenContext } from "./settingsOpen";
 
 /**
  * The frame of the transcript, with the chat's settings behind a toggle at its top. Open, the settings lie
@@ -16,6 +17,7 @@ export function ChatPanelStage({
   onJumpToBottom?: () => void;
 }) {
   const settingsRef = useRef<HTMLDetailsElement>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // The open settings lie over the transcript, so a press anywhere else folds them away.
   useEffect(() => {
@@ -32,6 +34,7 @@ export function ChatPanelStage({
       <details
         className="chat-settings"
         ref={settingsRef}
+        onToggle={(e) => setSettingsOpen(e.currentTarget.open)}
         onKeyDown={(e) => {
           if (e.key !== "Escape" || !e.currentTarget.open) return;
           e.stopPropagation();
@@ -40,7 +43,7 @@ export function ChatPanelStage({
         }}
       >
         <summary>Chat settings</summary>
-        {settings}
+        <SettingsOpenContext.Provider value={settingsOpen}>{settings}</SettingsOpenContext.Provider>
       </details>
       {children}
       {onJumpToBottom && (

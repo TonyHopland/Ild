@@ -270,8 +270,7 @@ describe("chat permissions", () => {
     await resumeChat("Alpha");
 
     expect(within(panel()).queryByText(/Scope:/)).toBeNull();
-    // A chat whose scope is its own has no following list.
-    expect(within(panel()).queryByText("Following")).toBeNull();
+    expect(within(panel()).getByText("Following")).toBeTruthy();
     fireEvent.click(within(scopeGroup()).getByLabelText("All"));
     await within(panel()).findByText(/Scope: Own → All/);
     expect(chatService.updateSettings).toHaveBeenCalledWith("a", {
@@ -283,6 +282,26 @@ describe("chat permissions", () => {
     fireEvent.click(within(repositories).getByLabelText("Allow"));
     await within(panel()).findByText(/Repositories: Off → Allow/);
     expect(chatService.updateSettings).toHaveBeenCalledWith("a", { repositories: true });
+  });
+
+  test("the created work items are read only when the settings are opened, the done ones shown on a press", async () => {
+    openChatAt(held());
+    chatService.createdWorkItems.mockResolvedValue([
+      { workItemId: "WI-2", title: "Newer, done", status: "Done", gone: false },
+      { workItemId: "WI-1", title: "Older, open", status: "Ready", gone: false },
+    ]);
+    await renderChatBubble();
+    await openChatPanel();
+    await resumeChat("Alpha");
+    expect(chatService.createdWorkItems).not.toHaveBeenCalled();
+
+    fireEvent.click(within(panel()).getByText("Chat settings"));
+
+    await within(panel()).findByText("Older, open");
+    expect(chatService.createdWorkItems).toHaveBeenCalledExactlyOnceWith("a");
+    expect(within(panel()).queryByText("Newer, done")).toBeNull();
+    fireEvent.click(within(panel()).getByRole("button", { name: "Show 1 done" }));
+    expect(within(panel()).getByText("Newer, done")).toBeTruthy();
   });
 
   test("a new chat starts with the new-chat defaults, and each permission and the scope can be set before starting", async () => {

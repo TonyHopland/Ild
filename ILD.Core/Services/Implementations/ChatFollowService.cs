@@ -108,15 +108,11 @@ public sealed class ChatFollowService : IChatFollowService
 
     public async Task<int> DropUncoveredAsync(Guid chatSessionId, CancellationToken ct = default)
     {
-        var scope = await _db.ChatSessions.AsNoTracking()
-            .Where(c => c.Id == chatSessionId).Select(c => (ActorScope?)c.Permissions.Scope).FirstOrDefaultAsync(ct);
         var follows = await _db.ChatFollowedWorkItems.OfThisServerAsync(_db, ct);
         var followed = await follows.AsNoTracking()
             .Where(f => f.ChatSessionId == chatSessionId).Select(f => f.WorkItemId).ToListAsync(ct);
-        // Scope own covers no follow, so nothing is read: a failed read cannot keep a follow the scope no longer allows.
-        var coversNothing = scope is null or ActorScope.Own;
         var uncovered = new List<string>();
-        foreach (var id in coversNothing ? [] : followed)
+        foreach (var id in followed)
         {
             try
             {
@@ -129,7 +125,6 @@ public sealed class ChatFollowService : IChatFollowService
                 _log.LogWarning(ex, "Could not check whether chat {ChatSessionId} may still follow work item {WorkItemId}", chatSessionId, id);
             }
         }
-        if (coversNothing) uncovered.AddRange(followed);
         if (uncovered.Count == 0) return 0;
 
         await follows
@@ -309,7 +304,7 @@ public sealed class ChatFollowService : IChatFollowService
     private async Task<bool> MayControlAsync(Guid chatSessionId, WorkItemView item)
     {
         var caller = new AgentCaller(IsAgent: true, IsExternalAgent: false, SessionSource: "chat", SessionId: chatSessionId, UserName: null);
-        return await _policy.PermissionsOfAsync(caller) is { Scope: not ActorScope.Own } permissions
+        return await _policy.PermissionsOfAsync(caller) is { } permissions
             && await _policy.InScopeAsync(caller, permissions, item);
     }
 

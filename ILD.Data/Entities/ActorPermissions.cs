@@ -35,7 +35,7 @@ public class ActorPermissions
 
     /// <summary>
     /// The tool groups an actor with these permissions is listed, by the names ILD.McpServer's ToolPermissions gives them: each is on while
-    /// the permission or scope that decides its calls is not off, since a tool whose every call would be refused is not listed.
+    /// the permission that decides its calls is not off, since a tool whose every call would be refused is not listed.
     /// </summary>
     public string[] ToolGroups()
     {
@@ -43,7 +43,6 @@ public class ActorPermissions
         if (CreateWorkItems != ActorPermissionState.Off) groups.Add("create");
         if (EditWorkItems != ActorPermissionState.Off) groups.Add("edit");
         if (ManageRuns != ActorPermissionState.Off) groups.Add("manage");
-        if (Scope != ActorScope.Own) groups.Add("follow");
         return [.. groups];
     }
 

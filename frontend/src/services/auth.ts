@@ -39,6 +39,7 @@ import {
   AiAgentSettingName,
   AiProvider,
   NewAiProvider,
+  ChatListedItem,
   ChatSession,
   ChatSendAccepted,
   ChatSessionSummary,
@@ -1263,6 +1264,11 @@ export const chatService = {
    */
   updateSettings: async (id: string, change: ChatSettingsChange): Promise<void> => {
     await api.put<void>(`/chat/${id}/settings`, change);
+  },
+
+  /** Every work item the chat created, newest first. */
+  createdWorkItems: async (id: string): Promise<ChatListedItem[]> => {
+    return api.get<ChatListedItem[]>(`/chat/${id}/created-workitems`);
   },
 
   /** Make the chat follow a work item inside its scope; it is woken when its run parks, completes or fails, its status changes to anything but Running or Human Feedback, or it is deleted. */
