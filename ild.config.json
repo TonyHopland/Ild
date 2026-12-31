@@ -188,7 +188,8 @@
         "global.json",
         "ILD.sln",
         "ild.config.json",
-        "pnpm-workspace.yaml"
+        "pnpm-workspace.yaml",
+        "frontend/public/ild.svg"
       ],
       "aliases": [
         "dotnet test --project ILD.Tests/ILD.Tests.csproj",
