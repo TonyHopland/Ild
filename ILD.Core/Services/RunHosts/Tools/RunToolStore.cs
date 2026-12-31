@@ -504,12 +504,18 @@ public static class RunToolStore
         # A spec that names an exact version (10.0.100) is the repository's own choice and is never moved.
         is_exact() { [[ "${1##*@}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-].*)?$ ]]; }
 
+        # $1 when it is a whole number, else nothing. Bash runs commands written in what it evaluates as arithmetic, so what a
+        # repository can write (a folder's name, a file's content) passes through this before any sum.
+        whole_number() { if [[ "$1" =~ ^(0|[1-9][0-9]*)$ ]]; then printf '%s' "$1"; fi; }
+
         # Whether a loose spec is due to be asked what it resolves to now: the interval has passed since its manifest was made
         # or last checked. Without ILD_TOOLS_REFRESH_SECONDS nothing is refreshed.
         refresh_due() {
           [ -n "${ILD_TOOLS_REFRESH_SECONDS:-}" ] || return 1
           is_exact "$1" && return 1
-          [ $(( $(date +%s) - $(jq -r '.resolved_at // 0' "$2") )) -ge "$ILD_TOOLS_REFRESH_SECONDS" ]
+          local resolved
+          resolved="$(whole_number "$(jq -r '.resolved_at // 0' "$2")")"
+          [ $(( $(date +%s) - ${resolved:-0} )) -ge "$ILD_TOOLS_REFRESH_SECONDS" ]
         }
 
         # Touches the version folders a manifest names, so pruning leaves them for a while after the manifest moves on: a run
@@ -765,7 +771,13 @@ public static class RunToolStore
 
         emit_removed() { jq -cn --arg path "$1" --argjson bytes "${2:-0}" '{kind: "removed", path: $path, bytes: $bytes}'; }
 
-        size_of() { du -sb -- "$1" 2>/dev/null | cut -f1 || true; }
+        # The bytes under $1, within $2 seconds when given; nothing when not measured. du prints the folder's name after the size,
+        # and a name may hold line breaks, so only the first field of the first line is read.
+        size_of() {
+          local bytes=""
+          read -r bytes _ < <(${2:+timeout "$2"} du -sb -- "$1" 2>/dev/null) || true
+          whole_number "$bytes"
+        }
 
         # A lock is a file a repository's own scripts can replace with a link into another zone, which a pruner mounting several would
         # follow. Locks are opened for append, which never truncates, and a link is removed first: it is never what is locked.
@@ -777,7 +789,7 @@ public static class RunToolStore
         remove_path() {
           local d="$1" bytes trash
           bytes="$(size_of "$d")"
-          trash="$(dirname "$d")/.trash-$$-$(basename "$d")"
+          trash="${d%/*}/.trash-$$-$(basename "$d")"
           mv -- "$d" "$trash"
           if [ ! -L "$trash" ]; then chmod -R u+w -- "$trash" 2>/dev/null || true; fi
           rm -rf -- "$trash" || echo "ild: $trash could not be deleted; it is cleared at the next pass" >&2
@@ -893,7 +905,7 @@ public static class RunToolStore
         # folder gone (its lock is not the folder's any more) and makes a fresh one, rather than installing into a tree being deleted.
         remove_whole() {
           local d="$1" trash bytes
-          trash="$(dirname "$d")/.trash-$$-$(basename "$d")"
+          trash="${d%/*}/.trash-$$-$(basename "$d")"
           bytes="$(size_of "$d")"
           mv -- "$d" "$trash"
           if [ ! -L "$trash" ]; then chmod -R u+w -- "$trash" 2>/dev/null || true; fi
@@ -991,7 +1003,7 @@ public static class RunToolStore
         # The size of a folder, while the time for measuring lasts; nothing after that, so that the list itself still gets out.
         held_size() {
           local left=$(( held_size_seconds - SECONDS ))
-          if [ "$left" -gt 0 ]; then timeout "$left" du -sb -- "$1" 2>/dev/null | cut -f1 || true; fi
+          if [ "$left" -gt 0 ]; then size_of "$1" "$left"; fi
         }
 
         held_item() {
@@ -1099,7 +1111,7 @@ public static class RunToolStore
           if [ "$3" = new ]; then limit=10; sizes=5; fi
           held_fresh="$(printf '%s\n' "${fresh[@]}")" held_sized="${ILD_TOOLS_SIZED:-}" held_size_seconds="${ILD_TOOLS_HELD_SIZE_SECONDS:-$sizes}" \
             timeout -k 2 "${ILD_TOOLS_HELD_SECONDS:-$limit}" bash -c \
-            "set -euo pipefail; shopt -s inherit_errexit; $(declare -f held_time held_size held_item held_store held_user held_folders held_list)"$'\n''held_list "$@"' \
+            "set -euo pipefail; shopt -s inherit_errexit; $(declare -f whole_number size_of held_time held_size held_item held_store held_user held_folders held_list)"$'\n''held_list "$@"' \
             bash "$@" || echo "ild: what the store holds could not be listed" >&2
         }
 

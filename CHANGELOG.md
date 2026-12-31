@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A line break in a tool folder's name no longer stops the store's clean-up or the list in Settings → Tools.**
 - **Refreshing or leaving a page no longer writes errors to ILD's log.**
 - **Stopping a check also stops the servers it started, so its next run finds their ports free.**
 - **Codex is updated automatically, like the other agents.**

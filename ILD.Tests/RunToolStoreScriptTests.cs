@@ -969,6 +969,36 @@ public sealed class RunToolStoreScriptTests : IDisposable
             held.Stores.Select(s => (s.Dir, Assert.Single(s.Items).Type)).Order());
     }
 
+    // Two sets of specs in one zone, the second's folder named with a line break, each with an install and a cache.
+    private string[] ZoneWithALineBreakInAFolderName(string zone)
+    {
+        string[] folders = [Path.Combine(zone, "aaaa"), Path.Combine(zone, "bb\nbb")];
+        foreach (var folder in folders)
+        {
+            foreach (var sub in new[] { Path.Combine("mise", "installs", "node", "20"), Path.Combine("cache", "mise") })
+            {
+                Directory.CreateDirectory(Path.Combine(folder, sub));
+                File.WriteAllText(Path.Combine(folder, sub, "file"), new string('x', 5000));
+            }
+        }
+
+        return folders;
+    }
+
+    [Fact]
+    public void A_line_break_in_a_folder_name_leaves_the_list_complete_with_every_size()
+    {
+        var claim = Path.Combine(_dir, "claim");
+        var folders = ZoneWithALineBreakInAFolderName(Path.Combine(claim, Guid.NewGuid().ToString("N")));
+        With(("ILD_TOOLS_ROOT", claim), ("ILD_TOOLS_HELD", "1"));
+
+        var held = Held(Run("prune", "zones", "unused-days=30"));
+
+        Assert.True(held.Complete);
+        Assert.Equal(folders.Order(), held.Stores.Select(s => s.Dir).Order());
+        Assert.All(held.Stores, s => Assert.True(Assert.Single(s.Items).Bytes >= 5000 && s.OtherBytes >= 5000));
+    }
+
     [Fact]
     public void A_superseded_version_nothing_uses_is_removed_and_the_current_one_stays()
     {
@@ -1280,6 +1310,22 @@ public sealed class RunToolStoreScriptTests : IDisposable
         Assert.Empty(Removed(result.StdOut));
         Assert.True(Directory.Exists(install));
         Assert.True(File.Exists(Path.Combine(zone, "aaaa", "manifests", "node@20.1.0.json")));
+    }
+
+    [Fact]
+    public void A_line_break_in_a_folder_name_does_not_stop_a_zones_clean_up()
+    {
+        var zone = Path.Combine(_dir, "zone");
+        var folders = ZoneWithALineBreakInAFolderName(zone);
+        var superseded = Path.Combine(folders[0], "mise", "installs", "go\n", "1");
+        Directory.CreateDirectory(superseded);
+        Age(superseded, TimeSpan.FromDays(10));
+        With(("ILD_TOOLS_ROOT", zone));
+
+        var result = Run("prune", "folders", "unused-days=30");
+
+        Assert.True(result.ExitCode == 0, result.StdErr);
+        Assert.Equal(folders.Select(f => Path.Combine(f, "cache", "mise")).Append(superseded).Order(), Removed(result.StdOut).Order());
     }
 
     [Fact]
