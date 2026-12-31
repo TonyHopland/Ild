@@ -51,7 +51,7 @@ internal sealed class WorkItemAnswers
     internal readonly record struct HumanAnswer(NodeSignal Signal, string Feedback, string? EdgeName)
     {
         /// <summary>The output of the node this answer takes: its role name, or the edge it names.</summary>
-        public string Output => EdgeName ?? (Signal.Type == ExternalActionResultType.Success ? nameof(EdgeType.OnSuccess) : nameof(EdgeType.OnFailure));
+        public string Output => Signal.EdgeName ?? (Signal.Type == ExternalActionResultType.Success ? nameof(EdgeType.OnSuccess) : nameof(EdgeType.OnFailure));
 
         public static HumanAnswer Approval(string input) => new(NodeSignal.Success(input), input, null);
 
