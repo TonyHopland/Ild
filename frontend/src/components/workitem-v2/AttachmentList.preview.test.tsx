@@ -62,6 +62,17 @@ describe("previewing an image attachment", () => {
     expect(screen.queryByRole("button", { name: "Next image" })).toBeNull();
   });
 
+  test("previews an SVG from a data URL, never an object URL", async () => {
+    const svg = new Blob(["<svg/>"], { type: "image/svg+xml" });
+    // `new Blob` lowercases the type it is given.
+    Object.defineProperty(svg, "type", { value: "image/SVG+XML" });
+    const { create } = setup(() => Promise.resolve(svg));
+    await open();
+    const image = await screen.findByAltText("shot.png");
+    expect(image.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   test.each([
     ["Escape", () => fireEvent.keyDown(document.body, { key: "Escape" })],
     ["the close button", () => fireEvent.click(screen.getByRole("button", { name: "Close" }))],
