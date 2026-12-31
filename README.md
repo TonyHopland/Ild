@@ -85,7 +85,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 **Auto-merge** — not every change needs you at the end. Give a work item the Merge permission and ILD merges its pull request once its CI checks are green and no reviewer has requested changes. If the merge can't go through, the item says why and asks you to merge it by hand. Set Merge back to Ask before then and nothing merges. Nothing merges while ILD is down.
 
-**Files diff** — the Files tab shows the exact git diff produced by the AI agent inside its isolated worktree, so you can review every addition and deletion before the branch is pushed or a PR is opened.
+**Files diff** — the Files tab shows the exact git diff produced by the AI agent inside its isolated worktree, so you can review every addition and deletion before the branch is pushed or a PR is opened. The Code view shows the whole file with the added and changed lines highlighted and a mark where lines were removed, and the editor numbers its lines.
 
 ![Files diff](docs/screenshots/FilesDiffView.png)
 

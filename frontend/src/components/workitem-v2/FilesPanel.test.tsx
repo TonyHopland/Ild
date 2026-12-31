@@ -1011,6 +1011,47 @@ describe("FilesPanel editing", () => {
     return { getFiles, finishSave: (saved: WorktreeFileContent) => finishSave(saved) };
   }
 
+  test("marks in the Code view what the diff changed", async () => {
+    mockOneFile({
+      content: "one\ntwo\nthree\n",
+      diff: "@@ -1,4 +1,3 @@\n-1\n+one\n two\n three\n-four",
+    });
+    await renderPanel(parked());
+    await open("a.ts");
+
+    const rows = [...document.querySelectorAll(".wiv2-code-line")];
+    expect(rows.map((row) => row.className.replace(/wiv2-code-/g, ""))).toEqual([
+      "line added",
+      "line",
+      "line removed-below",
+    ]);
+    expect(screen.queryByText(/changed since the selected commits/)).toBeNull();
+  });
+
+  test("marks nothing, and says why, when the file is not the one the diff describes", async () => {
+    mockOneFile({ content: "moved on\n", diff: "@@ -1 +1 @@\n-1\n+one" });
+    await renderPanel(parked());
+    await open("a.ts");
+
+    expect(screen.getByText(/changed since the selected commits/)).toBeTruthy();
+    expect(document.querySelector(".wiv2-code-added")).toBeNull();
+  });
+
+  test("numbers the editor's lines, the empty one after a trailing newline included", async () => {
+    mockOneFile({ content: "one\ntwo\n" });
+    await renderPanel(parked());
+    await open("a.ts");
+    await click("Edit");
+    const numbers = () => document.querySelector(".wiv2-code-editor-gutter")!;
+
+    expect(numbers().textContent).toBe("1\n2\n3");
+    expect(numbers().getAttribute("aria-hidden")).toBe("true");
+    await type("one\ntwo\nthree\n");
+    expect(numbers().textContent).toBe("1\n2\n3\n4");
+    await type("one");
+    expect(numbers().textContent).toBe("1");
+  });
+
   test("writes the edited file back and redraws from what was saved", async () => {
     const { getFiles } = mockOneFile();
     const save = vi.spyOn(authServices.workItemService, "saveFileContent").mockResolvedValue({

@@ -574,3 +574,70 @@ test("a run that no editor can attach to is not offered VS Code", async ({ serve
   await expect(panel.getByRole("button", { name: "Open in VS Code" })).toHaveCount(0);
   await expect(panel.getByText("Dev Containers extension")).toHaveCount(0);
 });
+
+test(
+  "the file editor's line numbers stay level with their lines to the end of a long file",
+  { tag: "@phone" },
+  async ({ server, page }) => {
+    server.items = [workItem({ status: WorkItemStatus.HumanFeedback, worktreePath: "/work/tree" })];
+    server.runs = [
+      runOf({
+        status: LoopRunStatus.WaitingHuman,
+        nodes: visits(["start", LoopRunNodeStatus.Succeeded]),
+      }),
+    ];
+    server.files = {
+      worktreePath: "/work/tree",
+      files: [{ path: "long.ts", changeStatus: "none" }],
+    };
+    const lines = Array.from({ length: 1200 }, (_, i) => `const value${i} = ${i};`);
+    lines[5] = `// ${"a very long line ".repeat(60)}`;
+    server.on("GET", "/workitems/*/files/content", () => ({
+      path: "long.ts",
+      changeStatus: "none",
+      content: `${lines.join("\n")}\n`,
+      diff: null,
+      isBinary: false,
+      imageMimeType: null,
+      imageBase64: null,
+    }));
+    await page.goto("/taskboard/wi-1");
+    await page.getByRole("tab", { name: "Files" }).click();
+    await page.getByRole("button", { name: "long.ts" }).click();
+    const codeStart = (await box(page.locator(".wiv2-code-text").first())).x;
+
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+
+    const editor = page.getByRole("textbox", { name: "Contents of long.ts" });
+    const textStart = await editor.evaluate(
+      (e) => e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft),
+    );
+    expect(textStart).toBeCloseTo(codeStart, 0);
+
+    // The wheel is turned over the numbers, which must not be in its way.
+    const numbers = await box(page.locator(".wiv2-code-editor-gutter"));
+    await page.mouse.move(numbers.x + numbers.width / 2, numbers.y + numbers.height / 2);
+    await page.mouse.wheel(0, 100_000);
+
+    // A textarea's lines cannot be measured, so the last one is placed from its scroll position;
+    // 1201 is the empty line the trailing newline leaves.
+    await expect
+      .poll(() =>
+        editor.evaluate((e) => {
+          // Not the computed line-height, which layout rounds: over 1201 lines that adds up.
+          const line = e.scrollHeight / 1201;
+          const lastLine = e.getBoundingClientRect().top + 1200.5 * line - e.scrollTop;
+          const numbers = e.previousElementSibling!.firstElementChild!.firstChild as Text;
+          const range = document.createRange();
+          range.setStart(numbers, numbers.length - "1201".length);
+          range.setEnd(numbers, numbers.length);
+          const lastNumber = range.getBoundingClientRect();
+          return {
+            scrolledToEnd: e.scrollTop > 0 && e.scrollHeight - e.scrollTop - e.clientHeight < 1,
+            level: Math.abs(lastNumber.top + lastNumber.height / 2 - lastLine) < 2,
+          };
+        }),
+      )
+      .toEqual({ scrolledToEnd: true, level: true });
+  },
+);
