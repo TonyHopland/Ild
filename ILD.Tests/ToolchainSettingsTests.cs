@@ -88,6 +88,9 @@ public class ToolchainSettingsTests
 
         Assert.Equal(["false", "3", "true", "5", "3", "14"], Values(new()));
         Assert.Empty(settings.Overridden(new()));
+        // Switched on over REFRESH=off, listed tools are looked at daily.
+        var off = new ToolchainStoreSettings(true, null, 3, null);
+        Assert.Equal(TimeSpan.FromDays(1), off.ListedToolsRefresh(new SavedToolSettings(ToolsAutoUpdate: true)));
 
         var saved = new SavedToolSettings(ToolsAutoUpdate: true, LanguagesWaitDays: 9, UnusedDays: 0);
         Assert.Equal(["true", "3", "true", "5", "9", "0"], Values(saved));

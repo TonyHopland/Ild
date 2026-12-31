@@ -69,8 +69,15 @@ const answer = (over: Partial<StoreToolList>): StoreToolList => ({
 
 const inDays = (days: number) => new Date(Date.now() + days * 24 * 3600 * 1000).toISOString();
 
-const day = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+const day = (iso: string) => {
+  const date = new Date(iso);
+  const thisYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: thisYear ? undefined : "numeric",
+  });
+};
 
 const item = (over: Partial<StoreInventoryItem>): StoreInventoryItem => ({
   name: "node",
@@ -108,6 +115,20 @@ const held: Partial<StoreToolList> = {
       replaced: true,
       removedAt: inDays(13),
       cleanUpFrom: inDays(1),
+    }),
+    item({
+      name: "npm:due",
+      repository: "widgets",
+      askedAt: inDays(-20),
+      removedAt: inDays(-1),
+      cleanUpFrom: inDays(-18),
+    }),
+    item({
+      name: "npm:far",
+      repository: "widgets",
+      askedAt: inDays(-3),
+      removedAt: inDays(400),
+      cleanUpFrom: inDays(-1),
     }),
     item({
       name: "cargo:cargo-nextest-with-a-very-long-name-that-has-to-wrap",
@@ -231,6 +252,19 @@ export const Rows: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const languages = within(await canvas.findByRole("region", { name: "Languages" }));
+    // Already due, and due more than a year from now.
+    await expect(
+      canvas.getByText(
+        `Last used ${day(inDays(-20))}. Removed by itself at the next daily clean-up, or now with Clean up now.`,
+      ),
+    ).toBeVisible();
+    const farYear = String(new Date(inDays(400)).getFullYear());
+    await expect(day(inDays(400))).toContain(farYear);
+    await expect(
+      canvas.getByText(
+        `Last used ${day(inDays(-3))}. Removed by itself about ${day(inDays(400))}, or now with Clean up now.`,
+      ),
+    ).toBeVisible();
     await expect(
       languages.getByText(`Replaced. Removed by itself about ${day(inDays(1))}.`),
     ).toBeVisible();
@@ -261,6 +295,9 @@ export const AutomaticCleanUpOff: Story = {
         ...held,
         settings: settings({ unusedDays: 0 }),
         languages: [item({ askedAt: inDays(-5), cleanUpFrom: inDays(-3) })],
+        // With no daily clean-up the server names no time for it on any row.
+        repositoryTools: held.repositoryTools?.map((row) => ({ ...row, removedAt: null })),
+        agents: held.agents?.map((row) => ({ ...row, removedAt: null })),
       }),
     );
   },
@@ -270,6 +307,7 @@ export const AutomaticCleanUpOff: Story = {
     await expect(
       canvas.getByText(`Last used ${day(inDays(-5))}. Removed only with Clean up now.`),
     ).toBeVisible();
+    await expect(canvas.queryByText(/Removed by itself (about|at)/)).not.toBeInTheDocument();
   },
 };
 

@@ -19,8 +19,15 @@ interface ActionError {
 export const storedSize = (bytes: number | null) =>
   bytes === null ? "size not measured yet" : formatBytes(bytes);
 
-const day = (time: number) =>
-  new Date(time).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+/** A date without its year, unless that is another one than this. */
+const day = (time: number) => {
+  const date = new Date(time);
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+  });
+};
 
 /**
  * When ILD removes the row by itself and from when Clean up now can, or null for a row in use: one

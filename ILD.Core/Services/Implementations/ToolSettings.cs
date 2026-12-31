@@ -49,7 +49,7 @@ public sealed class ToolSettings(ToolchainStoreSettings store, AgentUpdateOption
 
     public bool ToolsAutoUpdate(SavedToolSettings saved) => store.ListedToolsRefresh(saved) is not null;
 
-    public bool AgentsAutoUpdate(SavedToolSettings saved) => saved.AgentsAutoUpdate ?? true;
+    public bool AgentsAutoUpdate(SavedToolSettings saved) => AgentUpdateOptions.AutoUpdates(saved);
 
     /// <summary>0 when nothing is removed for going unused.</summary>
     public int UnusedDays(SavedToolSettings saved) => (int)(store.UnusedWith(saved)?.TotalDays ?? 0);
@@ -60,7 +60,7 @@ public sealed class ToolSettings(ToolchainStoreSettings store, AgentUpdateOption
         AppSettingKeys.ToolsAutoUpdate => Text(ToolsAutoUpdate(saved)),
         AppSettingKeys.ToolsWaitDays => Text(store.ListedToolsWait(saved)),
         AppSettingKeys.AgentsAutoUpdate => Text(AgentsAutoUpdate(saved)),
-        AppSettingKeys.AgentsWaitDays => Text(saved.AgentsWaitDays ?? agents.CooldownDays),
+        AppSettingKeys.AgentsWaitDays => Text(agents.WaitDays(saved)),
         AppSettingKeys.LanguagesWaitDays => Text(store.LanguagesWait(saved)),
         AppSettingKeys.ToolsUnusedDays => Text(UnusedDays(saved)),
         _ => throw new ArgumentOutOfRangeException(nameof(key), key, null),

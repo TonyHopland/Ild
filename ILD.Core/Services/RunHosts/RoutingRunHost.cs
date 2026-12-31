@@ -54,7 +54,6 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public Task ReapIdleChatAsync(CancellationToken ct = default) => isolated.ReapIdleChatAsync(ct);
 
-
     public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default) => isolated.PruneToolStoreAsync(repositories, ct);
 
     public Task<StoreCleanUpOutcome> CleanUpToolStoreAsync(IReadOnlySet<Guid> repositories, TimeSpan unused, CancellationToken ct = default)

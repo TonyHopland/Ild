@@ -317,7 +317,6 @@ public interface IRunSweep
     /// <summary>Installs the agents ILD has into the agents' zone ahead of the first run or chat that needs them. Never throws.</summary>
     Task WarmAgentToolsAsync(CancellationToken ct = default);
 
-
     /// <summary>Removes what the toolchain store holds that nothing uses or has asked for lately, and the zones of repositories not in <paramref name="repositories"/>. Never throws.</summary>
     Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default);
 

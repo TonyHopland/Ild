@@ -125,11 +125,9 @@ public sealed class ManagedAgentAutoUpdater : BackgroundService
         using var scope = _scopes.CreateScope();
         var agents = scope.ServiceProvider.GetRequiredService<IManagedAgentService>();
 
-        var saved = scope.ServiceProvider.GetService<IAppSettingStore>() is { } settings
-            ? await SavedToolSettings.ReadAsync(settings, ct)
-            : new SavedToolSettings();
-        var automatic = saved.AgentsAutoUpdate ?? true;
-        var days = saved.AgentsWaitDays ?? _options.CooldownDays;
+        var saved = await SavedToolSettings.ReadAsync(scope.ServiceProvider.GetRequiredService<IAppSettingStore>(), ct);
+        var automatic = AgentUpdateOptions.AutoUpdates(saved);
+        var days = _options.WaitDays(saved);
         var due = automatic && (_lastChecked is not { } last || now - last >= CheckInterval(days));
         var cooldown = TimeSpan.FromDays(days);
         // Nothing installs by itself, so nothing is foretold; switched on again, it is checked at the next wake.

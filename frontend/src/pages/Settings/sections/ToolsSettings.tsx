@@ -435,12 +435,12 @@ function DiskSpace({
       )}
       <p className="settings-card-note disk-space-rules">
         {days > 0
-          ? `ILD cleans up by itself every day and keeps what was used in the last ${days === 1 ? "day" : `${days} days`}.`
+          ? `ILD cleans up by itself every day and keeps what was used in the last ${days === 1 ? "day" : `${days} days`}; agent versions go after 2 days.`
           : "Automatic clean-up is off: languages, repository tools and agent versions stay until Clean up now."}{" "}
         Clean up now keeps only what was used in the last 2 days. What a run or chat is using always
-        stays, and what is needed again is downloaded again. The version an agent&apos;s Roll back
-        returns to stays too. ILDs that share one store clean up for each other, so the shortest
-        time holds for all.
+        stays, and what is needed again is downloaded again. ILD keeps the version an agent&apos;s
+        Roll back returns to outside the store, so that stays too. ILDs that share one store clean
+        up for each other, so the shortest time holds for all.
       </p>
       <CleanUp cleanUp={list.cleanUp} onCleanUp={onCleanUp} />
       <NumericSettingField

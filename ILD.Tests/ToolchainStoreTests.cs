@@ -84,12 +84,17 @@ public sealed class ToolchainStoreTests
         await PruneAsync(store);
         Assert.Empty(_runs);
 
-        _saved = new SavedToolSettings(UnusedDays: 5, LanguagesWaitDays: 3);
+        _saved = new SavedToolSettings(UnusedDays: 5, LanguagesWaitDays: 3, ToolsWaitDays: 4);
         await PruneAsync(store);
         Assert.Contains("unused-days=5", _runs[0].Command);
 
         await EnvironmentAsync(store);
         Assert.Contains("ILD_TOOLS_MIN_RELEASE_AGE_DAYS=3", _runs[^1].Installer.Environment);
+
+        // A listed tool has a wait of its own.
+        await store.InstallUserToolAsync(
+            new UserToolRequest(Guid.NewGuid(), "widget", UserToolKind.ByScript, null, "true", "", Installed: false, null), TestContext.Current.CancellationToken);
+        Assert.Contains("ILD_TOOLS_MIN_RELEASE_AGE_DAYS=4", _runs[^1].Installer.Environment);
     }
 
     [Fact]
