@@ -118,22 +118,30 @@ public sealed class UserToolWorker(
             }
         }
 
-        foreach (var tool in (await store.GetAllAsync(ct)).Where(Due))
+        var refresh = await host!.RefreshAsync(ct);
+        foreach (var tool in (await store.GetAllAsync(ct)).Where(t => Due(t, refresh)))
             await InstallAsync(store, tool.Id, ct);
     }
 
     // One worker installs, so an entry still installing when a pass starts was left so: by a stopped ILD, or an install that threw.
-    private bool Due(UserTool tool)
+    private bool Due(UserTool tool, TimeSpan? refresh)
         => tool.State is UserToolState.Queued or UserToolState.Installing
-            || host!.Refresh is { } refresh && (tool.CheckedAt is not { } at || time.GetUtcNow().UtcDateTime - at >= refresh);
+            || refresh is { } interval && (tool.CheckedAt is not { } at || time.GetUtcNow().UtcDateTime - at >= interval);
 
     private async Task InstallAsync(IUserToolStore store, Guid id, CancellationToken ct)
     {
-        if (await store.ChangeAsync(id, t => { t.State = UserToolState.Installing; return true; }, ct) is not { } tool) return;
+        // Only a person queues an entry that has a version installed; an automatic check finds it installed or failed.
+        var queued = false;
+        if (await store.ChangeAsync(id, t =>
+        {
+            queued = t.State == UserToolState.Queued;
+            t.State = UserToolState.Installing;
+            return true;
+        }, ct) is not { } tool) return;
         var revision = tool.Revision;
         var result = await host!.InstallAsync(new UserToolRequest(
             tool.Id, tool.Name, tool.Kind, tool.Spec, tool.Script, tool.BinFolder, tool.InstallId is not null && !tool.Reinstall, tool.Version,
-            LacksCredentialProvider(tool)), ct);
+            LacksCredentialProvider(tool), ByHand: queued), ct);
 
         var recorded = await store.ChangeAsync(id, t =>
         {

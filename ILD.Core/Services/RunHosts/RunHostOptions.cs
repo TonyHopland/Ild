@@ -38,6 +38,8 @@ public static class RunHostOptions
 
     public const int DefaultToolchainsMinReleaseAgeDays = 7;
 
+    public const int DefaultToolchainsUnusedDays = 14;
+
     /// <summary><see cref="ToolchainsMinReleaseAgeSetting"/>: 7 days when unset.</summary>
     /// <exception cref="InvalidOperationException">The value is not a whole number of days from 0 to 365.</exception>
     public static int ToolchainsMinReleaseAgeOf(string? value)
@@ -65,11 +67,11 @@ public static class RunHostOptions
         throw new InvalidOperationException($"{ToolchainsRefreshSetting} is '{value}'; it must be a number of days, hours or minutes such as 1d, 12h or 30m, no more than 10 years, or off.");
     }
 
-    /// <summary><see cref="ToolchainsUnusedSetting"/>: 30 days when unset, null when off.</summary>
+    /// <summary><see cref="ToolchainsUnusedSetting"/>: 14 days when unset, null when off.</summary>
     /// <exception cref="InvalidOperationException">The value is not a whole number of days, 1 or more, or off.</exception>
     public static TimeSpan? ToolchainsUnusedOf(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value)) return TimeSpan.FromDays(30);
+        if (string.IsNullOrWhiteSpace(value)) return TimeSpan.FromDays(DefaultToolchainsUnusedDays);
         var text = value.Trim().ToLowerInvariant();
         if (text == "off") return null;
         return int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var days) && days is > 0 and <= 3650

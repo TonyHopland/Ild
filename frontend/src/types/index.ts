@@ -2437,9 +2437,26 @@ export interface StoreInventoryItem {
   /** Of a repository tool: who asked for it, null for a repository this ILD does not have. */
   repository: string | null;
   bytes: number | null;
+  /** When it was last used; null when that is not known. */
   askedAt: string | null;
-  /** Stays only until the store's clean-up. */
-  kept: boolean;
+  /** Runs have moved on from it. */
+  replaced: boolean;
+  /** From when ILD removes it by itself; null with automatic clean-up off, or when unknown. */
+  removedAt: string | null;
+  /** From when a clean-up started by hand removes it; null when unknown. */
+  cleanUpFrom: string | null;
+}
+
+/** The tool settings in effect, as the page's texts need them. */
+export interface StoreToolSettings {
+  toolsAutoUpdate: boolean;
+  agentsAutoUpdate: boolean;
+  /** Whether languages and repository tools move to newer versions. */
+  followsNewVersions: boolean;
+  /** `0` when nothing is removed by itself. */
+  unusedDays: number;
+  /** By setting key, the environment variable that is set but overridden by the saved value. */
+  overridden: Record<string, string>;
 }
 
 export interface StoreToolList {
@@ -2455,6 +2472,7 @@ export interface StoreToolList {
   totalIncomplete: boolean;
   /** The clean-up started by hand last; null before the first. */
   cleanUp: StoreCleanUp | null;
+  settings: StoreToolSettings;
 }
 
 export interface StoreCleanUp {

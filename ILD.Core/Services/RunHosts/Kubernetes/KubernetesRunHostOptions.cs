@@ -97,7 +97,7 @@ public sealed record KubernetesRunHostOptions
     public int ToolchainsMinReleaseAgeDays { get; init; } = RunHostOptions.DefaultToolchainsMinReleaseAgeDays;
 
     /// <summary>How long a toolchain, repository folder or repository zone may go unasked for before it is removed (agent versions go after 2 days); null for never pruning (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</summary>
-    public TimeSpan? ToolchainsUnused { get; init; } = TimeSpan.FromDays(30);
+    public TimeSpan? ToolchainsUnused { get; init; } = TimeSpan.FromDays(RunHostOptions.DefaultToolchainsUnusedDays);
 
     /// <summary>
     /// The ReadWriteMany claim, in the run namespace, that holds the toolchain store; null when there is none, and runs

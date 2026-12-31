@@ -82,6 +82,8 @@ interface ToggleSettingFieldProps {
   label: string;
   /** Help text beside the switch. */
   children?: React.ReactNode;
+  /** Told when a save lands. */
+  onSaved?: () => void;
 }
 
 /**
@@ -94,7 +96,7 @@ interface ToggleSettingFieldProps {
  * A failed save restores the last value the server confirmed; a first read that
  * lands after one of our saves succeeded is older than what is stored.
  */
-export function useToggleSetting(settingKey: string) {
+export function useToggleSetting(settingKey: string, onSaved?: () => void) {
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -140,6 +142,7 @@ export function useToggleSetting(settingKey: string) {
       confirmedRef.current = next;
       savedRef.current = true;
       setError(null);
+      onSaved?.();
     } catch (err) {
       setChecked(confirmedRef.current ?? false);
       setError(err instanceof Error ? err.message : "Failed to save.");
@@ -153,8 +156,13 @@ export function useToggleSetting(settingKey: string) {
 }
 
 /** A switch for one boolean app setting; see {@link useToggleSetting}. */
-export function ToggleSettingField({ settingKey, label, children }: ToggleSettingFieldProps) {
-  const { checked, error, saving, save } = useToggleSetting(settingKey);
+export function ToggleSettingField({
+  settingKey,
+  label,
+  children,
+  onSaved,
+}: ToggleSettingFieldProps) {
+  const { checked, error, saving, save } = useToggleSetting(settingKey, onSaved);
 
   return (
     <SettingRow
@@ -191,6 +199,8 @@ interface NumericSettingFieldProps {
   /** Help text beside the field. */
   children?: React.ReactNode;
   disabled?: boolean;
+  /** Told when a save lands. */
+  onSaved?: () => void;
 }
 
 /**
@@ -210,6 +220,7 @@ export function NumericSettingField({
   unit,
   children,
   disabled = false,
+  onSaved,
 }: NumericSettingFieldProps) {
   const [saved, setSaved] = useState<number>(fallback);
   const [draft, setDraft] = useState<string>(String(fallback));
@@ -267,6 +278,7 @@ export function NumericSettingField({
       savedRef.current = true;
       setSaved(n);
       setJustSaved(true);
+      onSaved?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save.");
     } finally {

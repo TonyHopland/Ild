@@ -161,7 +161,9 @@ describe("the agent versions", () => {
       repository: null,
       bytes: 1024,
       askedAt: null,
-      kept: false,
+      replaced: false,
+      removedAt: null,
+      cleanUpFrom: null,
     });
     render(view([item("Pi", "0.79.0"), item("Node (runs the agents)", "24.0.0")]));
 

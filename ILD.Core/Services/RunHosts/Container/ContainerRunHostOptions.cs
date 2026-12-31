@@ -69,7 +69,7 @@ public sealed record ContainerRunHostOptions
     public int ToolchainsMinReleaseAgeDays { get; init; } = RunHostOptions.DefaultToolchainsMinReleaseAgeDays;
 
     /// <summary>How long a toolchain, repository folder or repository zone may go unasked for before it is removed (agent versions go after 2 days); null for never pruning (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</summary>
-    public TimeSpan? ToolchainsUnused { get; init; } = TimeSpan.FromDays(30);
+    public TimeSpan? ToolchainsUnused { get; init; } = TimeSpan.FromDays(RunHostOptions.DefaultToolchainsUnusedDays);
 
     /// <summary>The named volume that holds the toolchain store, shared by every run and ILD on the engine.</summary>
     public string ToolsVolume { get; init; } = "ild-tools";

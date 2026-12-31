@@ -19,7 +19,41 @@ interface ActionError {
 export const storedSize = (bytes: number | null) =>
   bytes === null ? "size not measured yet" : formatBytes(bytes);
 
-/** One thing the store holds: its version, the space it takes and when it was last asked for. */
+/** A date without its year, unless that is another one than this. */
+const day = (time: number) => {
+  const date = new Date(time);
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+  });
+};
+
+/**
+ * When ILD removes the row by itself and from when Clean up now can, or null for a row in use: one
+ * nothing has replaced and that a clean-up by hand still keeps.
+ */
+function removal({ replaced, removedAt, cleanUpFrom }: StoreInventoryItem): string | null {
+  if (!cleanUpFrom) return null;
+  const now = Date.now();
+  const manual = Date.parse(cleanUpFrom);
+  const cleanable = manual <= now;
+  if (!replaced && !cleanable) return null;
+  if (!removedAt) {
+    return `Removed only with Clean up now${cleanable ? "" : `, from ${day(manual)}`}.`;
+  }
+  const automatic = Date.parse(removedAt);
+  const when = automatic <= now ? "at the next daily clean-up" : `about ${day(automatic)}`;
+  const sooner = manual < automatic || automatic <= now;
+  const byHand = !sooner
+    ? ""
+    : cleanable
+      ? ", or now with Clean up now"
+      : `, or with Clean up now from ${day(manual)}`;
+  return `Removed by itself ${when}${byHand}.`;
+}
+
+/** One thing the store holds: its version, the space it takes, when it was last used and when it goes. */
 export function StoredItem({
   item,
   name = item.name,
@@ -29,18 +63,23 @@ export function StoredItem({
   name?: string;
   children?: React.ReactNode;
 }) {
+  const goes = removal(item);
   return (
     <li className="tool-item">
       <div className="tool-head">
         <span className="tool-name">{name}</span>
         <span className="tool-version">{item.version}</span>
-        {item.kept && <span className="settings-badge">Until clean-up</span>}
       </div>
       {children}
       <div className="tool-detail">
         {storedSize(item.bytes)}
-        {item.askedAt && ` · last asked for ${formatRelativeTime(item.askedAt, Date.now())}`}
+        {!goes && item.askedAt && ` · last used ${formatRelativeTime(item.askedAt, Date.now())}`}
       </div>
+      {goes && (
+        <div className="tool-detail">
+          {item.askedAt ? `Last used ${day(Date.parse(item.askedAt))}.` : "Replaced."} {goes}
+        </div>
+      )}
     </li>
   );
 }
@@ -79,13 +118,15 @@ interface AgentVersionsProps {
   stored: StoreInventoryItem[];
   /** Whether the page above has its height, so that a link here lands where it should. */
   settled: boolean;
+  /** The agents' settings, shown above the list. */
+  children?: React.ReactNode;
 }
 
 /**
  * The coding agents ILD installs: what is installed, what happens to it next, and the two things
  * a person can do about it.
  */
-export default function AgentVersions({ stored, settled }: AgentVersionsProps) {
+export default function AgentVersions({ stored, settled, children }: AgentVersionsProps) {
   const [agents, setAgents] = useState<ManagedAgentStatus[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
@@ -285,9 +326,10 @@ export default function AgentVersions({ stored, settled }: AgentVersionsProps) {
         <h3 className="settings-card-title">Agents</h3>
       </div>
       <p className="settings-card-note">
-        The coding agent CLIs ILD installs, whether or not the toolchain store is on. All but
-        Antigravity update themselves once a release is old enough.
+        The coding agents behind your AI providers. Every run and chat gets all that are installed.
+        Antigravity is only updated by hand.
       </p>
+      {children}
       {loadError && <div className="settings-error">{loadError}</div>}
       {agents === null && !loadError && <p className="tool-detail">Loading…</p>}
       <ul className="tool-list" aria-label="Agents">

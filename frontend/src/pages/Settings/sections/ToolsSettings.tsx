@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import ConfirmModal from "../../../components/ConfirmModal";
-import { storeToolService } from "../../../services/auth";
+import { storeToolService, ToolSettingKeys } from "../../../services/auth";
 import type { StoreInventoryItem, StoreTool, StoreToolKind, StoreToolList } from "../../../types";
 import { formatBytes } from "../../../utils/attachments";
-import { Segmented, SettingRow } from "../controls";
+import { NumericSettingField, Segmented, SettingRow, ToggleSettingField } from "../controls";
 import AgentVersions, { StoredItem, storedSize } from "./AgentVersions";
 
 const POLL_MS = 3000;
@@ -253,39 +253,92 @@ function ToolItem({ tool, storeOn, formOpen, onEdit, onInstall, onRemove }: Tool
   );
 }
 
-interface InstalledGroupProps {
-  title: string;
+interface InventoryListProps {
+  label: string;
   items: StoreInventoryItem[];
   /** Says which repository asked for each. */
   byRepository?: boolean;
 }
 
-function InstalledGroup({ title, items, byRepository }: InstalledGroupProps) {
-  const heading = useId();
+function InventoryList({ label, items, byRepository }: InventoryListProps) {
+  if (items.length === 0) return <p className="tool-detail">None.</p>;
   return (
-    <div className="installed-group">
-      <h4 className="installed-title" id={heading}>
-        {title}
-      </h4>
-      {items.length === 0 ? (
-        <p className="tool-detail">None.</p>
-      ) : (
-        <ul className="tool-list" aria-labelledby={heading}>
-          {items.map((item) => (
-            <StoredItem
-              key={`${item.name} ${item.version} ${item.repository} ${item.askedAt}`}
-              item={item}
-            >
-              {byRepository && (
-                <div className="tool-detail">
-                  {item.repository ?? "Another ILD's repository, or one removed here"}
-                </div>
-              )}
-            </StoredItem>
-          ))}
-        </ul>
+    <ul className="tool-list" aria-label={label}>
+      {items.map((item) => (
+        <StoredItem
+          key={`${item.name} ${item.version} ${item.repository} ${item.askedAt}`}
+          item={item}
+        >
+          {byRepository && (
+            <div className="tool-detail">
+              {item.repository ?? "Another ILD's repository, or one removed here"}
+            </div>
+          )}
+        </StoredItem>
+      ))}
+    </ul>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="settings-card" aria-label={title}>
+      <div className="settings-card-header">
+        <h3 className="settings-card-title">{title}</h3>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+interface FieldProps {
+  settings: StoreToolList["settings"];
+  settingKey: string;
+  onSaved: () => void;
+}
+
+/** Said at a setting whose environment variable is set and does not hold. */
+function Overridden({ settings, settingKey }: Omit<FieldProps, "onSaved">) {
+  const variable = settings.overridden[settingKey];
+  return variable ? <> {variable} is set, but the value here holds.</> : null;
+}
+
+function AutoUpdateField({ settings, settingKey, onSaved, on }: FieldProps & { on: boolean }) {
+  return (
+    <>
+      <ToggleSettingField settingKey={settingKey} label="Update automatically" onSaved={onSaved}>
+        Installs newer versions by itself.
+        <Overridden settings={settings} settingKey={settingKey} />
+      </ToggleSettingField>
+      {!on && (
+        <p className="settings-error tools-warning">
+          Nothing here gets security fixes until someone updates it by hand.
+        </p>
       )}
-    </div>
+    </>
+  );
+}
+
+function WaitField({
+  settings,
+  settingKey,
+  onSaved,
+  fallback,
+  children,
+}: FieldProps & { fallback: number; children: React.ReactNode }) {
+  return (
+    <NumericSettingField
+      settingKey={settingKey}
+      label="Wait before installing a new release"
+      min={0}
+      max={365}
+      fallback={fallback}
+      unit="days"
+      onSaved={onSaved}
+    >
+      {children}
+      <Overridden settings={settings} settingKey={settingKey} />
+    </NumericSettingField>
   );
 }
 
@@ -343,11 +396,6 @@ function CleanUp({
 
   return (
     <div className="clean-up">
-      <p className="settings-card-note">
-        Removes what has not been used for two days. What is needed again is downloaded again. The
-        version an agent&apos;s Roll back returns to stays: ILD keeps that one itself, outside the
-        store.
-      </p>
       <button
         type="button"
         className="btn btn-secondary"
@@ -362,48 +410,53 @@ function CleanUp({
   );
 }
 
-/** What the store holds that nobody listed, as ILD last saved it, and the clean-up of the whole store. */
-function InstalledByIld({
+/** The space the store takes, how it is cleaned up, and the clean-up by hand. */
+function DiskSpace({
   list,
   onCleanUp,
+  onSaved,
 }: {
   list: StoreToolList;
   onCleanUp: () => Promise<void>;
+  onSaved: () => void;
 }) {
+  const { settings } = list;
+  const days = settings.unusedDays;
   return (
-    <section className="settings-card installed-by-ild" aria-label="Installed by ILD">
-      <div className="settings-card-header">
-        <h3 className="settings-card-title">Installed by ILD</h3>
-      </div>
-      {list.enabled && <CleanUp cleanUp={list.cleanUp} onCleanUp={onCleanUp} />}
-      {!list.enabled ? (
-        <p className="settings-card-note">
-          The toolchain store is off, so ILD installs no languages or repository tools.
-        </p>
-      ) : !list.readAt ? (
-        <p className="settings-card-note">
-          Nothing read yet. The list is filled when ILD next installs into the store or cleans it
-          up.
-        </p>
-      ) : (
+    <Section title="Disk space">
+      {list.readAt && (
         <>
-          <p className="settings-card-note">
-            Repositories choose the languages and their tools, and what goes unused is removed by
-            itself.
-          </p>
           <p className="installed-total">
             The store takes {formatBytes(list.totalBytes)}
             {list.totalIncomplete && ", not counting what is not measured yet"}.
           </p>
           <p className="tool-detail">Last read {new Date(list.readAt).toLocaleString()}</p>
-          <InstalledGroup title="Languages" items={list.languages} />
-          <InstalledGroup title="Repository tools" items={list.repositoryTools} byRepository />
-          <p className="tool-detail installed-image">
-            Other tools, such as git and Python, come with the runner image and change only with it.
-          </p>
         </>
       )}
-    </section>
+      <p className="settings-card-note disk-space-rules">
+        {days > 0
+          ? `ILD cleans up by itself every day and keeps what was used in the last ${days === 1 ? "day" : `${days} days`}; versions an update has replaced go after about 2 days.`
+          : "Automatic clean-up is off: languages, repository tools and agent versions stay until Clean up now."}{" "}
+        Clean up now keeps only what was used in the last 2 days. Your own tools, the installed
+        agents and what a run or chat is using always stay; what is needed again is downloaded
+        again. The version an agent&apos;s Roll back returns to stays too. ILDs that share one store
+        clean up for each other, so the shortest time holds for all.
+      </p>
+      <CleanUp cleanUp={list.cleanUp} onCleanUp={onCleanUp} />
+      <NumericSettingField
+        settingKey={ToolSettingKeys.UnusedDays}
+        label="Remove what has not been used for"
+        min={0}
+        max={3650}
+        minLabel="0 (never)"
+        fallback={14}
+        unit="days"
+        onSaved={onSaved}
+      >
+        0 means never.
+        <Overridden settings={settings} settingKey={ToolSettingKeys.UnusedDays} />
+      </NumericSettingField>
+    </Section>
   );
 }
 
@@ -441,6 +494,7 @@ export default function ToolsSettings() {
     return () => clearInterval(timer);
   }, [busy, refresh]);
 
+  const saved = () => void refresh();
   const open = (tool: StoreTool | null) => setEditing({ tool, key: ++openings.current });
   const editedInList = list?.tools.some((t) => t.id === editing?.tool?.id) ?? false;
   const form = editing && (
@@ -459,21 +513,19 @@ export default function ToolsSettings() {
     <>
       <div className="settings-pane-header">
         <h2>Tools</h2>
-        <p>
-          Tools every run and chat gets, read-only and on PATH. ILD downloads each from whoever
-          makes it and keeps it up to date. A repository&apos;s own version of a tool wins.
-        </p>
+        <p>ILD downloads what is on this page from whoever makes it.</p>
       </div>
 
       {list && !list.enabled && (
         <div className="settings-card settings-error" role="status">
-          The toolchain store is off, so these tools are not installed and no run or chat gets them.
+          The toolchain store is off, so ILD installs no tools listed here, no languages and no
+          repository tools, and there is nothing to clean up.
         </div>
       )}
 
-      <section className="settings-card">
+      <section className="settings-card" aria-label="Your tools">
         <div className="settings-card-header">
-          <h3 className="settings-card-title">Tools</h3>
+          <h3 className="settings-card-title">Your tools</h3>
           <button
             type="button"
             className="btn btn-primary"
@@ -483,14 +535,38 @@ export default function ToolsSettings() {
             Add tool
           </button>
         </div>
+        <p className="settings-card-note">
+          Tools you add yourself, such as Terraform or a browser. Every run and chat gets all of
+          them. A tool you gave an exact version stays at it. A repository&apos;s own version of a
+          tool wins.
+        </p>
         {loadError && <div className="settings-error">{loadError}</div>}
+        {list?.enabled && (
+          <div className="tool-settings">
+            <AutoUpdateField
+              settings={list.settings}
+              settingKey={ToolSettingKeys.ToolsAutoUpdate}
+              on={list.settings.toolsAutoUpdate}
+              onSaved={saved}
+            />
+            <WaitField
+              settings={list.settings}
+              settingKey={ToolSettingKeys.ToolsWaitDays}
+              fallback={7}
+              onSaved={saved}
+            >
+              Only automatic updates wait: Update now installs the newest at once. A tool with an
+              install script picks its own version and does not wait.
+            </WaitField>
+          </div>
+        )}
         {/* A new tool's form, or that of an entry another tab removed while it was edited. */}
         {!editedInList && form}
         {list && list.tools.length === 0 && !editing && (
           <p className="settings-card-note">No tools yet.</p>
         )}
         {list && list.tools.length > 0 && (
-          <ul className="tool-list" aria-label="Tools">
+          <ul className="tool-list" aria-label="Your tools">
             {list.tools.map((tool) =>
               editing?.tool?.id === tool.id ? (
                 <li key={tool.id} className="tool-item">
@@ -521,16 +597,78 @@ export default function ToolsSettings() {
       <AgentVersions
         stored={list?.enabled ? list.agents : []}
         settled={list !== null || loadError !== null}
-      />
+      >
+        {list && (
+          <div className="tool-settings">
+            <AutoUpdateField
+              settings={list.settings}
+              settingKey={ToolSettingKeys.AgentsAutoUpdate}
+              on={list.settings.agentsAutoUpdate}
+              onSaved={saved}
+            />
+            <WaitField
+              settings={list.settings}
+              settingKey={ToolSettingKeys.AgentsWaitDays}
+              fallback={1}
+              onSaved={saved}
+            >
+              Only automatic updates wait: Update installs the newest at once.
+            </WaitField>
+          </div>
+        )}
+      </AgentVersions>
 
-      {list && (
-        <InstalledByIld
-          list={list}
-          onCleanUp={async () => {
-            await storeToolService.cleanUp();
-            await refresh();
-          }}
-        />
+      {list?.enabled && (
+        <>
+          {!list.readAt && (
+            <div className="settings-card tool-detail">
+              Nothing read yet. Languages, repository tools and disk space are filled in when ILD
+              next installs into the store or cleans it up.
+            </div>
+          )}
+          <Section title="Languages">
+            <p className="settings-card-note">
+              Such as Node or .NET. Repositories choose them: a run gets those its repository asks
+              for, a chat those of the repositories cloned into it.{" "}
+              {list.settings.followsNewVersions
+                ? "ILD follows newer versions within what the repository allows; an exact version stays."
+                : "ILD does not follow newer versions here: a version stays as first installed."}
+            </p>
+            <div className="tool-settings">
+              <WaitField
+                settings={list.settings}
+                settingKey={ToolSettingKeys.LanguagesWaitDays}
+                fallback={7}
+                onSaved={saved}
+              >
+                Only newer releases wait: a first install and an exact version do not. Holds for the
+                repository tools too.
+              </WaitField>
+            </div>
+            {list.readAt && <InventoryList label="Languages" items={list.languages} />}
+          </Section>
+          <Section title="Repository tools">
+            <p className="settings-card-note">
+              Other tools a repository asks for, updated like the languages. Only runs of that
+              repository get them; chats do not.
+            </p>
+            {list.readAt && (
+              <InventoryList label="Repository tools" items={list.repositoryTools} byRepository />
+            )}
+            <p className="tool-detail installed-image">
+              Other tools, such as git and Python, come with the runner image and change only with
+              it.
+            </p>
+          </Section>
+          <DiskSpace
+            list={list}
+            onSaved={saved}
+            onCleanUp={async () => {
+              await storeToolService.cleanUp();
+              await refresh();
+            }}
+          />
+        </>
       )}
     </>
   );

@@ -141,6 +141,11 @@ public static class ServiceCollectionExtensions
                 InstalledUserTools = ct => UserToolWorker.InstalledAsync(sp.GetRequiredService<IServiceScopeFactory>(), ct),
                 RetiredUserTools = new RetiredToolInstalls(sp.GetRequiredService<IServiceScopeFactory>()),
                 StoreHoldings = new SavedStoreHoldings(sp.GetRequiredService<IServiceScopeFactory>()),
+                SavedToolSettings = async ct =>
+                {
+                    using var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateScope();
+                    return await SavedToolSettings.ReadAsync(scope.ServiceProvider.GetRequiredService<IAppSettingStore>(), ct);
+                },
             };
             return RunHostSelection.For(kind == RunHostKind.Kubernetes
                 ? KubernetesRunHostFactory.Create(local, name => config[name], runner, loggers, RetainedRuns(sp), credentials, services)
@@ -229,6 +234,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IManagedAgentUsage, ManagedAgentUsage>();
         services.AddSingleton<AutoInstallForecast>();
         services.AddSingleton(sp => AgentUpdateOptions.FromEnvironment(sp.GetRequiredService<ILogger<AgentUpdateOptions>>()));
+        services.AddSingleton(sp => new ToolSettings(
+            // A host with no store of its own has no store settings to show.
+            sp.GetRequiredService<RunHostSelection>().UserTools?.Environment
+                ?? new ToolchainStoreSettings(false, TimeSpan.FromDays(1), RunHostOptions.DefaultToolchainsMinReleaseAgeDays, TimeSpan.FromDays(RunHostOptions.DefaultToolchainsUnusedDays)),
+            sp.GetRequiredService<AgentUpdateOptions>(),
+            name => sp.GetRequiredService<IConfiguration>()[name]));
         services.AddHostedService<ManagedAgentAutoUpdater>();
         services.AddHostedService<StuckRunWatchdog>();
         services.AddHostedService<RunPodWatchdog>();

@@ -1,3 +1,6 @@
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.RunHosts.Isolated;
 using ILD.Core.Services.RunHosts;
 
 namespace ILD.Tests;
@@ -24,10 +27,10 @@ public class ToolchainSettingsTests
         => Assert.Contains("ILD_RUN_TOOLCHAINS_REFRESH", Assert.Throws<InvalidOperationException>(() => RunHostOptions.ToolchainsRefreshOf(value)).Message);
 
     [Theory]
-    [InlineData(null, 30)]
+    [InlineData(null, 14)]
     [InlineData("7", 7)]
     [InlineData(" 90 ", 90)]
-    public void The_unused_period_is_a_number_of_days_and_30_when_unset(string? value, int days)
+    public void The_unused_period_is_a_number_of_days_and_14_when_unset(string? value, int days)
         => Assert.Equal(TimeSpan.FromDays(days), RunHostOptions.ToolchainsUnusedOf(value));
 
     [Theory]
@@ -74,6 +77,26 @@ public class ToolchainSettingsTests
     [InlineData("1d")]
     public void An_unused_period_that_is_not_a_whole_number_of_days_is_refused_naming_the_setting(string value)
         => Assert.Contains("ILD_RUN_TOOLCHAINS_UNUSED_DAYS", Assert.Throws<InvalidOperationException>(() => RunHostOptions.ToolchainsUnusedOf(value)).Message);
+
+    [Fact]
+    public void A_saved_value_holds_over_the_environment_and_says_which_variable_it_overrides()
+    {
+        var variables = new Dictionary<string, string> { ["ILD_RUN_TOOLCHAINS_REFRESH"] = "off", ["ILD_RUN_TOOLCHAINS_MIN_RELEASE_AGE"] = "3" };
+        var settings = new ToolSettings(
+            new ToolchainStoreSettings(true, RunHostOptions.ToolchainsRefreshOf("off"), 3, TimeSpan.FromDays(14)), new AgentUpdateOptions(5), variables.GetValueOrDefault);
+        string[] Values(SavedToolSettings saved) => [.. ToolSettings.Keys.Select(k => settings.Value(k, saved))];
+
+        Assert.Equal(["false", "3", "true", "5", "3", "14"], Values(new()));
+        Assert.Empty(settings.Overridden(new()));
+        // Switched on over REFRESH=off, listed tools are looked at daily.
+        var off = new ToolchainStoreSettings(true, null, 3, null);
+        Assert.Equal(TimeSpan.FromDays(1), off.ListedToolsRefresh(new SavedToolSettings(ToolsAutoUpdate: true)));
+
+        var saved = new SavedToolSettings(ToolsAutoUpdate: true, LanguagesWaitDays: 9, UnusedDays: 0);
+        Assert.Equal(["true", "3", "true", "5", "9", "0"], Values(saved));
+        // The unused days have no variable set, and the tools' wait is the environment's still.
+        Assert.Equal([AppSettingKeys.ToolsAutoUpdate, AppSettingKeys.LanguagesWaitDays], settings.Overridden(saved).Keys.Order(StringComparer.Ordinal));
+    }
 
     [Fact]
     public void Active_paths_are_the_store_paths_in_an_environment_and_nothing_else()

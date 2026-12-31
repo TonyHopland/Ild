@@ -3353,7 +3353,6 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await store.ChangeAsync(tool.Id, t => { t.InstallId = replacement.Install; return true; }, ct);
 
         using var after = Start();
-        Assert.False(after.PrunesToolStore);
         time.Advance(TimeSpan.FromHours(1));
         await after.RemoveRetiredToolsAsync(ct);
         Assert.Contains(VolumeOf(old), _api.Volumes());
@@ -3480,7 +3479,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             Assert.Contains("/opt/ild-tools/agents/claude-code/2.1.0/wrap", prune.Script);
             Assert.Contains("/opt/ild-tools/mise/installs/node/24/bin", prune.Script);
             Assert.DoesNotContain("/.local/bin", prune.Script);
-            Assert.Contains("unused-days=30", prune.Command);
+            Assert.Contains("unused-days=14", prune.Command);
         }
         Assert.Contains(prunes, p => p.Command.Contains("folders"));
         Assert.DoesNotContain(_api.Containers(), c => c.StartsWith("ild-tools-", StringComparison.Ordinal));
@@ -3560,16 +3559,6 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         Assert.Empty(prunes);
         Assert.Contains(_log.Warnings, w => w.Contains("not pruned", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void The_setting_that_switches_pruning_off_reaches_the_store()
-    {
-        using var off = NewHost(Options() with { ToolchainsUnused = null });
-        using var on = NewHost(Options());
-
-        Assert.False(off.PrunesToolStore);
-        Assert.True(on.PrunesToolStore);
     }
 
     [Fact]

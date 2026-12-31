@@ -2564,7 +2564,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.Equal(4, prunes.Count);
         Assert.All(prunes, p =>
         {
-            Assert.Contains("unused-days=30", p.Command);
+            Assert.Contains("unused-days=14", p.Command);
             Assert.Contains("/opt/ild-toolchains/mise/installs/node/24.11.0/bin", p.Script);
             Assert.Contains("/opt/ild-tools/agents/pi/1.5.0/wrap", p.Script);
             Assert.Contains($"pods/{p.Pod}", _api.Deleted);

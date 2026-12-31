@@ -18,6 +18,9 @@ public sealed record ExecRunHostServices
     /// <summary>Where what the store holds is saved, for Settings → Tools.</summary>
     public Tools.IStoreHoldings? StoreHoldings { get; init; }
 
+    /// <summary>What a person saved on Settings → Tools.</summary>
+    public Func<CancellationToken, Task<SavedToolSettings>>? SavedToolSettings { get; init; }
+
     /// <summary>Checks, from the first environment made, that the network leaves no way out but the proxy.</summary>
     public NetworkEnforcementProbe? Probe { get; init; }
 

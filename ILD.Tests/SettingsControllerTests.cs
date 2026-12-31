@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Api.Controllers;
 using ILD.Core.Services.Implementations.Network;
@@ -20,6 +21,7 @@ public sealed class SettingsControllerTests : IDisposable
     private readonly Mock<IPrStatusPoller> _prPoller = new();
     private readonly Mock<IEgressPolicy> _policy = new();
     private readonly Mock<INetworkNotifier> _networkNotifier = new();
+    private readonly AutoInstallForecast _forecast = new();
     private IRunHostOperator _runHost = LocalRunHost.Shared;
 
     public void Dispose() => _db.Dispose();
@@ -27,10 +29,28 @@ public sealed class SettingsControllerTests : IDisposable
     private SettingsController Build()
         => new(_db.Settings, _notifier.Object, _scheduler.Object, _schedulerSettings.Object,
             _prPoller.Object, _db.NetworkEdits(_policy.Object, _networkNotifier.Object),
-            ILD.Core.Services.Attachments.AttachmentLimits.FromEnvironment(), _runHost, Mock.Of<IWorkItemClaims>());
+            ILD.Core.Services.Attachments.AttachmentLimits.FromEnvironment(), _runHost, Mock.Of<IWorkItemClaims>(),
+            new ToolSettings(new ILD.Core.Services.RunHosts.Isolated.ToolchainStoreSettings(true, TimeSpan.FromDays(1), 3, TimeSpan.FromDays(14)), new AgentUpdateOptions(), _ => null),
+            _forecast);
 
     private static string RunHostJson(IActionResult result)
         => System.Text.Json.JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(result).Value!);
+
+    [Fact]
+    public async Task A_tools_setting_answers_the_environments_value_until_one_is_saved_and_is_checked()
+    {
+        Assert.Equal("3", StatedValue(await Build().Get(AppSettingKeys.ToolsWaitDays, TestContext.Current.CancellationToken)));
+
+        Assert.IsType<BadRequestObjectResult>(await Put(AppSettingKeys.ToolsWaitDays, "366"));
+        Assert.IsType<BadRequestObjectResult>(await Put(AppSettingKeys.ToolsUnusedDays, "-1"));
+        Assert.IsType<OkObjectResult>(await Put(AppSettingKeys.ToolsUnusedDays, "0"));
+        Assert.Equal("0", await Stored(AppSettingKeys.ToolsUnusedDays));
+
+        _forecast.Set("pi", "2.0.0", DateTimeOffset.UnixEpoch);
+        Assert.IsType<OkObjectResult>(await Put(AppSettingKeys.AgentsAutoUpdate, "False"));
+        Assert.Equal("false", await Stored(AppSettingKeys.AgentsAutoUpdate));
+        Assert.Null(_forecast.Get("pi"));
+    }
 
     [Fact]
     public async Task The_local_run_host_is_reported_with_no_warning()

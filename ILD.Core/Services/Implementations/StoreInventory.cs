@@ -1,14 +1,21 @@
 using System.Text.RegularExpressions;
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Tools;
 
 namespace ILD.Core.Services.Implementations;
 
 /// <summary>
-/// A version ILD installed into the store by itself. <see cref="Kept"/> says it stays only until clean-up.
+/// A version ILD installed into the store by itself.
 /// <see cref="Repository"/> names the repository that asked for a repository tool, null for one this ILD does not have.
 /// </summary>
-public sealed record InventoryItem(string Name, string Version, string? Repository, long? Bytes, DateTimeOffset? AskedAt, bool Kept);
+/// <param name="AskedAt">When it was last used; null when that is not known, as of a version no manifest names any more.</param>
+/// <param name="Replaced">Whether runs have moved on from it.</param>
+/// <param name="RemovedAt">From when the daily clean-up removes it, if nothing uses it again; null when there is no daily clean-up or no date to count from.</param>
+/// <param name="CleanUpFrom">From when a clean-up started by hand removes it; null with no date to count from.</param>
+public sealed record InventoryItem(
+    string Name, string Version, string? Repository, long? Bytes, DateTimeOffset? AskedAt, bool Replaced,
+    DateTimeOffset? RemovedAt = null, DateTimeOffset? CleanUpFrom = null);
 
 /// <summary>What the toolchain store held when last read, as Settings → Tools shows it.</summary>
 /// <param name="ReadAt">The oldest reading the three lists show; null when nothing was read yet.</param>
@@ -25,8 +32,19 @@ public sealed partial record StoreInventory(
 
     /// <param name="repositories">The names of this ILD's repositories.</param>
     /// <param name="installs">The listed tools' installs the store holds, installed and replaced, each of which the total should know the size of.</param>
-    public static StoreInventory From(IReadOnlyList<HeldStore> stores, IReadOnlyDictionary<Guid, string> repositories, IReadOnlyList<Guid> installs, DateTimeOffset now)
+    /// <param name="unused">The unused period of the daily clean-up; null when there is none.</param>
+    public static StoreInventory From(IReadOnlyList<HeldStore> stores, IReadOnlyDictionary<Guid, string> repositories, IReadOnlyList<Guid> installs, DateTimeOffset now, TimeSpan? unused)
     {
+        // The rules of the prune script (RunToolStore): what a manifest names goes after the unused period; what none names,
+        // and an agent version, go once two days old, whatever that period is.
+        InventoryItem Dated(InventoryItem row, DateTimeOffset? since, bool afterGrace) => row with
+        {
+            CleanUpFrom = since + StoreCleanUp.Unused,
+            RemovedAt = unused is { } period ? since + (afterGrace ? StoreCleanUp.Unused : period) : null,
+        };
+        InventoryItem Item(HeldItem item, bool replaced) => Dated(
+            new InventoryItem(item.Name, item.Version, null, item.Bytes, item.Named ? item.Asked : null, replaced), item.Asked, !item.Named);
+
         var languages = new List<(Guid Repository, InventoryItem Item)>();
         var repositoryTools = new List<(Guid Repository, InventoryItem Item)>();
         var agents = new List<(Guid Repository, InventoryItem Item)>();
@@ -37,8 +55,8 @@ public sealed partial record StoreInventory(
                 languages.AddRange(store.Items.Select(i => (Guid.Empty, Item(i, !i.Named))));
             else if (store.Key == "agents")
                 agents.AddRange(store.Items.Select(i => (Guid.Empty, i.Type == "agent"
-                    ? new InventoryItem(AgentName(i.Name), Platform().Replace(i.Version, ""), null, i.Bytes, i.Asked,
-                        i.Asked is { } asked && now - asked > AgentAskedWithin)
+                    ? Dated(new InventoryItem(AgentName(i.Name), Platform().Replace(i.Version, ""), null, i.Bytes, i.Asked,
+                        i.Asked is { } asked && now - asked > AgentAskedWithin), i.Asked, afterGrace: true)
                     : Item(i.Name == "node" ? i with { Name = AgentNode } : i, !i.Named))));
         }
 
@@ -48,9 +66,15 @@ public sealed partial record StoreInventory(
         foreach (var repository in folders.GroupBy(f => f.Repository))
         {
             var newest = repository.Max(f => f.Asked);
+            var name = repositories.GetValueOrDefault(repository.Key);
             foreach (var folder in repository)
-                repositoryTools.AddRange(folder.Store.Items.Select(i => (repository.Key,
-                    Item(i, !i.Named || newest - folder.Asked > FolderLeftBehind) with { Repository = repositories.GetValueOrDefault(repository.Key) })));
+                repositoryTools.AddRange(folder.Store.Items.Select(i =>
+                {
+                    var row = Item(i, !i.Named || newest - folder.Asked > FolderLeftBehind);
+                    // The zone of a repository this ILD lacks goes whole, once nothing in it has been asked for.
+                    if (name is null) row = Dated(row, newest, afterGrace: false);
+                    return (repository.Key, row with { Repository = name });
+                }));
         }
 
         // A listed tool's zone is read when it is installed and may never be again, so it does not date the lists.
@@ -94,8 +118,6 @@ public sealed partial record StoreInventory(
         return within.Count > 0 ? within : ["unused repository tools"];
     }
 
-    private static InventoryItem Item(HeldItem item, bool kept) => new(item.Name, item.Version, null, item.Bytes, item.Asked, kept);
-
     // The same version in several folders of a repository is one row, with the space they take together.
     private static List<InventoryItem> Merged(IEnumerable<(Guid Repository, InventoryItem Item)> items)
         => [.. items.GroupBy(i => (i.Repository, i.Item.Name, i.Item.Version))
@@ -103,7 +125,9 @@ public sealed partial record StoreInventory(
             {
                 Bytes = g.Any(i => i.Item.Bytes is null) ? null : g.Sum(i => i.Item.Bytes),
                 AskedAt = g.Max(i => i.Item.AskedAt),
-                Kept = g.All(i => i.Item.Kept),
+                Replaced = g.All(i => i.Item.Replaced),
+                RemovedAt = g.Max(i => i.Item.RemovedAt),
+                CleanUpFrom = g.Max(i => i.Item.CleanUpFrom),
             })
             .OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ThenByDescending(i => i.AskedAt).ThenBy(i => i.Version, StringComparer.Ordinal).ThenBy(i => i.Repository, StringComparer.Ordinal)];
 

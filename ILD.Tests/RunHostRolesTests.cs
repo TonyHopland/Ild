@@ -63,7 +63,7 @@ public class RunHostRolesTests
         var repository = Guid.NewGuid();
         var pruned = new List<IReadOnlySet<Guid>>();
         var twice = new TaskCompletionSource();
-        var sweep = SweepWithStore(prunes: true);
+        var sweep = SweepWithStore();
         sweep.Setup(s => s.PruneToolStoreAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
             .Callback((IReadOnlySet<Guid> repositories, CancellationToken _) => { lock (pruned) { pruned.Add(repositories); if (pruned.Count == 2) twice.TrySetResult(); } })
             .Returns(Task.CompletedTask);
@@ -81,20 +81,9 @@ public class RunHostRolesTests
     }
 
     [Fact]
-    public async Task The_sweeper_does_not_prune_a_store_that_is_not_pruned_or_without_the_repositories_to_compare_against()
+    public async Task The_sweeper_does_not_prune_without_the_repositories_to_compare_against()
     {
-        var off = SweepWithStore(prunes: false);
-        var offSweeper = new RunHostSweeper(off.Object, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()), null, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()))
-        {
-            PruneStart = TimeSpan.FromMilliseconds(10),
-            PruneInterval = TimeSpan.FromMilliseconds(20),
-        };
-        await offSweeper.StartAsync(Ct);
-        await Task.Delay(300, Ct);
-        await offSweeper.StopAsync(Ct);
-        off.Verify(s => s.PruneToolStoreAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
-
-        var unknown = SweepWithStore(prunes: true);
+        var unknown = SweepWithStore();
         var unknownSweeper = new RunHostSweeper(unknown.Object, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()))
         {
             PruneStart = TimeSpan.FromMilliseconds(10),
@@ -112,7 +101,7 @@ public class RunHostRolesTests
         var log = new RecordingLogger<RunHostSweeper>();
         var twice = new TaskCompletionSource();
         var calls = 0;
-        var sweep = SweepWithStore(prunes: true);
+        var sweep = SweepWithStore();
         sweep.Setup(s => s.PruneToolStoreAsync(It.IsAny<IReadOnlySet<Guid>>(), It.IsAny<CancellationToken>()))
             .Callback(() => { if (Interlocked.Increment(ref calls) == 2) twice.TrySetResult(); })
             .ThrowsAsync(new InvalidOperationException("boom"));
@@ -129,11 +118,10 @@ public class RunHostRolesTests
         Assert.Contains(log.Warnings, w => w.Contains("Pruning the toolchain store failed", StringComparison.Ordinal));
     }
 
-    private static Mock<IRunSweep> SweepWithStore(bool prunes)
+    private static Mock<IRunSweep> SweepWithStore()
     {
         var sweep = new Mock<IRunSweep>();
         sweep.SetupGet(s => s.SweepInterval).Returns(TimeSpan.FromMinutes(10));
-        sweep.SetupGet(s => s.PrunesToolStore).Returns(prunes);
         return sweep;
     }
 

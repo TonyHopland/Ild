@@ -18,7 +18,7 @@ public sealed class StoreCleanUp(
     ILogger<StoreCleanUp>? logger = null)
 {
     // Not less: ILD, and any other that shares the store, remembers for up to a day what is installed.
-    private static readonly TimeSpan Unused = TimeSpan.FromDays(2);
+    public static readonly TimeSpan Unused = TimeSpan.FromDays(2);
 
     private readonly Lock _gate = new();
     private volatile StoreCleanUpState? _last;

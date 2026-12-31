@@ -2,7 +2,12 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, spyOn, userEvent, within } from "storybook/test";
 import ToolsSettings from "./ToolsSettings";
 import "../Settings.css";
-import { managedAgentService, storeToolService } from "../../../services/auth";
+import {
+  managedAgentService,
+  settingsService,
+  storeToolService,
+  ToolSettingKeys,
+} from "../../../services/auth";
 import type { StoreInventoryItem, StoreTool, StoreToolList } from "../../../types";
 
 const tool = (over: Partial<StoreTool>): StoreTool => ({
@@ -23,6 +28,31 @@ const tool = (over: Partial<StoreTool>): StoreTool => ({
   ...over,
 });
 
+const settings = (over: Partial<StoreToolList["settings"]>): StoreToolList["settings"] => ({
+  toolsAutoUpdate: true,
+  agentsAutoUpdate: true,
+  followsNewVersions: true,
+  unusedDays: 14,
+  overridden: {},
+  ...over,
+});
+
+const values: Record<string, string> = {
+  [ToolSettingKeys.ToolsAutoUpdate]: "true",
+  [ToolSettingKeys.ToolsWaitDays]: "7",
+  [ToolSettingKeys.AgentsAutoUpdate]: "true",
+  [ToolSettingKeys.AgentsWaitDays]: "1",
+  [ToolSettingKeys.LanguagesWaitDays]: "7",
+  [ToolSettingKeys.UnusedDays]: "14",
+};
+
+const saved = (over: Record<string, string> = {}) => {
+  spyOn(settingsService, "get").mockImplementation(async (key) => ({
+    key,
+    value: { ...values, ...over }[key],
+  }));
+};
+
 const answer = (over: Partial<StoreToolList>): StoreToolList => ({
   enabled: true,
   tools: [],
@@ -33,8 +63,21 @@ const answer = (over: Partial<StoreToolList>): StoreToolList => ({
   totalBytes: 0,
   totalIncomplete: false,
   cleanUp: null,
+  settings: settings({}),
   ...over,
 });
+
+const inDays = (days: number) => new Date(Date.now() + days * 24 * 3600 * 1000).toISOString();
+
+const day = (iso: string) => {
+  const date = new Date(iso);
+  const thisYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: thisYear ? undefined : "numeric",
+  });
+};
 
 const item = (over: Partial<StoreInventoryItem>): StoreInventoryItem => ({
   name: "node",
@@ -42,18 +85,51 @@ const item = (over: Partial<StoreInventoryItem>): StoreInventoryItem => ({
   repository: null,
   bytes: 190_000_000,
   askedAt: new Date(Date.now() - 3_600_000).toISOString(),
-  kept: false,
+  replaced: false,
+  removedAt: null,
+  cleanUpFrom: inDays(2),
   ...over,
 });
 
 const held: Partial<StoreToolList> = {
   languages: [
     item({}),
-    item({ version: "24.1.0", kept: true }),
+    // Named by nothing any more: it goes two days after it was replaced, and has no last use.
+    item({
+      version: "24.1.0",
+      askedAt: null,
+      replaced: true,
+      removedAt: inDays(1),
+      cleanUpFrom: inDays(1),
+    }),
     item({ name: "dotnet", version: "10.0.100", bytes: null }),
   ],
   repositoryTools: [
     item({ name: "npm:prettier", version: "3.6.0", repository: "widgets", bytes: 8_000_000 }),
+    // A repository's old set of tools.
+    item({
+      name: "npm:vite-plus",
+      version: "0.1.0",
+      repository: "widgets",
+      askedAt: inDays(-1),
+      replaced: true,
+      removedAt: inDays(13),
+      cleanUpFrom: inDays(1),
+    }),
+    item({
+      name: "npm:due",
+      repository: "widgets",
+      askedAt: inDays(-20),
+      removedAt: inDays(-1),
+      cleanUpFrom: inDays(-18),
+    }),
+    item({
+      name: "npm:far",
+      repository: "widgets",
+      askedAt: inDays(-3),
+      removedAt: inDays(400),
+      cleanUpFrom: inDays(-1),
+    }),
     item({
       name: "cargo:cargo-nextest-with-a-very-long-name-that-has-to-wrap",
       version: "0.9.100-beta.1+build.20261228",
@@ -77,6 +153,7 @@ const meta = {
   component: ToolsSettings,
   beforeEach: () => {
     spyOn(managedAgentService, "getAll").mockResolvedValue([]);
+    saved();
   },
 } satisfies Meta<typeof ToolsSettings>;
 
@@ -157,26 +234,119 @@ export const StoreOff: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("Not installed")).toBeVisible();
-    await expect(canvas.queryByRole("button", { name: "Clean up now" })).not.toBeInTheDocument();
+    await expect(canvas.getByRole("status")).toHaveTextContent(/The toolchain store is off/);
+    for (const name of ["Languages", "Repository tools", "Disk space"]) {
+      await expect(canvas.queryByRole("region", { name })).not.toBeInTheDocument();
+    }
     await expect(canvas.queryByText("Installing")).not.toBeInTheDocument();
-    await expect(canvas.getByRole("region", { name: "Agents" })).toBeVisible();
+    const agents = within(canvas.getByRole("region", { name: "Agents" }));
+    await expect(await agents.findByLabelText("Update automatically")).toBeChecked();
+    await expect(canvas.getAllByLabelText("Update automatically")).toHaveLength(1);
   },
 };
 
-export const InstalledByIld: Story = {
+export const Rows: Story = {
   beforeEach: () => {
     spyOn(storeToolService, "list").mockResolvedValue(answer({ ...held, tools: [tool({})] }));
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const section = within(await canvas.findByRole("region", { name: "Installed by ILD" }));
-    await expect(section.getByText(/The store takes 2.2 GB, not counting/)).toBeVisible();
-    await expect(section.getByText("Another ILD's repository, or one removed here")).toBeVisible();
-    await expect(section.getByText("Until clean-up")).toBeVisible();
+    const languages = within(await canvas.findByRole("region", { name: "Languages" }));
+    // Already due, and due more than a year from now.
+    await expect(
+      canvas.getByText(
+        `Last used ${day(inDays(-20))}. Removed by itself at the next daily clean-up, or now with Clean up now.`,
+      ),
+    ).toBeVisible();
+    const farYear = String(new Date(inDays(400)).getFullYear());
+    await expect(day(inDays(400))).toContain(farYear);
+    await expect(
+      canvas.getByText(
+        `Last used ${day(inDays(-3))}. Removed by itself about ${day(inDays(400))}, or now with Clean up now.`,
+      ),
+    ).toBeVisible();
+    await expect(
+      languages.getByText(`Replaced. Removed by itself about ${day(inDays(1))}.`),
+    ).toBeVisible();
+    // A row in use says only when it was last used.
+    await expect(languages.getAllByText(/last used 1 h ago/)).toHaveLength(2);
+    const tools = within(canvas.getByRole("region", { name: "Repository tools" }));
+    await expect(
+      tools.getByText(
+        `Last used ${day(inDays(-1))}. Removed by itself about ${day(inDays(13))}, or with Clean up now from ${day(inDays(1))}.`,
+      ),
+    ).toBeVisible();
+    await expect(tools.getByText("Another ILD's repository, or one removed here")).toBeVisible();
+    const disk = within(canvas.getByRole("region", { name: "Disk space" }));
+    await expect(disk.getByText(/The store takes 2.2 GB, not counting/)).toBeVisible();
+    await expect(disk.getByText(/what was used in the last 14 days/)).toBeVisible();
     const agents = within(canvas.getByRole("region", { name: "Agents" }));
     await expect(agents.getByText("Node (runs the agents)")).toBeVisible();
     // One button for the whole store, and none on the rows.
-    await expect(section.getByRole("button")).toHaveAccessibleName("Clean up now");
+    await expect(disk.getByRole("button")).toHaveAccessibleName("Clean up now");
+  },
+};
+
+export const AutomaticCleanUpOff: Story = {
+  beforeEach: () => {
+    saved({ [ToolSettingKeys.UnusedDays]: "0" });
+    spyOn(storeToolService, "list").mockResolvedValue(
+      answer({
+        ...held,
+        settings: settings({ unusedDays: 0 }),
+        languages: [item({ askedAt: inDays(-5), cleanUpFrom: inDays(-3) })],
+        // With no daily clean-up the server names no time for it on any row.
+        repositoryTools: held.repositoryTools?.map((row) => ({ ...row, removedAt: null })),
+        agents: held.agents?.map((row) => ({ ...row, removedAt: null })),
+      }),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText(/Automatic clean-up is off/)).toBeVisible();
+    await expect(
+      canvas.getByText(`Last used ${day(inDays(-5))}. Removed only with Clean up now.`),
+    ).toBeVisible();
+    await expect(canvas.queryByText(/Removed by itself (about|at)/)).not.toBeInTheDocument();
+  },
+};
+
+export const AutomaticUpdatesOff: Story = {
+  beforeEach: () => {
+    saved({
+      [ToolSettingKeys.ToolsAutoUpdate]: "false",
+      [ToolSettingKeys.AgentsAutoUpdate]: "false",
+    });
+    spyOn(storeToolService, "list").mockResolvedValue(
+      answer({ settings: settings({ toolsAutoUpdate: false, agentsAutoUpdate: false }) }),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const name of ["Your tools", "Agents"]) {
+      const section = within(await canvas.findByRole("region", { name }));
+      await expect(await section.findByText(/gets security fixes until/)).toBeVisible();
+      await expect(section.getByLabelText("Update automatically")).not.toBeChecked();
+    }
+  },
+};
+
+export const OverriddenVariable: Story = {
+  beforeEach: () => {
+    spyOn(storeToolService, "list").mockResolvedValue(
+      answer({
+        settings: settings({
+          overridden: { [ToolSettingKeys.UnusedDays]: "ILD_RUN_TOOLCHAINS_UNUSED_DAYS" },
+        }),
+      }),
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const disk = within(await within(canvasElement).findByRole("region", { name: "Disk space" }));
+    await expect(
+      disk.getByText(/ILD_RUN_TOOLCHAINS_UNUSED_DAYS is set, but the value here holds/),
+    ).toBeVisible();
+    await expect(within(canvasElement).getAllByText(/is set, but/)).toHaveLength(1);
   },
 };
 
@@ -185,12 +355,13 @@ export const NothingReadYet: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText(/Nothing read yet/)).toBeVisible();
+    await expect(canvas.getAllByText(/Nothing read yet/)).toHaveLength(1);
     await expect(canvas.getByRole("button", { name: "Clean up now" })).toBeEnabled();
   },
 };
 
-export const InstalledByIldPhone: Story = {
-  beforeEach: InstalledByIld.beforeEach,
+export const RowsPhone: Story = {
+  beforeEach: Rows.beforeEach,
   globals: { viewport: { value: "phone", isRotated: false } },
   parameters: {
     viewport: {
@@ -199,7 +370,7 @@ export const InstalledByIldPhone: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const section = await canvas.findByRole("region", { name: "Installed by ILD" });
+    const section = await canvas.findByRole("region", { name: "Repository tools" });
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
     // Nothing is cut, and nothing scrolls on its own inside the page.
     for (const element of [section, ...section.querySelectorAll<HTMLElement>("*")]) {
@@ -266,8 +437,8 @@ export const CleanUpDone: Story = {
 
 export const CleanUpDonePhone: Story = {
   beforeEach: CleanUpDone.beforeEach,
-  globals: InstalledByIldPhone.globals,
-  parameters: InstalledByIldPhone.parameters,
+  globals: RowsPhone.globals,
+  parameters: RowsPhone.parameters,
   play: async ({ canvasElement }) => {
     const status = await within(canvasElement).findByRole("status");
     await expect(status.scrollWidth).toBeLessThanOrEqual(status.clientWidth);
@@ -287,8 +458,8 @@ export const CleanUpFailedPhone: Story = {
       }),
     );
   },
-  globals: InstalledByIldPhone.globals,
-  parameters: InstalledByIldPhone.parameters,
+  globals: RowsPhone.globals,
+  parameters: RowsPhone.parameters,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole("alert")).toHaveTextContent(/Clean-up failed .*the prune/);
@@ -324,7 +495,7 @@ export const Phone: Story = {
     // An open form is not discarded by opening another.
     await expect(canvas.getByRole("button", { name: "Edit" })).toBeDisabled();
     // The form stands where the entry was, above the entry after it.
-    const items = within(canvas.getByRole("list", { name: "Tools" })).getAllByRole("listitem");
+    const items = within(canvas.getByRole("list", { name: "Your tools" })).getAllByRole("listitem");
     await expect(within(items[0]).getByLabelText("Tool")).toHaveFocus();
     // Long paths and log lines wrap or scroll in their own box, never the page.
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
