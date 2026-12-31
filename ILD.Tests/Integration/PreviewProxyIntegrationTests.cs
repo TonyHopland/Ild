@@ -464,7 +464,7 @@ public sealed class PreviewProxyIntegrationTests : IAsyncLifetime
     /// (<c>WorktreePreviewServiceProxyTargetTests</c>), so these tests fix the target
     /// and exercise the forwarding.
     /// </summary>
-    private sealed class StubPreviewService : IWorktreePreviewService
+    internal sealed class StubPreviewService : IWorktreePreviewService
     {
         private readonly Func<string, PreviewTarget> _resolve;
 

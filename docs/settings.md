@@ -55,7 +55,7 @@ What runs and previews do in a repository comes from its [ild.config.json](confi
 - **Log level override**: Debug, Information, Warning or Error. It lasts until ILD restarts; **Reset** goes back to `ILD_LOG_LEVEL`.
 - **Log**: filter by message, source or minimum level, and select a line for its details. **Follow live** adds new lines as they come.
 
-The lines are held in memory, so a restart clears them.
+The lines are held in memory, so a restart clears them. The lines of ASP.NET itself and of the proxy that forwards requests show only from Warning up, because they can contain sign-in tokens.
 
 ## Global variables
 

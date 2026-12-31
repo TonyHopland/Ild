@@ -161,6 +161,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **Earlier logs may hold sign-in tokens: if others can read yours, use "Sign out everywhere else" in Settings → User after upgrading, then log out and in again.**
 - **What the toolchain store has not been asked for is now removed after 14 days, not 30.** Change it in Settings → Tools; a set `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` stays as it is.
 - **The health check now answers 503 when the database is down: use it for readiness, not liveness.**
 - **`NODE_VERSION`, `DOTNET_VERSION`, `NODE_RUNTIME_VERSION` and `NPM_VERSION` in your `.env` are now ignored.** To build with another version, use `docker compose build --build-arg`.

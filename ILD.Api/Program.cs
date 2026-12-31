@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
+using Serilog.Filters;
 using Serilog.Formatting.Json;
 
 var initialLogLevel = Enum.TryParse<LogEventLevel>(
@@ -31,6 +32,11 @@ try
         loggerConfiguration
             .Enrich.FromLogContext()
             .MinimumLevel.ControlledBy(loggingLevelSwitch)
+            // Below Warning, ASP.NET and the YARP forwarder log a request's full address, and with it the access_token
+            // a browser puts there for a WebSocket. A level override would also let their warnings past a quieter level.
+            .Filter.ByExcluding(logEvent => logEvent.Level < LogEventLevel.Warning
+                && (Matching.FromSource("Microsoft.AspNetCore")(logEvent)
+                    || Matching.FromSource("Yarp.ReverseProxy")(logEvent)))
             .WriteTo.Sink(logBuffer);
 
         if (context.Configuration.GetValue("Serilog:WriteToConsole", true))
