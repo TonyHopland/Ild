@@ -16,6 +16,9 @@ export interface CodeChanges {
 const UNCHANGED: CodeChanges = { added: new Set(), removed: new Set(), outdated: false };
 const OUTDATED: CodeChanges = { ...UNCHANGED, outdated: true };
 
+/** A hunk header's first new-side line and how many it has; git leaves a count of 1 out. */
+const NEW_SIDE = /\+(\d+)(?:,(\d+))?/;
+
 const withoutCr = (line: string) => line.replace(/\r$/, "");
 
 /**
@@ -25,7 +28,9 @@ const withoutCr = (line: string) => line.replace(/\r$/, "");
  */
 export function codeChanges(content: string, diff: string | null): CodeChanges {
   if (!diff) return UNCHANGED;
-  const rows = parseUnifiedDiff(diff);
+  // A change of file type, such as a symlink made a regular file, is two patches: the old
+  // file's removal, then the shown file. Content lines carry a marker, so none starts this way.
+  const rows = parseUnifiedDiff(diff.slice(diff.lastIndexOf("\ndiff --git ") + 1));
   const firstHunk = rows.findIndex((row) => row.kind === "hunk");
   if (firstHunk < 0) return UNCHANGED;
   const hunks = rows.slice(firstHunk);
@@ -57,7 +62,11 @@ export function codeChanges(content: string, diff: string | null): CodeChanges {
       run.push(row.kind);
     } else {
       endRun(row.newLine ?? next);
-      if (row.kind === "hunk") next = 1;
+      if (row.kind === "hunk") {
+        // With no new-side line of its own, a header names the line before the removal.
+        const [, start, count] = NEW_SIDE.exec(row.text) ?? [];
+        next = Number(start) + (count === "0" ? 1 : 0);
+      }
     }
     if (row.newLine !== undefined) {
       if (row.kind === "add") added.add(row.newLine);

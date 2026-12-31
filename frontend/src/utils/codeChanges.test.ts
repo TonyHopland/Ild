@@ -44,6 +44,33 @@ describe("codeChanges", () => {
     expect(marks("new", diff)).toEqual({ ...none, added: [1] });
   });
 
+  test("places each hunk's removal by its header when it has no context", () => {
+    const diff = patch("@@ -2,0 +3 @@", "+three", "@@ -8 +7,0 @@", "-gone");
+    const content = "1\n2\nthree\n4\n5\n6\n7\n8\n";
+    expect(marks(content, diff)).toEqual({ ...none, added: [3], removed: [8] });
+  });
+
+  test("reads the new file of a change of file type, which is two patches", () => {
+    const diff = [
+      "diff --git a/a b/a",
+      "deleted file mode 120000",
+      "--- a/a",
+      "+++ /dev/null",
+      "@@ -1 +0,0 @@",
+      "-target",
+      "\\ No newline at end of file",
+      "diff --git a/a b/a",
+      "new file mode 100644",
+      "--- /dev/null",
+      "+++ b/a",
+      "@@ -0,0 +1,2 @@",
+      "+one",
+      "+two",
+      "",
+    ].join("\n");
+    expect(marks("one\ntwo\n", diff)).toEqual({ ...none, added: [1, 2] });
+  });
+
   test.each([
     ["a line differs", "one\nother\n"],
     ["a line is missing", "one\n"],

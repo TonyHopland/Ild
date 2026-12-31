@@ -1927,7 +1927,7 @@
 /* Added and changed lines, under the syntax colours: lighter than the Diff view's
    green, which leaves comments and keywords hard to read. */
 .wiv2-code-added {
-  background-color: color-mix(in srgb, var(--success) 12%, transparent);
+  background-color: color-mix(in srgb, var(--success) 10%, transparent);
 }
 
 .wiv2-code-added .wiv2-code-gutter {

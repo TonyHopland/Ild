@@ -146,6 +146,14 @@ test.each(PRESETS)("the $label theme keeps text on mixed fills readable", (prese
     expect(ratio(words, mix(line, vars[`--${tone}`], 0.42)), words).toBeGreaterThanOrEqual(4.5);
     expect(ratio("text-2", line), `gutter on ${tone}`).toBeGreaterThanOrEqual(4.5);
   }
+  // workitem-v2.css: an added line in the Code view is tinted 10% under the syntax colours.
+  const added = mix(vars["--surface"], vars["--success"], 0.1);
+  const onAdded = Object.keys(defaults)
+    .filter((name) => name.startsWith("--syntax-"))
+    .map((name) => name.slice(2));
+  for (const token of ["text", "text-2", ...onAdded]) {
+    expect(ratio(token, added), `${token} on an added line`).toBeGreaterThanOrEqual(4.5);
+  }
   // workitem-v2.css: the turn variables button, expanded.
   const open = mix(vars["--violet-soft"], vars["--violet-text"], 0.16);
   expect(ratio("violet-text", open), "expanded violet").toBeGreaterThanOrEqual(4.5);

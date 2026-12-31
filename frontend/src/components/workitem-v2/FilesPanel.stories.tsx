@@ -82,6 +82,9 @@ export const ChangedLines: Story = {
     await expect(rows[1].getBoundingClientRect().width).toBeGreaterThanOrEqual(
       pane.scrollWidth - 1,
     );
+    // With Wrap on it covers the pane, over every visual row of the line.
+    await userEvent.click(within(context.canvasElement).getByRole("checkbox", { name: "Wrap" }));
+    await expect(rows[1].getBoundingClientRect().width).toBeCloseTo(pane.clientWidth, 0);
   },
 };
 
