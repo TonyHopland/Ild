@@ -43,13 +43,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     // without a connection to the command: the runtime does not reliably kill what an exec ran when its stream closes.
     // Arguments: the directory, the command's name, the file its environment is sourced from and removed ("" for none), the entries put in
     // front of its PATH ("" for none), then the command. The environment travels in the file or in the exec's own field, never in the command.
-    private const string CommandWrapper = $$"""
+    // A kill that finds no record yet, the wrapper still setting up, leaves <name>.end: the wrapper records first and looks after, so it starts nothing.
+    internal const string CommandWrapper = $$"""
         dir=$1; id=$2; envfile=$3; pathprefix=$4; shift 4
         cd -- "$dir" || { [ -z "$envfile" ] || rm -f -- "$envfile"; exit 126; }
         {{EnvironmentPrologue}}
         {{EgressRelayScript}}
         mkdir -p -- "{{RunPaths.ProcessDirectory}}/${id%/*}"
-        exec setsid -w sh -c 'f={{RunPaths.ProcessDirectory}}/$1; shift; echo $$ > "$f"; "$@"; rc=$?; rm -f -- "$f"; exit $rc' sh "$id" "$@"
+        exec setsid -w sh -c 'f={{RunPaths.ProcessDirectory}}/$1; shift; echo $$ > "$f"; if [ -e "$f.end" ]; then rm -f -- "$f" "$f.end"; exit 137; fi; "$@"; rc=$?; rm -f -- "$f"; exit $rc' sh "$id" "$@"
         """;
 
     private const string EnvironmentPrologue = """
@@ -178,10 +179,12 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <summary>Ends the process group of the command <c>$1</c>, and with <c>$2</c> what carries its <see cref="ProcessMark"/>, which outlives the command itself.</summary>
     internal const string KillCommandScript = $$"""
         f={{RunPaths.ProcessDirectory}}/$1
+        [ -z "$2" ] || { mkdir -p -- "${f%/*}" 2>/dev/null && : > "$f.end"; }
         pid=
         if [ -f "$f" ]; then pid=$(cat -- "$f"); rm -f -- "$f"; fi
         case "$pid" in *[!0-9]*) pid= ;; esac
         if [ -n "$pid" ]; then
+            rm -f -- "$f.end"
             kill -s TERM -- "-$pid" 2>/dev/null
             i=0
             while kill -0 -- "-$pid" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
@@ -1089,7 +1092,17 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, id, launch.Environment, ct);
         var wrapped = new List<string> { "/bin/sh", "-c", CommandWrapper, "sh", directory, id, envFile, launch.PathPrefix, launch.FileName };
         wrapped.AddRange(launch.Arguments);
-        var exec = await OpenExecOrRemoveFileAsync(owner, wrapped, execEnvironment, envFile, stdin: psi.RedirectStandardInput, tty: false, ct);
+        IExecStream exec;
+        try
+        {
+            exec = await OpenExecOrRemoveFileAsync(owner, wrapped, execEnvironment, envFile, stdin: psi.RedirectStandardInput, tty: false, ct);
+        }
+        catch when (command.MarkProcesses)
+        {
+            // The engine may have started it before the open was cancelled or lost, and there is no process for the caller to kill.
+            await TryKillCommandAsync(owner, id);
+            throw;
+        }
         var process = new ExecRunProcess(exec, Noun, id, psi.RedirectStandardInput, (commandId, token) => KillCommandAsync(owner, commandId, command.MarkProcesses, token),
             readOnce.Count == 0 ? null : () => RemoveStagedAsync(owner, readOnce),
             owner.Chat ? null : (since, ct) => GetTerminationAsync(owner.Id, since, ct),
@@ -1358,6 +1371,20 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     {
         var result = await RunScriptAsync(owner, KillCommandScript, [commandId, marked ? "marked" : ""], ct);
         return result.Success ? null : $"the {Noun} did not confirm that the command was gone: {result.StdErr.Trim()}";
+    }
+
+    private async Task TryKillCommandAsync(ExecOwner owner, string commandId)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            if (await KillCommandAsync(owner, commandId, marked: true, limit.Token) is { } failure)
+                Logger?.LogWarning("A command that could not be started in the run's {Noun} may still run: {Failure}", Noun, failure);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Logger?.LogWarning(ex, "A command that could not be started in the run's {Noun} may still run", Noun);
+        }
     }
 
     /// <summary>The run or chat this host holds under <paramref name="ownerId"/>, or null when it holds neither.</summary>

@@ -482,4 +482,16 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
         Assert.Contains("kill -s TERM", kill.Command[5]);
         hold.SetResult();
     }
+
+    [Fact]
+    public async Task A_marked_command_whose_start_is_cancelled_is_killed_as_the_engine_may_have_started_it()
+    {
+        _host.RefuseExec = e => e.Joined.Contains("long-job") ? new OperationCanceledException() : null;
+
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "long-job"), _run) with { MarkProcesses = true }, Ct));
+
+        var startedAs = Assert.Single(_host.Execs, e => e.Joined.Contains("long-job")).Command[5];
+        Assert.Equal([startedAs, "marked"], _host.Execs.Last().Command.TakeLast(2));
+    }
 }

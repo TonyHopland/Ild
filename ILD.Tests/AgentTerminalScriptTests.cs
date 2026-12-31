@@ -111,6 +111,19 @@ public sealed class AgentTerminalScriptTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task A_marked_command_killed_while_it_is_still_setting_up_starts_nothing()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        await RunAsync("sh", ExecRunHost.KillCommandScript, "run/command-1", "marked");
+        await RunAsync("sh", ExecRunHost.CommandWrapper, _directory, "run/command-1", "", "", "touch", "started");
+        Assert.False(File.Exists(Path.Combine(_directory, "started")));
+
+        await RunAsync("sh", ExecRunHost.CommandWrapper, _directory, "run/command-2", "", "", "touch", "started");
+        Assert.True(File.Exists(Path.Combine(_directory, "started")));
+    }
+
     [Theory]
     [InlineData("setsid")]
     [InlineData("sh")]

@@ -63,6 +63,18 @@ public sealed class ExecStatusFailureTests
         Assert.True(released);
     }
 
+    [Fact]
+    public async Task A_marked_command_that_has_exited_is_still_killed_and_reports_what_could_not_be_ended()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var process = new ExecRunProcess(new StubExec(Task.FromResult<int?>(0)), "pod", "owner/id", redirectInput: false,
+            (_, _) => Task.FromResult<string?>("processes still running: 42"), marked: true);
+        await process.WaitForExitAsync(ct).WaitAsync(TestLimits.Wait, ct);
+
+        Assert.False(process.TryKill(out var failure));
+        Assert.Equal("processes still running: 42", failure);
+    }
+
     [Theory]
     [MemberData(nameof(Failures))]
     public async Task A_terminal_whose_status_is_missing_or_unreadable_reports_its_exit(bool unreadable)
