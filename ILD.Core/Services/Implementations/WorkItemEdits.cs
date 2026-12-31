@@ -38,6 +38,8 @@ internal sealed class WorkItemEdits
         WorkItemActor actor, string workItemId, RequestPayloads.WorkItemEdit edit, RequestPayloads.WorkItemEditSnapshot expected,
         bool earlierWriteUnanswered = false, CancellationToken ct = default)
     {
+        edit = edit with { Tags = WithoutBlank(edit.Tags) };
+        expected = expected with { Tags = WithoutBlank(expected.Tags)! };
         var opts = await _options.ResolveForWorkItemAsync(workItemId, ct);
         if (await _server.GetAsync(opts, workItemId, ct) is not { } current)
             return new(WorkItemEditOutcome.Conflict, "The work item no longer exists.");
@@ -94,6 +96,9 @@ internal sealed class WorkItemEdits
             return new(WorkItemEditOutcome.Conflict, "The work item no longer exists.");
         return await AppliedAsync(updated, edit);
     }
+
+    private static List<string>? WithoutBlank(IEnumerable<string>? tags)
+        => tags?.Where(t => !string.IsNullOrWhiteSpace(t)).ToList();
 
     /// <summary>Makes the edit, again when only the item's Ild block changed since it was read: the edit does not depend on that.</summary>
     private async Task<RemoteWorkItem?> UpdateAsync(

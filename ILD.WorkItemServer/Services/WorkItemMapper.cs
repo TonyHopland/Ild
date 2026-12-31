@@ -19,7 +19,10 @@ internal static class WorkItemMapper
     public static IReadOnlyList<string> ReadTags(WorkItem w) => DeserializeTags(w.TagsJson);
 
     public static IReadOnlyList<string> DeserializeTags(string json)
-        => JsonSerializer.Deserialize<List<string>>(json, JsonOpts) ?? new();
+        => WithoutBlank(JsonSerializer.Deserialize<List<string>>(json, JsonOpts) ?? new());
+
+    private static List<string> WithoutBlank(IEnumerable<string> tags)
+        => tags.Where(t => !string.IsNullOrWhiteSpace(t)).ToList();
 
     public static IReadOnlyList<string> ReadDependencies(WorkItem w) => DeserializeDependencies(w.DependenciesJson);
 
@@ -65,7 +68,7 @@ internal static class WorkItemMapper
     /// The serialized column value for a tag list.
     /// </summary>
     public static string SerializeTags(IReadOnlyList<string> tags)
-        => JsonSerializer.Serialize(tags, JsonOpts);
+        => JsonSerializer.Serialize(WithoutBlank(tags), JsonOpts);
 
     public static void WriteDependencies(WorkItem w, IReadOnlyList<string> deps)
         => w.DependenciesJson = SerializeDependencies(deps);
