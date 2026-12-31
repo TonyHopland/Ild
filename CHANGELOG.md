@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Kubernetes checkpoints now have the size limit and object check of a run's branch.**
 - **A webhook now only updates runs of repositories on the provider whose secret it was sent with.**
 - **Signing a session out now also closes its live updates and open terminals.**
 - **An SVG attachment opened in its own tab can no longer read your ILD sign-in.**

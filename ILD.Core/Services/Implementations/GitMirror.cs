@@ -242,115 +242,18 @@ internal sealed class GitMirror
         private async Task<bool> HasCommitAsync(string sha, CancellationToken ct)
             => (await GitAsync(["cat-file", "-e", $"{sha}^{{commit}}"], null, ct)).Success;
 
-        /// <summary>
-        /// Take the branch out of the bundle the agent writes. The bundle is the agent's output, so it lives only
-        /// in a file of ours the agent cannot reach, its objects are checked one by one as they are indexed, and
-        /// it is gone before anything else is done with what came out of it.
-        /// </summary>
+        /// <summary>Take the branch out of the bundle the agent writes, and hold its commit under <see cref="StagingRef"/>.</summary>
         private async Task<(bool Ok, string? Error, string? Sha)> ImportAsync(
             string branch, bool incremental, Func<bool, Stream, Task<ProcessResult>> createBundle, CancellationToken ct)
         {
-            var file = System.IO.Path.Combine(AgentIsolation.CreatePrivateDirectory("git-bundles"), $"{Guid.NewGuid():N}.bundle");
-            try
-            {
-                try
-                {
-                    ProcessResult written;
-                    var create = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-                    if (!OperatingSystem.IsWindows())
-                        create.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-                    await using (var sink = new FileStream(file, create))
-                    {
-                        written = await createBundle(incremental, new RunHosts.CappedWriteStream(sink, _owner.MaxBundleBytes));
-                    }
-                    if (!written.Success)
-                        return (false, RepositoryManager.RedactUserInfo(written.StdErr), null);
-                }
-                catch (RunHosts.ReadLimitExceededException)
-                {
-                    return (false, $"the bundle is larger than {_owner.MaxBundleBytes / RunHosts.RunReadLimits.Megabyte} MB", null);
-                }
-                catch (IOException ex)
-                {
-                    return (false, ex.Message, null);
-                }
+            var (tip, error) = await AgentBundle.ImportAsync(
+                (args, input) => GitAsync(args, null, ct, input), $"refs/heads/{branch}", _owner.MaxBundleBytes,
+                sink => createBundle(incremental, sink), ct);
+            if (tip is null)
+                return (false, error, null);
 
-                // Not `git fetch <bundle>`: git before 2.46 does not apply transfer.fsckObjects to a
-                // bundle, so the pack is indexed by hand, with its objects checked.
-                await using var bundle = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-                var (tip, prerequisites) = await ReadBundleHeaderAsync(bundle, $"refs/heads/{branch}", ct);
-                if (tip is null)
-                    return (false, "the bundle does not hold the branch", null);
-                foreach (var prerequisite in prerequisites)
-                {
-                    if (!await HasCommitAsync(prerequisite, ct))
-                        return (false, $"the mirror lacks {prerequisite}, which the bundle builds on", null);
-                }
-
-                var index = await GitAsync(["index-pack", "--stdin", "--fix-thin", "--fsck-objects"], null, ct, bundle);
-                if (!index.Success)
-                    return (false, RepositoryManager.RedactUserInfo(index.StdErr), null);
-
-                var staged = await GitAsync(["update-ref", StagingRef, tip], null, ct);
-                return staged.Success ? (true, null, tip) : (false, RepositoryManager.RedactUserInfo(staged.StdErr), null);
-            }
-            finally
-            {
-                File.Delete(file);
-            }
-        }
-
-        /// <summary>
-        /// The commit the bundle names for <paramref name="reference"/> and the commits it builds on, leaving
-        /// <paramref name="bundle"/> at the start of its pack; no tip when the file is not a bundle that names it.
-        /// </summary>
-        private static async Task<(string? Tip, List<string> Prerequisites)> ReadBundleHeaderAsync(
-            Stream bundle, string reference, CancellationToken ct)
-        {
-            string? tip = null;
-            var prerequisites = new List<string>();
-            var first = true;
-            while (await ReadLineAsync(bundle, ct) is { } line)
-            {
-                if (first && !line.StartsWith("# v", StringComparison.Ordinal))
-                    return (null, prerequisites);
-                first = false;
-                if (line.Length == 0)
-                    return (tip, prerequisites);
-                if (line[0] is '#' or '@')
-                    continue;
-                if (line[0] == '-')
-                {
-                    var id = line[1..].Split(' ', 2)[0];
-                    if (!RepositoryManager.IsCommitSha(id))
-                        return (null, prerequisites);
-                    prerequisites.Add(id);
-                    continue;
-                }
-
-                var space = line.IndexOf(' ');
-                if (space > 0 && line[(space + 1)..] == reference && RepositoryManager.IsCommitSha(line[..space]))
-                    tip = line[..space];
-            }
-
-            return (null, prerequisites);
-        }
-
-        private static async Task<string?> ReadLineAsync(Stream stream, CancellationToken ct)
-        {
-            const int MaxHeaderLine = 4096;
-            var bytes = new List<byte>();
-            var one = new byte[1];
-            while (await stream.ReadAsync(one, ct) == 1)
-            {
-                if (one[0] == '\n')
-                    return Encoding.UTF8.GetString(bytes.ToArray());
-                bytes.Add(one[0]);
-                if (bytes.Count > MaxHeaderLine)
-                    return null;
-            }
-
-            return null;
+            var staged = await GitAsync(["update-ref", StagingRef, tip], null, ct);
+            return staged.Success ? (true, null, tip) : (false, RepositoryManager.RedactUserInfo(staged.StdErr), null);
         }
 
         /// <summary>

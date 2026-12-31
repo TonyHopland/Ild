@@ -961,21 +961,29 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         try
         {
             if (await ReadRunRequestAsync(run, ct) is not { } request || !(await ReadRunStateAsync(run, ct)).Found) return null;
-            using var bundleFile = PrivateTempFile.Create("ild-checkpoint-");
-            await using (var sink = bundleFile.OpenWrite())
-            {
-                var made = await ExecAsync(run, IldScript("/bin/bash", CheckpointScript, RunPaths.WorkingDirectory(run)), null, sink, ct);
-                if (!made.Success)
+            Task<ProcessResult> InBaseAsync(IReadOnlyList<string> args, Stream? input = null)
+                => runner.RunAsync("git", ["-C", request.BasePath, .. args], "/", ct, null, new ProcessRunOptions(StandardInputFrom: input));
+
+            var (tip, error) = await AgentBundle.ImportAsync(
+                InBaseAsync, "refs/ild/checkpoint", ReadLimits.MaxBundleBytes,
+                async sink =>
                 {
-                    Logger?.LogWarning("Could not checkpoint the worktree of run {Run}: {Error}", run, made.StdErr.Trim());
-                    return false;
-                }
+                    var made = await ExecAsync(run, IldScript("/bin/bash", CheckpointScript, RunPaths.WorkingDirectory(run)), null, sink, ct);
+                    return new ProcessResult(made.ExitCode, string.Empty, made.StdErr.Trim());
+                }, ct);
+            if (tip is null)
+            {
+                Logger?.LogWarning("Could not checkpoint the worktree of run {Run}: {Error}", run, error);
+                return false;
             }
-            var fetched = await runner.RunAsync(
-                "git", ["-C", request.BasePath, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", bundleFile.Path, $"+refs/ild/checkpoint:{CheckpointRef(run)}"], "/", ct);
-            if (!fetched.Success)
-                Logger?.LogWarning("Could not keep the checkpoint of run {Run} in {Base}: {Error}", run, request.BasePath, fetched.StdErr.Trim());
-            return fetched.Success;
+
+            // Indexing a pack does not say whether all it names is there, and a ref must not point at what is not.
+            var kept = await InBaseAsync(["rev-list", "--objects", "--quiet", tip, "--not", "--all"]);
+            if (kept.Success)
+                kept = await InBaseAsync(["update-ref", CheckpointRef(run), tip]);
+            if (!kept.Success)
+                Logger?.LogWarning("Could not keep the checkpoint of run {Run} in {Base}: {Error}", run, request.BasePath, kept.StdErr.Trim());
+            return kept.Success;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
