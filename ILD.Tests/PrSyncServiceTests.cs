@@ -33,6 +33,7 @@ public class PrSyncServiceTests
         {
             Id = Guid.NewGuid(),
             WorkItemId = "wi-1",
+            RepositoryId = WebhookOwner.RepositoryId,
             PrUrl = "https://github.com/team/repo/pull/7",
             CurrentNodeId = Guid.NewGuid(),
             PrSnapshot = PrSnapshotJson.Serialize(
@@ -49,19 +50,19 @@ public class PrSyncServiceTests
         };
 
         var loopRuns = new Mock<ILoopRunStore>();
-        loopRuns.Setup(s => s.GetByPrUrlAsync(run.PrUrl!)).ReturnsAsync(run);
+        loopRuns.Setup(s => s.GetAllByPrUrlAsync(run.PrUrl!)).ReturnsAsync([run]);
         loopRuns.Setup(s => s.GetRunNodeAsync(run.Id, run.CurrentNodeId.Value)).ReturnsAsync(runNode);
         loopRuns.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>()))
             .ReturnsAsync(new[] { CustomEdge(runNode.LoopNodeId, LoopOutputs.OnRejected) });
 
         var engine = new Mock<ILoopEngine>();
         engine.RunsSignalSources(loopRuns.Object, run);
-        var service = new PrSyncService(loopRuns.Object, new Mock<IEventLogService>().Object,
+        var service = new PrSyncService(loopRuns.Object, WebhookOwner.Store, new Mock<IEventLogService>().Object,
             new Mock<IWorkItemManager>().Object, engine.Object, Mock.Of<IPrStatusPoller>(), TestActors.Instance,
             new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
         await service.HandleWebhookAsync(new WebhookPayload(
-            "pull_request.rejected", "repo-1", "7", run.PrUrl, "rename the flag", "changes_requested"));
+            "pull_request.rejected", "repo-1", "7", run.PrUrl, "rename the flag", "changes_requested"), WebhookOwner.SignedBy);
 
         engine.Verify(s => s.SignalNodeResultAsync(run.Id, runNode.Id,
             It.Is<NodeSignal>(signal => signal.Output != null
@@ -76,6 +77,7 @@ public class PrSyncServiceTests
         {
             Id = Guid.NewGuid(),
             WorkItemId = "wi-1",
+            RepositoryId = WebhookOwner.RepositoryId,
             PrUrl = "https://github.com/team/repo/pull/7",
             CurrentNodeId = Guid.NewGuid(),
             PrSnapshot = "{ not json",
@@ -89,18 +91,18 @@ public class PrSyncServiceTests
         };
 
         var loopRuns = new Mock<ILoopRunStore>();
-        loopRuns.Setup(s => s.GetByPrUrlAsync(run.PrUrl!)).ReturnsAsync(run);
+        loopRuns.Setup(s => s.GetAllByPrUrlAsync(run.PrUrl!)).ReturnsAsync([run]);
         loopRuns.Setup(s => s.GetRunNodeAsync(run.Id, run.CurrentNodeId.Value)).ReturnsAsync(runNode);
         loopRuns.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>()))
             .ReturnsAsync(new[] { CustomEdge(runNode.LoopNodeId, LoopOutputs.OnAbandoned) });
 
         var engine = new Mock<ILoopEngine>();
-        var service = new PrSyncService(loopRuns.Object, new Mock<IEventLogService>().Object,
+        var service = new PrSyncService(loopRuns.Object, WebhookOwner.Store, new Mock<IEventLogService>().Object,
             new Mock<IWorkItemManager>().Object, engine.Object, Mock.Of<IPrStatusPoller>(), TestActors.Instance,
             new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
         await service.HandleWebhookAsync(new WebhookPayload(
-            "pull_request.closed", "repo-1", "7", run.PrUrl, null, "closed"));
+            "pull_request.closed", "repo-1", "7", run.PrUrl, null, "closed"), WebhookOwner.SignedBy);
 
         engine.Verify(s => s.SignalNodeResultAsync(run.Id, runNode.Id,
             It.Is<NodeSignal>(signal => !string.IsNullOrWhiteSpace(signal.Output)), It.IsAny<bool>()), Times.Once);
@@ -109,18 +111,19 @@ public class PrSyncServiceTests
     private const string PrUrl = "https://github.com/team/repo/pull/7";
 
     private static PrSyncService PrSync(LoopEngineHarness h)
-        => new(h.Db.LoopRuns, h.Services.GetRequiredService<IEventLogService>(), h.WorkItemsMock.Object, h.Engine,
+        => new(h.Db.LoopRuns, WebhookOwner.Store, h.Services.GetRequiredService<IEventLogService>(), h.WorkItemsMock.Object, h.Engine,
             Mock.Of<IPrStatusPoller>(), TestActors.Instance, new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
     private static void GivePr(LoopEngineHarness h)
     {
         var run = h.Db.Context.LoopRuns.Single(r => r.Id == h.RunId);
         run.PrUrl = PrUrl;
+        run.RepositoryId = WebhookOwner.RepositoryId;
         h.Db.Context.SaveChanges();
     }
 
     private static Task MergeAsync(LoopEngineHarness h)
-        => PrSync(h).HandleWebhookAsync(new WebhookPayload("pull_request.merged", "repo-1", "7", PrUrl, null, "merged"));
+        => PrSync(h).HandleWebhookAsync(new WebhookPayload("pull_request.merged", "repo-1", "7", PrUrl, null, "merged"), WebhookOwner.SignedBy);
 
     private static void VerifyItemFinished(LoopEngineHarness h, Func<Times> times)
         => h.WorkItemsMock.Verify(s => s.TransitionAsync(It.IsAny<WorkItemActor>(), h.WorkItemId, RemoteWorkItemStatus.Done,

@@ -526,6 +526,7 @@ public class WorkItemRunEventsTests
             s.AddSingleton(rig.Engine.Object);
             s.AddSingleton(new Mock<IPrStatusPoller>().Object);
             s.AddSingleton(rig.Events);
+            s.AddSingleton(WebhookOwner.Store);
         });
         return ActivatorUtilities.CreateInstance<PrSyncService>(services);
     }
@@ -537,10 +538,11 @@ public class WorkItemRunEventsTests
         var run = RunTimeline.SeedRun(rig.Db, await rig.WorkItemAsync(), rig.VersionId, LoopRunStatus.WaitingHuman);
         var tracked = rig.Db.Context.LoopRuns.Single(r => r.Id == run.Id);
         tracked.PrUrl = PrUrl;
+        tracked.RepositoryId = WebhookOwner.RepositoryId;
         rig.Db.Context.SaveChanges();
         await rig.Events.AppendAsync(run.Id, EventType.LoopRunStarted, "started");
 
-        await PrSync(rig).HandleWebhookAsync(new WebhookPayload("issue_comment.created", "repo-1", "7", PrUrl, "Please also update the docs", null));
+        await PrSync(rig).HandleWebhookAsync(new WebhookPayload("issue_comment.created", "repo-1", "7", PrUrl, "Please also update the docs", null), WebhookOwner.SignedBy);
 
         var page = await rig.Events.GetByRunIdAfterCursorAsync(run.Id, 0, 100);
         Assert.Equal(new[] { "started", "Please also update the docs" }, page.Entries.Select(e => e.Data));
@@ -553,11 +555,12 @@ public class WorkItemRunEventsTests
         var run = RunTimeline.SeedRun(rig.Db, await rig.WorkItemAsync(), rig.VersionId, LoopRunStatus.Completed);
         var tracked = rig.Db.Context.LoopRuns.Single(r => r.Id == run.Id);
         tracked.PrUrl = PrUrl;
+        tracked.RepositoryId = WebhookOwner.RepositoryId;
         rig.Db.Context.SaveChanges();
         await rig.Events.AppendAsync(run.Id, EventType.LoopRunCompleted, "done");
 
         var thrown = await Record.ExceptionAsync(() => PrSync(rig).HandleWebhookAsync(
-            new WebhookPayload("pull_request.closed", "repo-1", "7", PrUrl, "Merged, thanks!", "merged")));
+            new WebhookPayload("pull_request.closed", "repo-1", "7", PrUrl, "Merged, thanks!", "merged"), WebhookOwner.SignedBy));
 
         Assert.Null(thrown);
         Assert.True(rig.Db.Fresh().LoopRuns.Single(r => r.Id == run.Id).IsPrMerged);
@@ -577,12 +580,13 @@ public class WorkItemRunEventsTests
         var run = RunTimeline.SeedRun(rig.Db, id, rig.VersionId, prRun, startedAt: DateTime.UtcNow.AddHours(-1));
         var tracked = rig.Db.Context.LoopRuns.Single(r => r.Id == run.Id);
         tracked.PrUrl = PrUrl;
+        tracked.RepositoryId = WebhookOwner.RepositoryId;
         rig.Db.Context.SaveChanges();
         var later = next is { } status ? RunTimeline.SeedRun(rig.Db, id, rig.VersionId, status) : null;
 
         var thrown = await Record.ExceptionAsync(() => PrSync(rig).HandleWebhookAsync(merged
             ? new WebhookPayload("pull_request.closed", "repo-1", "7", PrUrl, "Please also update the docs", "merged")
-            : new WebhookPayload("issue_comment.created", "repo-1", "7", PrUrl, "Please also update the docs", null)));
+            : new WebhookPayload("issue_comment.created", "repo-1", "7", PrUrl, "Please also update the docs", null), WebhookOwner.SignedBy));
 
         Assert.Null(thrown);
         Assert.Equal(recorded, RunTimeline.Events(rig.Db, run.Id).Any(e => e.Data == "Please also update the docs"));
