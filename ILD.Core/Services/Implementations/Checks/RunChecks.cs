@@ -888,7 +888,7 @@ public sealed class RunChecks : IRunChecks
             using var prepared = await PreparedRunCommand.CreateAsync(
                 sp, setup.RunId, setup.RepositoryId, CmdNodeExecutor.ShellStartInfo(setup.Config.Command, workingDirectory), _log, ct,
                 new Dictionary<string, string> { [CheckShimFiles.OffVariable] = CheckShimFiles.Off });
-            using var process = await sp.GetRunCommands().StartCommandAsync(prepared.Command, ct);
+            using var process = await sp.GetRunCommands().StartCommandAsync(prepared.Command with { MarkProcesses = true }, ct);
             var pumps = Task.WhenAll(
                 BoundedOutput.PumpAsync(process.StandardOutput, long.MaxValue, text => { log.Append(text); return Task.CompletedTask; }),
                 BoundedOutput.PumpAsync(process.StandardError, long.MaxValue, text => { log.Append(text); return Task.CompletedTask; }));

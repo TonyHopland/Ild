@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Stopping a check also stops the servers it started, so its next run finds their ports free.**
 - **Codex is updated automatically, like the other agents.**
 - **Typing stays fast in a long chat and in a work item's Action tab.**
 - **Fields fill the room they have, long names and addresses wrap, and failed loads say so.**

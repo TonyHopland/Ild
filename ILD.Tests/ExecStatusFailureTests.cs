@@ -29,7 +29,7 @@ public sealed class ExecStatusFailureTests
     public async Task A_command_whose_status_is_missing_or_unreadable_exits_as_a_lost_connection(bool unreadable)
     {
         var ct = TestContext.Current.CancellationToken;
-        using var process = new ExecRunProcess(new StubExec(StatusFailing(unreadable)), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true));
+        using var process = new ExecRunProcess(new StubExec(StatusFailing(unreadable)), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult<string?>(null));
 
         await process.WaitForExitAsync(ct).WaitAsync(TestLimits.Wait, ct);
 
@@ -42,7 +42,7 @@ public sealed class ExecStatusFailureTests
     public async Task A_command_ending_is_reported_though_the_cleanup_after_it_never_returns()
     {
         var ct = TestContext.Current.CancellationToken;
-        using var process = new ExecRunProcess(new StubExec(Task.FromResult<int?>(0)), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true),
+        using var process = new ExecRunProcess(new StubExec(Task.FromResult<int?>(0)), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult<string?>(null),
             onExit: () => new TaskCompletionSource().Task);
 
         await process.WaitForExitAsync(ct).WaitAsync(TestLimits.Wait, ct);
@@ -55,12 +55,24 @@ public sealed class ExecStatusFailureTests
     {
         var ct = TestContext.Current.CancellationToken;
         var released = false;
-        using var process = new ExecRunProcess(new StubExec(Task.FromResult<int?>(0)), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true),
+        using var process = new ExecRunProcess(new StubExec(Task.FromResult<int?>(0)), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult<string?>(null),
             onExit: () => new TaskCompletionSource().Task, release: () => released = true);
 
         await process.WaitForExitAsync(ct).WaitAsync(TestLimits.Wait, ct);
 
         Assert.True(released);
+    }
+
+    [Fact]
+    public async Task A_marked_command_that_has_exited_is_still_killed_and_reports_what_could_not_be_ended()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var process = new ExecRunProcess(new StubExec(Task.FromResult<int?>(0)), "pod", "owner/id", redirectInput: false,
+            (_, _) => Task.FromResult<string?>("processes still running: 42"), marked: true);
+        await process.WaitForExitAsync(ct).WaitAsync(TestLimits.Wait, ct);
+
+        Assert.False(process.TryKill(out var failure));
+        Assert.Equal("processes still running: 42", failure);
     }
 
     [Theory]

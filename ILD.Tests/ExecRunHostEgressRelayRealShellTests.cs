@@ -41,6 +41,7 @@ public sealed class ExecRunHostEgressRelayRealShellTests : IDisposable
         psi.Environment["HTTP_PROXY"] = proxyUrl;
         psi.Environment["https_proxy"] = proxyUrl;
         psi.Environment["ILD_EGRESS_RELAY_DIR"] = _dir;
+        psi.Environment[ProcessMark.Variable] = "run/command";
         using var process = Process.Start(psi)!;
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
@@ -74,7 +75,9 @@ public sealed class ExecRunHostEgressRelayRealShellTests : IDisposable
             heads.Single(h => h.StartsWith("GET", StringComparison.Ordinal)));
 
         Assert.Equal(relay, new Uri(ProxyAfterRelay(upstream)));
-        Assert.Single(Directory.GetFiles(_dir, "*.pid"));
+        var relayProcess = File.ReadAllText(Assert.Single(Directory.GetFiles(_dir, "*.pid"))).Trim();
+        // Other commands use the relay too, so ending the one that started it must not find it.
+        Assert.DoesNotContain(ProcessMark.Variable + "=", File.ReadAllText($"/proc/{relayProcess}/environ"));
 
         // Another launch's credential gets a relay of its own.
         Assert.NotEqual(relay, new Uri(ProxyAfterRelay(upstream.Replace("to-k_en.sig", "other.sig", StringComparison.Ordinal))));

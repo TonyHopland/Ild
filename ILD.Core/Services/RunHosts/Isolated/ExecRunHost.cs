@@ -43,13 +43,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     // without a connection to the command: the runtime does not reliably kill what an exec ran when its stream closes.
     // Arguments: the directory, the command's name, the file its environment is sourced from and removed ("" for none), the entries put in
     // front of its PATH ("" for none), then the command. The environment travels in the file or in the exec's own field, never in the command.
-    private const string CommandWrapper = $$"""
+    // A kill that finds no record yet, the wrapper still setting up, leaves <name>.end: the wrapper records first and looks after, so it starts nothing.
+    internal const string CommandWrapper = $$"""
         dir=$1; id=$2; envfile=$3; pathprefix=$4; shift 4
         cd -- "$dir" || { [ -z "$envfile" ] || rm -f -- "$envfile"; exit 126; }
         {{EnvironmentPrologue}}
         {{EgressRelayScript}}
         mkdir -p -- "{{RunPaths.ProcessDirectory}}/${id%/*}"
-        exec setsid -w sh -c 'f={{RunPaths.ProcessDirectory}}/$1; shift; echo $$ > "$f"; "$@"; rc=$?; rm -f -- "$f"; exit $rc' sh "$id" "$@"
+        exec setsid -w sh -c 'f={{RunPaths.ProcessDirectory}}/$1; shift; echo $$ > "$f"; if [ -e "$f.end" ]; then rm -f -- "$f" "$f.end"; exit 137; fi; "$@"; rc=$?; rm -f -- "$f"; exit $rc' sh "$id" "$@"
         """;
 
     private const string EnvironmentPrologue = """
@@ -84,6 +85,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
                             (
                                 ILD_RELAY_AUTH=$(printf %s "${relay_to%%@*}" | base64 -w0); ILD_RELAY_UPSTREAM=${relay_to#*@}
                                 export ILD_RELAY_AUTH ILD_RELAY_UPSTREAM
+                                unset {{ProcessMark.Variable}}
                                 exec setsid socat "TCP-LISTEN:$relay_port,bind=127.0.0.1,reuseaddr,fork" "EXEC:bash $relay_dir/relay.sh,nofork"
                             ) </dev/null >/dev/null 2>&1 9>&- &
                             relay_pid=$!; relay_wait=0
@@ -129,11 +131,34 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         exec "$@"
         """;
 
+    // Kills what carries the mark $1 until two looks in a row find none (see ProcessMark); exits 1 when some outlast the time
+    // limit, which is within what the callers of both scripts wait.
+    private const string EndMarkedScript = $$"""
+        empty=0; deadline=$(( $(date +%s) + 8 ))
+        while :; do
+            left=
+            for e in /proc/[0-9]*/environ; do
+                tr '\0' '\n' 2>/dev/null < "$e" | grep -qxF "{{ProcessMark.Variable}}=$1" || continue
+                p=${e%/environ}
+                kill -s KILL "${p#/proc/}" 2>/dev/null
+                left="$left ${p#/proc/}"
+            done
+            if [ -z "$left" ]; then
+                empty=$((empty+1)); [ "$empty" -lt 2 ] || exit 0
+            else
+                empty=0; [ "$(date +%s)" -lt "$deadline" ] || break
+            fi
+            sleep 0.1
+        done
+        echo "processes still running:$left" >&2
+        exit 1
+        """;
+
     /// <summary>
     /// Ends the terminal whose session the wrapper recorded under <c>$1</c>: the shell and everything it started. Closing the
     /// exec's stream does not do it on every engine, and a shell left behind keeps running in the run.
     /// A wrapper still setting up has recorded nothing, so the end is marked first: the wrapper then starts nothing.
-    /// What an agent's CLI started in sessions of its own is found by <see cref="AgentTerminalMark"/>, which a shell's has not.
+    /// What an agent's CLI started in sessions of its own is found by <see cref="ProcessMark"/>, which a shell's has not.
     /// Those are looked for again until none is left, as one may start another meanwhile; exits 1 when some outlast that.
     /// </summary>
     internal const string EndTerminalScript = $$"""
@@ -148,32 +173,25 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             while pgrep -s "$sid" >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i+1)); done
             pkill -KILL -s "$sid" 2>/dev/null
         fi
-        pass=0
-        while [ "$pass" -lt 50 ]; do
-            left=
-            for e in /proc/[0-9]*/environ; do
-                tr '\0' '\n' 2>/dev/null < "$e" | grep -qxF "{{AgentTerminalMark.Variable}}=$1" || continue
-                p=${e%/environ}
-                kill -s KILL "${p#/proc/}" 2>/dev/null
-                left="$left ${p#/proc/}"
-            done
-            [ -n "$left" ] || exit 0
-            sleep 0.1; pass=$((pass+1))
-        done
-        echo "processes still running:$left" >&2
-        exit 1
+        {{EndMarkedScript}}
         """;
 
-    private const string KillCommandScript = $$"""
+    /// <summary>Ends the process group of the command <c>$1</c>, and with <c>$2</c> what carries its <see cref="ProcessMark"/>, which outlives the command itself.</summary>
+    internal const string KillCommandScript = $$"""
         f={{RunPaths.ProcessDirectory}}/$1
-        [ -f "$f" ] || exit 0
-        pid=$(cat -- "$f"); rm -f -- "$f"
-        case "$pid" in ''|*[!0-9]*) exit 0 ;; esac
-        kill -s TERM -- "-$pid" 2>/dev/null
-        i=0
-        while kill -0 -- "-$pid" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
-        kill -s KILL -- "-$pid" 2>/dev/null
-        exit 0
+        [ -z "$2" ] || { mkdir -p -- "${f%/*}" 2>/dev/null && : > "$f.end"; }
+        pid=
+        if [ -f "$f" ]; then pid=$(cat -- "$f"); rm -f -- "$f"; fi
+        case "$pid" in *[!0-9]*) pid= ;; esac
+        if [ -n "$pid" ]; then
+            rm -f -- "$f.end"
+            kill -s TERM -- "-$pid" 2>/dev/null
+            i=0
+            while kill -0 -- "-$pid" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+            kill -s KILL -- "-$pid" 2>/dev/null
+        fi
+        [ -n "$2" ] || exit 0
+        {{EndMarkedScript}}
         """;
 
     internal const string KillAllScript = $$"""
@@ -1070,18 +1088,30 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         // Only a command started for the run itself is one KillAllAsync ends; a preview service, which has no owner, outlives a retry.
         // A process launched in mode Off is told by its name.
         var id = $"{(command.OwnerId != Guid.Empty ? command.OwnerId.ToString("N") : UnownedGroup(command.RunIn))}/{(hold is not null ? OffPrefix : "")}{Guid.NewGuid():N}";
+        if (command.MarkProcesses) launch.Environment[ProcessMark.Variable] = id;
         var (execEnvironment, envFile) = await DeliverEnvironmentAsync(owner, id, launch.Environment, ct);
         var wrapped = new List<string> { "/bin/sh", "-c", CommandWrapper, "sh", directory, id, envFile, launch.PathPrefix, launch.FileName };
         wrapped.AddRange(launch.Arguments);
-        var exec = await OpenExecOrRemoveFileAsync(owner, wrapped, execEnvironment, envFile, stdin: psi.RedirectStandardInput, tty: false, ct);
-        var process = new ExecRunProcess(exec, Noun, id, psi.RedirectStandardInput, (commandId, token) => KillCommandAsync(owner, commandId, token),
+        IExecStream exec;
+        try
+        {
+            exec = await OpenExecOrRemoveFileAsync(owner, wrapped, execEnvironment, envFile, stdin: psi.RedirectStandardInput, tty: false, ct);
+        }
+        catch when (command.MarkProcesses)
+        {
+            // The engine may have started it before the open was cancelled or lost, and there is no process for the caller to kill.
+            await TryKillCommandAsync(owner, id);
+            throw;
+        }
+        var process = new ExecRunProcess(exec, Noun, id, psi.RedirectStandardInput, (commandId, token) => KillCommandAsync(owner, commandId, command.MarkProcesses, token),
             readOnce.Count == 0 ? null : () => RemoveStagedAsync(owner, readOnce),
             owner.Chat ? null : (since, ct) => GetTerminationAsync(owner.Id, since, ct),
             hold is null ? null : () =>
             {
                 try { hold.Dispose(); }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { Logger?.LogWarning(ex, "A launch's direct route could not be released in the run's {Noun}", Noun); }
-            });
+            },
+            command.MarkProcesses);
         launch.HandOver();
         return process;
     }
@@ -1336,8 +1366,26 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         return (rewrittenArguments, rewrittenEnvironment, readOnce, RewritePath(Rewrite(merged.PathPrefix)));
     }
 
-    private async Task<bool> KillCommandAsync(ExecOwner owner, string commandId, CancellationToken ct)
-        => (await RunScriptAsync(owner, KillCommandScript, [commandId], ct)).Success;
+    // Null once the command is gone, else why that is not known.
+    private async Task<string?> KillCommandAsync(ExecOwner owner, string commandId, bool marked, CancellationToken ct)
+    {
+        var result = await RunScriptAsync(owner, KillCommandScript, [commandId, marked ? "marked" : ""], ct);
+        return result.Success ? null : $"the {Noun} did not confirm that the command was gone: {result.StdErr.Trim()}";
+    }
+
+    private async Task TryKillCommandAsync(ExecOwner owner, string commandId)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            if (await KillCommandAsync(owner, commandId, marked: true, limit.Token) is { } failure)
+                Logger?.LogWarning("A command that could not be started in the run's {Noun} may still run: {Failure}", Noun, failure);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Logger?.LogWarning(ex, "A command that could not be started in the run's {Noun} may still run", Noun);
+        }
+    }
 
     /// <summary>The run or chat this host holds under <paramref name="ownerId"/>, or null when it holds neither.</summary>
     public async Task<ExecOwner?> HeldOwnerAsync(Guid ownerId, CancellationToken ct = default)
@@ -1411,7 +1459,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         // Recorded in the owner's process directory, which KillAllAsync reads. That runs when a halted node is resumed or
         // retried, not at startup: until then, a terminal that outlived its ILD keeps running.
         var session = $"{command.OwnerId:N}/terminal-{Guid.NewGuid():N}";
-        environment[AgentTerminalMark.Variable] = session;
+        environment[ProcessMark.Variable] = session;
         var pty = await OpenPtyAsync(owner, command.Start.WorkingDirectory, session, environment, launch.PathPrefix, launch.FileName, launch.Arguments, launch.Hold, cols, rows, ct);
         var terminal = new AgentTerminal(pty, async () =>
         {
@@ -1440,11 +1488,11 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         catch
         {
             // The engine may have started it before the open was cancelled or lost.
-            await TryEndTerminalAsync(owner, session, variables.ContainsKey(AgentTerminalMark.Variable) ? LogLevel.Warning : LogLevel.Debug);
+            await TryEndTerminalAsync(owner, session, variables.ContainsKey(ProcessMark.Variable) ? LogLevel.Warning : LogLevel.Debug);
             throw;
         }
         // What outlives an agent's terminal holds its token and may still write in the worktree, so its caller is told.
-        Func<Task> end = variables.ContainsKey(AgentTerminalMark.Variable)
+        Func<Task> end = variables.ContainsKey(ProcessMark.Variable)
             ? () => EndTerminalAsync(owner, session)
             : () => TryEndTerminalAsync(owner, session, LogLevel.Debug);
         var pty = new ExecPty(exec, hold is null ? null : hold.Dispose, end);
@@ -1515,7 +1563,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         catch (Exception ex) when (ex is OperationCanceledException && ct.IsCancellationRequested || ex is ReadLimitExceededException)
         {
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            try { await KillCommandAsync(owner, id, limit.Token); }
+            try { await KillCommandAsync(owner, id, marked: false, limit.Token); }
             catch (Exception killFailure) when (killFailure is not OutOfMemoryException) { Logger?.LogWarning(killFailure, "A tool in the run's {Noun} that was stopped could not be killed", Noun); }
             throw;
         }

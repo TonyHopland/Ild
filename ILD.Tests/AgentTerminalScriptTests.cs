@@ -31,7 +31,7 @@ public sealed class AgentTerminalScriptTests : IDisposable
             var psi = new ProcessStartInfo("setsid");
             psi.ArgumentList.Add("sleep");
             psi.ArgumentList.Add("300");
-            psi.Environment[AgentTerminalMark.Variable] = mark;
+            psi.Environment[ProcessMark.Variable] = mark;
             return Process.Start(psi)!;
         }
         var run = Guid.NewGuid().ToString("N");
@@ -62,7 +62,7 @@ public sealed class AgentTerminalScriptTests : IDisposable
         var tr = Path.Combine(_directory, "tr");
         File.WriteAllText(tr, $"""
             #!/bin/sh
-            if [ ! -e {late} ]; then {AgentTerminalMark.Variable}={mark} setsid sleep 300 > /dev/null 2>&1 & echo $! > {late}; fi
+            if [ ! -e {late} ]; then {ProcessMark.Variable}={mark} setsid sleep 300 > /dev/null 2>&1 & echo $! > {late}; fi
             PATH=/usr/bin:/bin exec tr "$@"
             """);
         File.SetUnixFileMode(tr, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -71,7 +71,7 @@ public sealed class AgentTerminalScriptTests : IDisposable
         var psi = new ProcessStartInfo("setsid");
         psi.ArgumentList.Add("sleep");
         psi.ArgumentList.Add("300");
-        psi.Environment[AgentTerminalMark.Variable] = mark;
+        psi.Environment[ProcessMark.Variable] = mark;
         using var first = Process.Start(psi)!;
 
         await RunAsync("sh", $"PATH={_directory}:$PATH\n" + ExecRunHost.EndTerminalScript, mark);
@@ -86,6 +86,42 @@ public sealed class AgentTerminalScriptTests : IDisposable
         {
             if (File.Exists(stat) && !File.ReadAllText(stat).Contains(") Z ")) Process.GetProcessById(int.Parse(File.ReadAllText(late))).Kill();
         }
+    }
+
+    [Fact]
+    public async Task Killing_a_marked_command_that_has_exited_ends_what_it_left_in_a_process_group_of_its_own()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        const string command = "run/command-1";
+        var psi = new ProcessStartInfo("setsid");
+        psi.ArgumentList.Add("sleep");
+        psi.ArgumentList.Add("300");
+        psi.Environment[ProcessMark.Variable] = command;
+        using var left = Process.Start(psi)!;
+
+        try
+        {
+            await RunAsync("sh", ExecRunHost.KillCommandScript, command, "marked");
+
+            await left.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            if (!left.HasExited) left.Kill();
+        }
+    }
+
+    [Fact]
+    public async Task A_marked_command_killed_while_it_is_still_setting_up_starts_nothing()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        await RunAsync("sh", ExecRunHost.KillCommandScript, "run/command-1", "marked");
+        await RunAsync("sh", ExecRunHost.CommandWrapper, _directory, "run/command-1", "", "", "touch", "started");
+        Assert.False(File.Exists(Path.Combine(_directory, "started")));
+
+        await RunAsync("sh", ExecRunHost.CommandWrapper, _directory, "run/command-2", "", "", "touch", "started");
+        Assert.True(File.Exists(Path.Combine(_directory, "started")));
     }
 
     [Theory]

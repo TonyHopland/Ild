@@ -15,7 +15,7 @@ public sealed class LocalRunHostAgentTerminalTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
-    private static bool Alive(int pid)
+    internal static bool Alive(int pid)
     {
         // A zombie has ended and only waits to be collected.
         try { return !File.ReadAllText($"/proc/{pid}/stat").Contains(") Z ", StringComparison.Ordinal); }
@@ -86,7 +86,7 @@ public sealed class LocalRunHostAgentTerminalTests : IDisposable
     {
         var (terminal, child) = await OpenAsync(Child);
         var mark = (await File.ReadAllTextAsync($"/proc/{child}/environ", TestContext.Current.CancellationToken))
-            .Split('\0').Single(e => e.StartsWith(AgentTerminalMark.Variable + "=", StringComparison.Ordinal)).Split('=')[1];
+            .Split('\0').Single(e => e.StartsWith(ProcessMark.Variable + "=", StringComparison.Ordinal)).Split('=')[1];
 
         // As a tree with a process of another user in it: the rest is ended and that one is not found again.
         var failed = Assert.Throws<IOException>(() => LocalRunHost.EndLocal(terminal.Pty, terminal.Pty.Pid, mark, hasProc: true, killTree: id =>

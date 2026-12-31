@@ -47,6 +47,8 @@ public class RunChecksTests : IDisposable
             ["failing"] = new { command = $"echo x >> {Quote("failing.count")}; echo broken >&2; exit 3" },
             ["gated"] = new { command = $"echo x >> {Quote("gated.count")}; while [ ! -f {Quote("go")} ]; do sleep 0.05; done; echo done" },
             ["hanging"] = new { command = $"echo $$ > {Quote("hanging.pid")}; echo x >> {Quote("hanging.count")}; exec sleep 600" },
+            // The subshell exits at once, so the child is in no tree of the check's, and setsid puts it in no group of it either.
+            ["serving"] = new { command = $"echo x >> {Quote("serving.count")}; [ -f {Quote("server.pid")} ] && exit 0; (setsid sleep 600 > /dev/null 2>&1 & echo $! > {Quote("server.pid")}); exec sleep 600" },
             ["hangs-after-first"] = new { command = $"n=$(cat {Quote("hangs-after-first.count")} 2>/dev/null | wc -l); echo x >> {Quote("hangs-after-first.count")}; if [ \"$n\" -ge 1 ]; then exec sleep 600; fi" },
             ["changes-once"] = new { command = $"echo x >> {Quote("changes-once.count")}; [ -f changed.txt ] || echo new > changed.txt" },
             ["changes-many"] = new { command = $"n=$(cat {Quote("changes-many.count")} 2>/dev/null | wc -l); echo x >> {Quote("changes-many.count")}; [ $n -eq 0 ] && exec sleep 600; for f in a01 a02 a03 a04 a05 a06 a07 a08 a09 a10 a11 zz; do echo x >> $f.txt; done" },
@@ -668,6 +670,30 @@ public class RunChecksTests : IDisposable
         Assert.Equal(CheckExecutionState.Passed, row.State);
         Assert.Equal(current, row.TreeHash);
         Assert.Equal(2, Count("gated"));
+    }
+
+    [Fact]
+    public async Task A_stopped_check_has_ended_what_it_started_in_a_process_group_of_its_own_before_it_runs_again()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var run = NewRun();
+        var checks = Service(treeWatch: QuickWatch);
+        await checks.StartAsync(run, "serving", ct: Ct);
+        var pidFile = Path.Combine(_outside, "server.pid");
+        await WaitForAsync(() => File.Exists(pidFile) && File.ReadAllText(pidFile).EndsWith('\n'));
+        var server = int.Parse(File.ReadAllText(pidFile));
+
+        try
+        {
+            Commit("src/code.txt", "moved\n");
+
+            await WaitForAsync(() => Count("serving") == 2);
+            Assert.False(LocalRunHostAgentTerminalTests.Alive(server));
+        }
+        finally
+        {
+            if (LocalRunHostAgentTerminalTests.Alive(server)) Process.GetProcessById(server).Kill();
+        }
     }
 
     [Fact]

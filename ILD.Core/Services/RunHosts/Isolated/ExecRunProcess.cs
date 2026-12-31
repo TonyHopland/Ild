@@ -12,7 +12,8 @@ internal sealed class ExecRunProcess : IRunProcess
 
     private readonly IExecStream _exec;
     private readonly string _where;
-    private readonly Func<string, CancellationToken, Task<bool>> _kill;
+    private readonly Func<string, CancellationToken, Task<string?>> _kill;
+    private readonly bool _marked;
     private readonly ByteChannelStream _stdout = new();
     private readonly ByteChannelStream _stderr = new();
     private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -26,8 +27,11 @@ internal sealed class ExecRunProcess : IRunProcess
 
     /// <param name="onExit">Called once the command has ended, whatever way it did.</param>
     /// <param name="release">Called, before the exit is reported, to give back what the command held for others to find free once it has ended.</param>
-    public ExecRunProcess(IExecStream exec, string where, string commandId, bool redirectInput, Func<string, CancellationToken, Task<bool>> kill, Func<Task>? onExit = null, Func<DateTimeOffset, CancellationToken, Task<RunTermination?>>? readTermination = null, Action? release = null)
+    /// <param name="kill">Returns null once the command is gone, else why that is not known.</param>
+    /// <param name="marked">The command may leave processes running after it exits, which a kill still has to end.</param>
+    public ExecRunProcess(IExecStream exec, string where, string commandId, bool redirectInput, Func<string, CancellationToken, Task<string?>> kill, Func<Task>? onExit = null, Func<DateTimeOffset, CancellationToken, Task<RunTermination?>>? readTermination = null, Action? release = null, bool marked = false)
     {
+        _marked = marked;
         _release = release;
         _onExit = onExit;
         _readTermination = readTermination;
@@ -64,19 +68,19 @@ internal sealed class ExecRunProcess : IRunProcess
     public bool TryKill(out string? failure)
     {
         failure = null;
-        if (HasExited) return true;
+        if (HasExited && !_marked) return true;
         _killRequested = true;
         try
         {
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            if (_kill(CommandId, limit.Token).GetAwaiter().GetResult()) return true;
-            failure = $"the {_where} did not confirm that the command was gone";
+            failure = _kill(CommandId, limit.Token).GetAwaiter().GetResult();
+            if (failure is null) return true;
         }
         catch (Exception ex)
         {
             failure = ex.Message;
         }
-        return HasExited;
+        return HasExited && !_marked;
     }
 
     private async Task PumpAsync()
