@@ -1021,7 +1021,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
 
         var launch = _api.Execs.Single(e => e.Tty);
         var session = launch.Command[launch.Command.ToList().IndexOf("claude") - 1];
-        Assert.Contains($"{AgentTerminalMark.Variable}={session}", launch.Env);
+        Assert.Contains($"{ProcessMark.Variable}={session}", launch.Env);
         await Assert.ThrowsAsync<IOException>(terminal.EndAsync);
         terminal.Pty.Dispose();
     }

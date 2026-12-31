@@ -469,14 +469,16 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
             if (e.Joined.Contains("long-job")) await hold.Task;
             else await e.ExitAsync(0);
         };
-        using var process = await _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "long-job"), _run), Ct);
-        var startedAs = Assert.Single(_host.Execs, e => e.Joined.Contains("long-job")).Command[5];
+        using var process = await _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "long-job"), _run) with { MarkProcesses = true }, Ct);
+        var started = Assert.Single(_host.Execs, e => e.Joined.Contains("long-job"));
+        var startedAs = started.Command[5];
+        Assert.Contains($"{ProcessMark.Variable}={startedAs}", started.Env);
 
         var killedOk = await Task.Run(() => process.TryKill(), Ct);
 
         Assert.True(killedOk);
         var kill = _host.Execs.Last();
-        Assert.Equal(startedAs, kill.Command[^1]);
+        Assert.Equal([startedAs, "marked"], kill.Command.TakeLast(2));
         Assert.Contains("kill -s TERM", kill.Command[5]);
         hold.SetResult();
     }

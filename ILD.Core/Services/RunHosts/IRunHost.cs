@@ -73,6 +73,12 @@ public sealed record RunCommand
     public Guid? RunIn { get; init; }
 
     /// <summary>
+    /// Start the command with a <see cref="ProcessMark"/> of its own, so <see cref="IRunProcess.TryKill()"/> also ends what left its
+    /// process tree or group, and what it left running after it exited.
+    /// </summary>
+    public bool MarkProcesses { get; init; }
+
+    /// <summary>
     /// The files in the agent read root that the caller wrote for this command and its arguments or environment point at.
     /// A host that cannot share ILD's disk with the command copies exactly these in; text is never searched for paths.
     /// </summary>

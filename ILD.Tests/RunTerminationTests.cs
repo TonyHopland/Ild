@@ -54,7 +54,7 @@ public sealed class RunTerminationTests
     private static async Task<(RunTermination? Termination, int Reads)> EndedWith(int? status, RunTermination? reported)
     {
         var reads = 0;
-        using var process = new ExecRunProcess(new StubExec(status), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true),
+        using var process = new ExecRunProcess(new StubExec(status), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult<string?>(null),
             readTermination: (_, _) => { reads++; return Task.FromResult(reported); });
         await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
         return (process.Termination, reads);
@@ -134,7 +134,7 @@ public sealed class RunTerminationTests
     [Fact]
     public async Task A_host_that_cannot_answer_leaves_the_command_as_it_ended()
     {
-        using var process = new ExecRunProcess(new StubExec(137), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult(true),
+        using var process = new ExecRunProcess(new StubExec(137), "pod", "owner/id", redirectInput: false, (_, _) => Task.FromResult<string?>(null),
             readTermination: (_, _) => throw new InvalidOperationException("unreachable"));
 
         await process.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);

@@ -6,12 +6,14 @@ namespace ILD.Core.Services.RunHosts.Local;
 internal sealed class LocalRunProcess : IRunProcess
 {
     private readonly Process _process;
+    private readonly string? _mark;
     private readonly Action<LocalRunProcess> _released;
     private int _released_;
 
-    public LocalRunProcess(Process process, Action<LocalRunProcess> released)
+    public LocalRunProcess(Process process, string? mark, Action<LocalRunProcess> released)
     {
         _process = process;
+        _mark = mark;
         _released = released;
     }
 
@@ -38,18 +40,18 @@ internal sealed class LocalRunProcess : IRunProcess
         try
         {
             _process.Kill(entireProcessTree: true);
-            return true;
         }
         catch (InvalidOperationException)
         {
             // Already exited — that is the outcome we wanted anyway.
-            return true;
         }
         catch (Exception ex)
         {
             failure = ex.Message;
-            return false;
         }
+        if (_mark is not null && LocalRunHost.EndMarked(_mark) is { } left)
+            failure = failure is null ? left : $"{failure}; {left}";
+        return failure is null;
     }
 
     public void Dispose()

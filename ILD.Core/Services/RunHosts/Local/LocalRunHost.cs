@@ -99,8 +99,11 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
 
     public async Task<IRunProcess> StartCommandAsync(RunCommand command, CancellationToken ct = default)
     {
-        var process = await StartAsync(Launch(command, _credentials), ct);
-        var tracked = new LocalRunProcess(process, Forget(command.OwnerId));
+        var psi = Launch(command, _credentials);
+        var mark = command.MarkProcesses ? Guid.NewGuid().ToString("N") : null;
+        if (mark is not null) psi.Environment[ProcessMark.Variable] = mark;
+        var process = await StartAsync(psi, ct);
+        var tracked = new LocalRunProcess(process, mark, Forget(command.OwnerId));
         if (command.OwnerId != Guid.Empty)
             _running.GetOrAdd(command.OwnerId, _ => new()).TryAdd(tracked, 0);
         return tracked;
@@ -219,7 +222,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
             environment[name] = value ?? "";
         environment["TERM"] = "xterm-256color";
         var mark = Guid.NewGuid().ToString("N");
-        environment[AgentTerminalMark.Variable] = mark;
+        environment[ProcessMark.Variable] = mark;
         RequireExecutable(psi);
 
         var pty = await PtyProvider.SpawnAsync(
@@ -284,25 +287,50 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
             while (IsRunning(cli) && waited.Elapsed < grace)
                 Thread.Sleep(20);
 
-            // Again until none is found, as one may start another while being looked for.
-            for (var pass = 0; ; pass++)
-            {
-                var left = Marked(mark);
-                if (left.Count == 0) break;
-                if (pass == 3)
-                {
-                    foreach (var id in left)
-                        failures.TryAdd(id, "still running");
-                    break;
-                }
-                foreach (var id in left)
-                    TryKill(id, killTree, failures);
-            }
+            EndMarked(mark, killTree, failures);
         }
 
         if (failures.Count > 0)
-            throw new IOException($"not all of the terminal's processes could be ended: {string.Join("; ", failures.Select(f => $"process {f.Key}: {f.Value}"))}");
+            throw new IOException($"not all of the terminal's processes could be ended: {Describe(failures)}");
     }
+
+    /// <summary>Ends what carries <paramref name="mark"/> (see <see cref="ProcessMark"/>). Null once none is left, else what could not be ended.</summary>
+    internal static string? EndMarked(string mark)
+    {
+        var failures = new Dictionary<int, string>();
+        EndMarked(mark, KillProcessTree, failures);
+        return failures.Count > 0 ? Describe(failures) : null;
+    }
+
+    private static void EndMarked(string mark, Action<int> killTree, Dictionary<int, string> failures)
+    {
+        var waited = Stopwatch.StartNew();
+        var empty = 0;
+        while (true)
+        {
+            var left = Marked(mark);
+            if (left.Count == 0)
+            {
+                if (++empty == 2) return;
+            }
+            else if (waited.Elapsed < KillGrace)
+            {
+                empty = 0;
+                foreach (var id in left)
+                    TryKill(id, killTree, failures);
+            }
+            else
+            {
+                foreach (var id in left)
+                    failures.TryAdd(id, "still running");
+                return;
+            }
+            Thread.Sleep(100);
+        }
+    }
+
+    private static string Describe(Dictionary<int, string> failures)
+        => string.Join("; ", failures.Select(f => $"process {f.Key}: {f.Value}"));
 
     private static bool HasExited(IPtyConnection pty, TimeSpan grace)
     {
@@ -344,7 +372,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     {
         var found = new List<int>();
         if (!Directory.Exists("/proc")) return found;
-        var entry = $"\0{AgentTerminalMark.Variable}={mark}\0";
+        var entry = $"\0{ProcessMark.Variable}={mark}\0";
         foreach (var directory in Directory.EnumerateDirectories("/proc"))
         {
             if (!int.TryParse(Path.GetFileName(directory), out var id)) continue;

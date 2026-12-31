@@ -362,6 +362,7 @@ public static class AgentWritableFiles
     {
         using var process = new LocalRunProcess(
             LocalShell.Start(script, arguments),
+            mark: null,
             static _ => { });
         return await AgentProcess.RunAsync(process, stdin, ct);
     }
