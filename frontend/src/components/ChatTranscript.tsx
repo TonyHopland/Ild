@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { memo, useEffect, type ReactNode } from "react";
 import MarkdownRenderer from "./MarkdownRenderer";
 import RequestCard from "./RequestCard";
 import { nextPendingRequest, placeChatRequests, type RequestPosition } from "./requestPlacement";
@@ -23,6 +23,23 @@ const settingChangeLine = (c: ChatSettingChange) => (
     {c.setting}: {c.oldValue} → {c.newValue} · <ShortTime at={c.at} />
   </div>
 );
+
+const Message = memo(function Message({ message }: { message: ChatMessage }) {
+  const isEvent = message.role === "event";
+  return (
+    <div
+      className={`chat-msg chat-msg-${message.role}`}
+      role={isEvent ? "note" : undefined}
+      aria-label={isEvent ? "System event" : undefined}
+    >
+      <div className="chat-msg-meta">
+        {SENDER[message.role]} · <ShortTime at={message.createdAt} />
+      </div>
+      <MarkdownRenderer content={message.content} className="chat-msg-content" />
+      {message.interrupted && <span className="chat-interrupted">interrupted</span>}
+    </div>
+  );
+});
 
 const HIGHLIGHT_MS = 2000;
 const highlightTimers = new WeakMap<HTMLElement, number>();
@@ -58,7 +75,7 @@ export interface RequestReveal {
  * Everything is one keyed list, so a card that moves to a new slot (its reply
  * landing) is moved rather than remounted, and keeps a decision in progress.
  */
-export default function ChatTranscript({
+function ChatTranscript({
   chatSessionId,
   messages,
   streaming,
@@ -130,21 +147,9 @@ export default function ChatTranscript({
     return due;
   };
   for (const m of messages) {
-    const isEvent = m.role === "event";
     entries.push(
       ...changesBefore(m.createdAt),
-      <div
-        key={`message:${m.id}`}
-        className={`chat-msg chat-msg-${m.role}`}
-        role={isEvent ? "note" : undefined}
-        aria-label={isEvent ? "System event" : undefined}
-      >
-        <div className="chat-msg-meta">
-          {SENDER[m.role]} · <ShortTime at={m.createdAt} />
-        </div>
-        <MarkdownRenderer content={m.content} className="chat-msg-content" />
-        {m.interrupted && <span className="chat-interrupted">interrupted</span>}
-      </div>,
+      <Message key={`message:${m.id}`} message={m} />,
       ...cards(afterMessage.get(m.id)),
     );
   }
@@ -159,3 +164,5 @@ export default function ChatTranscript({
   entries.push(...cards(tail));
   return <>{entries}</>;
 }
+
+export default memo(ChatTranscript);
