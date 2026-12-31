@@ -94,11 +94,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A line break in a transcript folder's name no longer stops its clean-up, or that of others.**
-- **Changing the log level now needs you to be signed in.**
-- **Kubernetes checkpoints now have the size limit and object check of a run's branch.**
-- **A webhook now only updates runs of repositories on the provider whose secret it was sent with.**
-- **Signing a session out now also closes its live updates and open terminals.**
 - **An SVG attachment opened in its own tab can no longer read your ILD sign-in.**
 - **A line break in a tool folder's name no longer stops the store's clean-up or the list in Settings → Tools.**
 - **Refreshing or leaving a page no longer writes errors to ILD's log.**
@@ -164,6 +159,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A forward stopped by a blacklist names the rule to remove, instead of an Allow that did nothing.**
 - **A work item with an empty tag no longer breaks the board; empty tags are dropped on save.**
 - **A run waiting on its pull request now goes on when a chat or external agent merges it.**
+
+### Security
+
+- **A line break in a transcript folder's name no longer stops its clean-up, or that of others.**
+- **Changing the log level now needs you to be signed in.**
+- **Kubernetes checkpoints now have the size limit and object check of a run's branch.**
+- **A webhook now only updates runs of repositories on the provider whose secret it was sent with.**
+- **Signing a session out now also closes its live updates and open terminals.**
 
 ### Upgrade notes
 
