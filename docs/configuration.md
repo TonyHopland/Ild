@@ -216,7 +216,7 @@ The waits run from 0 to 365 days and hold back only newer releases, not a first 
 
 ### Tools
 
-**Settings → Tools** lists tools every run and chat gets and ILD does not ship, such as Terraform, an Android SDK or a browser. The list is empty to begin with, and only a signed-in user changes it: no agent, run or repository does. ILD installs each entry into the [toolchain store](#run-toolchains), so it needs the store (containers or pods, `ILD_RUN_TOOLCHAINS` not `off`). Each is downloaded by your own ILD from whoever makes it, and updated there, without a new ILD image.
+**Settings → Tools** lists tools every run, chat and **Configure in CLI** terminal gets and ILD does not ship, such as Terraform, an Android SDK or a browser. The list is empty to begin with, and only a signed-in user changes it: no agent, run or repository does. ILD installs each entry into the [toolchain store](#run-toolchains), so it needs the store (containers or pods, `ILD_RUN_TOOLCHAINS` not `off`). Each is downloaded by your own ILD from whoever makes it, and updated there, without a new ILD image.
 
 An entry is one of two kinds:
 
@@ -231,7 +231,7 @@ An entry is one of two kinds:
 
 Exit **200** to say nothing is newer than the installed version, so that a large download is not repeated each day. Any other exit but 0 is a failed install.
 
-**In runs and chats** each tool is mounted read-only at `/opt/ild-user-tools/<name>`, and `/opt/ild-user-tools/<name>/current` is the tool's folder whatever its version, so a setting such as an MCP server's argument can name a file in it. Its programs are on `PATH` after the repository's tools, the agents and `$HOME/.local/bin`: a repository's own version of a tool wins, and so do its variables. A run keeps the version it started with. A chat container is made again, when nothing runs in it, to get a changed list. A tool that is not installed, or failed, never stops a run or chat from starting.
+**In runs, chats and Configure in CLI** each tool is mounted read-only at `/opt/ild-user-tools/<name>`, and `/opt/ild-user-tools/<name>/current` is the tool's folder whatever its version, so a setting such as an MCP server's argument can name a file in it. Its programs are on `PATH` after the repository's tools, the agents and `$HOME/.local/bin`: a repository's own version of a tool wins, and so do its variables. A run keeps the version it started with. A chat container is made again, when nothing runs in it, to get a changed list. A tool that is not installed, or failed, never stops a run, chat or **Configure in CLI** terminal from starting. The **Sign in** terminal does not get them.
 
 **Install and updates.** One installer at a time installs a tool, as the runner's user, with only the new version's zone writable (and the agents' zone read-only, for npm packages) and no ILD secrets. It downloads through the egress proxy under the **Installers** scope of Settings → Network, and logs there as `tool-<id>`; a refused download names the host to allow. An install may take an hour. With **Update automatically** on, each entry is looked at again once per `ILD_RUN_TOOLCHAINS_REFRESH`: a by-name entry under the section's wait like any loose spec, a script by running it again into a fresh folder. A failed or interrupted install leaves the installed version in use. **Update now** and **Retry** do the same at once, without the wait; an exact version still does not move, and a later automatic check never goes back to an older version. An update by hand that a restart of ILD interrupted is taken up again under the wait.
 

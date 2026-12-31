@@ -2292,8 +2292,9 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <summary>
     /// A terminal for a provider's login in a short-lived pod or container of the runner image of its own: the agent from the
     /// toolchain store (installed first if it is missing), a way out to the provider for the OAuth flow, and none of what a chat or
-    /// run has. It writes the credentials that the model gateway keeps from agents, so nothing else shares it. It goes when the
-    /// result is disposed, or on a failure to start.
+    /// run has. It writes the credentials that the model gateway keeps from agents, so nothing else shares it. With a
+    /// <paramref name="setup"/> it is a CLI opened to change its settings instead, which also has the tools listed in Settings.
+    /// It goes when the result is disposed, or on a failure to start.
     /// </summary>
     public async Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct, SignInSetup? setup = null)
     {
@@ -2314,7 +2315,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         {
             // Only the agent being signed in; none when there is none to install.
             var agents = agent is null ? (IReadOnlyList<RunAgent>)[] : Agents().Where(a => a.Agent.Key == agent.Key).ToList();
-            var tools = await Toolchains.EnvironmentAsync("The provider sign-in", new RunToolPlan([], []), agents, repositoryId: null, agentsZoneAlways: false, ct, listedTools: false);
+            var tools = await Toolchains.EnvironmentAsync("The provider sign-in", new RunToolPlan([], []), agents, repositoryId: null, agentsZoneAlways: false, ct, listedTools: setup is not null);
             await StartSignInAsync(name, id, tools, setup, ct);
             IReadOnlySet<string>? commands = null;
             if (setup is not null)

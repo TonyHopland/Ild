@@ -3119,7 +3119,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     [Fact]
     public async Task The_sign_in_container_has_the_default_network_the_store_read_only_and_nothing_of_a_chat_or_run()
     {
-        using var host = NewHost(Options(), [Claude]);
+        using var host = NewHost(Options(), [Claude], services: Listing(Listed("terraform")));
         AnswerInstaller(AgentNodeLine, ClaudeLine);
         string? seen = null;
         var answer = _api.OnExec;
@@ -3272,6 +3272,21 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         var env = container["Env"]!.AsArray().Select(e => e!.GetValue<string>()).ToList();
         Assert.Contains($"/.local/bin:/opt/ild-user-tools/terraform/current/bin:/opt/ild-tools/mise/installs/node/24/bin:", env.Single(e => e.StartsWith("PATH=", StringComparison.Ordinal)));
         Assert.Contains("TERRAFORM_HOME=/opt/ild-user-tools/terraform/current", env);
+    }
+
+    [Fact]
+    public async Task A_CLI_opened_to_change_its_settings_has_each_listed_tool_read_only_with_it_on_path()
+    {
+        var terraform = Listed("terraform");
+        using var host = NewHost(Options(), [Claude], services: Listing(terraform));
+        var setup = new SignInSetup(new Dictionary<string, string>(), [], new Dictionary<string, string?>(), Guid.NewGuid(), NetworkMode.Whitelist);
+
+        await using var terminal = await host.OpenSignInAsync(agent: null, "claude", [], 80, 24, TestContext.Current.CancellationToken, setup);
+
+        var container = _api.Container(SignInContainerOf(_api))!;
+        Assert.Contains($"{VolumeOf(terraform)}:/opt/ild-user-tools/terraform:ro", BindsOf(container));
+        Assert.Contains("/opt/ild-user-tools/terraform/current/bin", container["Env"]!.AsArray().Select(e => e!.GetValue<string>())
+            .Single(e => e.StartsWith("PATH=", StringComparison.Ordinal)));
     }
 
     [Fact]

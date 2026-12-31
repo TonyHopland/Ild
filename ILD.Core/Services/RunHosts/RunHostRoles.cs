@@ -378,7 +378,8 @@ public interface ISignInTerminalHost
     /// (installed first if the toolchain store lacks it) on its PATH. The container is removed when the result is disposed.
     /// </summary>
     /// <param name="setup">
-    /// For a CLI opened to change its settings: what it starts from. It then also reaches ILD, for the model gateway.
+    /// For a CLI opened to change its settings: what it starts from. It then also reaches ILD, for the model gateway, and has the
+    /// tools listed in Settings.
     /// </param>
     Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct, SignInSetup? setup = null);
 
