@@ -39,4 +39,8 @@
     <None Remove="data\runtime\**\*" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="..\frontend\public\ild.svg" LogicalName="ild.svg" />
+  </ItemGroup>
+
 </Project>
