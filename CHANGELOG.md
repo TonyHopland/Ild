@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A browser tab open on the WorkItem Server shows ILD's icon.**
 - **A chat can follow the work items it created at scope Own, and its settings list all of them.**
 - **PR details lists the comments waiting for your approval, with a button to each one.**
 - **Pick a light or dark theme, or your own colours, in Settings → User; it follows you everywhere.**

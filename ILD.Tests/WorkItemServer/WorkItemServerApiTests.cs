@@ -46,6 +46,16 @@ public sealed class WorkItemServerApiTests : IClassFixture<WorkItemServerApiTest
     private sealed record HealthBody(string Status, string Version);
 
     [Fact]
+    public async Task The_icon_is_served_without_a_key()
+    {
+        var c = _factory.CreateClient();
+        var resp = await c.GetAsync("/favicon.ico", TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal("image/svg+xml", resp.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(TimeSpan.FromDays(1), resp.Headers.CacheControl?.MaxAge);
+    }
+
+    [Fact]
     public async Task Unauthenticated_requests_return_401()
     {
         var c = _factory.CreateClient();

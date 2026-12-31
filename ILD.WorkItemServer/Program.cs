@@ -132,6 +132,12 @@ public sealed class WorkItemServerProgram
         var version = typeof(WorkItemServerProgram).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
         app.MapGet("/health", () => Results.Ok(new { status = "ok", version }));
+        // Short-circuited: a browser asks for this by itself and has no key to send.
+        app.MapGet("/favicon.ico", (HttpContext ctx) =>
+        {
+            ctx.Response.Headers.CacheControl = "public, max-age=86400";
+            return Results.Stream(typeof(WorkItemServerProgram).Assembly.GetManifestResourceStream("ild.svg")!, "image/svg+xml");
+        }).ShortCircuit();
         // A proxy answers 404 too while this server is down: ILD takes one for "no such item" only with this on it.
         app.Use((ctx, next) =>
         {
