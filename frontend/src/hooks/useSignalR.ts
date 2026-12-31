@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import * as signalR from "@microsoft/signalr";
 import type { TypedSignalRMessage } from "../types/signalr";
 import { authService } from "../services/auth";
+import { AUTH_UNAUTHORIZED_EVENT } from "../services/api";
 
 type MessageHandler<E extends string = string> = (message: TypedSignalRMessage<E>) => void;
 
@@ -14,6 +15,26 @@ const retryDelay = (previousRetryCount: number) =>
 const reconnectPolicy: signalR.IRetryPolicy = {
   nextRetryDelayInMilliseconds: ({ previousRetryCount }) => retryDelay(previousRetryCount),
 };
+
+/**
+ * The library keeps the status of a refused negotiate only in an error's text, and tells nothing of why an automatic
+ * reconnect failed, so a 401 is seen on the request itself.
+ */
+class SessionHttpClient extends signalR.DefaultHttpClient {
+  private readonly refused: () => void;
+
+  constructor(refused: () => void) {
+    super({ log: () => {} });
+    this.refused = refused;
+  }
+
+  override send(request: signalR.HttpRequest): Promise<signalR.HttpResponse> {
+    return super.send(request).catch((error: unknown) => {
+      if (error instanceof signalR.HttpError && error.statusCode === 401) this.refused();
+      throw error;
+    });
+  }
+}
 
 /** One hub connection as a component sees it; hooks that listen on one can be handed it. */
 export type SignalRConnection = ReturnType<typeof useSignalR>;
@@ -69,10 +90,25 @@ export function useSignalR(hubUrl: string | null) {
   useEffect(() => {
     if (!token || !hubUrl) return;
 
+    let stopped = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    // Stops for good: the next connection is made for the next token.
+    const halt = () => {
+      stopped = true;
+      clearTimeout(retryTimer);
+      return connection.stop();
+    };
+
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(hubUrl, {
         // Read the token dynamically so reconnects use the latest value.
         accessTokenFactory: () => authService.getToken() ?? "",
+        httpClient: new SessionHttpClient(() => {
+          if (stopped) return;
+          void halt();
+          window.dispatchEvent(new CustomEvent(AUTH_UNAUTHORIZED_EVENT));
+        }),
       })
       .withAutomaticReconnect(reconnectPolicy)
       .configureLogging({ log: () => {} })
@@ -93,10 +129,8 @@ export function useSignalR(hubUrl: string | null) {
       );
     };
 
-    let stopped = false;
     let starting = false;
     let attempt = 0;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
     const scheduleStart = () => {
       clearTimeout(retryTimer);
@@ -174,14 +208,15 @@ export function useSignalR(hubUrl: string | null) {
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("online", startNow);
 
+    const offSigningOut = authService.onSigningOut(halt);
+
     void start();
 
     return () => {
-      stopped = true;
-      clearTimeout(retryTimer);
+      offSigningOut();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("online", startNow);
-      void connection.stop();
+      void halt();
       connectionRef.current = null;
       dispatchersRef.current = new Set();
     };

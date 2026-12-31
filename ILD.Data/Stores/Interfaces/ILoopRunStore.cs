@@ -25,7 +25,7 @@ public interface ILoopRunStore
 
     /// <summary>Every session row of the run's agent terminals, those with nothing used included.</summary>
     Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalSessionsAsync(Guid runId);
-    Task<LoopRun?> GetByPrUrlAsync(string prUrl);
+    Task<IReadOnlyList<LoopRun>> GetAllByPrUrlAsync(string prUrl);
 
     /// <summary>
     /// The most recent run whose isolated worktree is at <paramref name="worktreePath"/>.

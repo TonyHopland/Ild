@@ -51,6 +51,7 @@ public class PrSyncServiceWebhookTests
             {
                 Id = Guid.NewGuid(),
                 WorkItemId = "wi-1",
+                RepositoryId = WebhookOwner.RepositoryId,
                 PrUrl = PrUrl,
                 CurrentNodeId = loopNodeId,
             };
@@ -62,7 +63,7 @@ public class PrSyncServiceWebhookTests
                 Status = LoopRunNodeStatus.WaitingHuman,
             };
             Engine.RunsSignalSources(Runs.Object, Run);
-            Runs.Setup(s => s.GetByPrUrlAsync(PrUrl)).ReturnsAsync(Run);
+            Runs.Setup(s => s.GetAllByPrUrlAsync(PrUrl)).ReturnsAsync([Run]);
             Runs.Setup(s => s.GetActiveByWorkItemAsync(Run.WorkItemId)).ReturnsAsync(Run);
             Runs.Setup(s => s.GetRunNodeAsync(Run.Id, loopNodeId)).ReturnsAsync(RunNode);
             Runs.Setup(s => s.GetEdgesForNodeIdsAsync(It.IsAny<IReadOnlyList<Guid>>()))
@@ -91,7 +92,7 @@ public class PrSyncServiceWebhookTests
         }
 
         public PrSyncService Build() => new(
-            Runs.Object, Events.Object, WorkItems.Object, Engine.Object, Poller.Object, TestActors.Instance, Holds,
+            Runs.Object, WebhookOwner.Store, Events.Object, WorkItems.Object, Engine.Object, Poller.Object, TestActors.Instance, Holds,
             new ServiceCollection().AddScoped<IPrSyncService>(_ => Build()).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), claims: Claims);
 
         public FakeClaims Claims { get; } = new();
@@ -99,7 +100,7 @@ public class PrSyncServiceWebhookTests
         public AgentTerminalHolds Holds { get; } = new();
 
         public Task HandleAsync(string eventName, string? comment = null, string? state = null)
-            => Build().HandleWebhookAsync(new WebhookPayload(eventName, "repo-1", "7", PrUrl, comment, state));
+            => Build().HandleWebhookAsync(new WebhookPayload(eventName, "repo-1", "7", PrUrl, comment, state), WebhookOwner.SignedBy);
 
         public void VerifySignalled(string edgeName)
             => Engine.Verify(e => e.SignalNodeResultAsync(Run.Id, RunNode.Id,
@@ -235,10 +236,10 @@ public class PrSyncServiceWebhookTests
     public async Task A_webhook_for_a_pull_request_no_run_owns_wakes_nothing()
     {
         var h = new Harness(LoopOutputs.OnComment);
-        h.Runs.Setup(s => s.GetByPrUrlAsync(It.IsAny<string>())).ReturnsAsync((LoopRun?)null);
+        h.Runs.Setup(s => s.GetAllByPrUrlAsync(It.IsAny<string>())).ReturnsAsync([]);
 
         await h.Build().HandleWebhookAsync(
-            new WebhookPayload("issue_comment.created", "repo-1", "7", "https://github.com/team/repo/pull/999", "hello?", null));
+            new WebhookPayload("issue_comment.created", "repo-1", "7", "https://github.com/team/repo/pull/999", "hello?", null), WebhookOwner.SignedBy);
 
         h.Poller.Verify(p => p.Pulse(), Times.Never);
     }

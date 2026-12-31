@@ -40,15 +40,17 @@ public class AuthService : IAuthService
     private readonly IAppSettingStore _settings;
 
     private readonly BootstrapCredentials _bootstrap;
+    private readonly SessionConnections _connections;
 
     // Credentials stay env vars — they are secrets. Expiry lives in AppSettings
     // because it is a preference an operator changes from the Settings page
     // without restarting.
-    public AuthService(IAuthStore authStore, IAppSettingStore settings, BootstrapCredentials bootstrap)
+    public AuthService(IAuthStore authStore, IAppSettingStore settings, BootstrapCredentials bootstrap, SessionConnections connections)
     {
         _authStore = authStore;
         _settings = settings;
         _bootstrap = bootstrap;
+        _connections = connections;
     }
 
     public async Task<AuthResult> LoginAsync(
@@ -98,7 +100,7 @@ public class AuthService : IAuthService
     {
         var session = await GetLiveSessionAsync(sessionToken);
         if (session == null) return;
-        await _authStore.RevokeSessionAsync(session.UserId, session.Id, DateTime.UtcNow);
+        await RevokeAsync(session.UserId, session.Id);
     }
 
     public async Task<SessionIdentity?> AuthenticateSessionAsync(string sessionToken)
@@ -110,7 +112,7 @@ public class AuthService : IAuthService
         if (now - session.LastSeenAt >= LastSeenWriteInterval)
             await _authStore.TouchSessionAsync(session.Id, now);
 
-        return new SessionIdentity(session.User?.Username);
+        return new SessionIdentity(session.Id, session.User?.Username);
     }
 
     public async Task<IReadOnlyList<UserSessionInfo>> GetSessionsAsync(string sessionToken)
@@ -140,14 +142,24 @@ public class AuthService : IAuthService
     {
         var current = await GetLiveSessionAsync(sessionToken);
         if (current == null) return false;
-        return await _authStore.RevokeSessionAsync(current.UserId, sessionId, DateTime.UtcNow);
+        return await RevokeAsync(current.UserId, sessionId);
     }
 
     public async Task<int> RevokeOtherSessionsAsync(string sessionToken)
     {
         var current = await GetLiveSessionAsync(sessionToken);
         if (current == null) return 0;
-        return await _authStore.RevokeOtherSessionsAsync(current.UserId, current.Id, DateTime.UtcNow);
+        var revoked = await _authStore.RevokeOtherSessionsAsync(current.UserId, current.Id, DateTime.UtcNow);
+        foreach (var sessionId in revoked)
+            _connections.Close(sessionId);
+        return revoked.Count;
+    }
+
+    private async Task<bool> RevokeAsync(Guid userId, Guid sessionId)
+    {
+        if (!await _authStore.RevokeSessionAsync(userId, sessionId, DateTime.UtcNow)) return false;
+        _connections.Close(sessionId);
+        return true;
     }
 
     /// <summary>

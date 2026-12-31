@@ -7,9 +7,6 @@ namespace ILD.Api.Controllers;
 /// <summary>
 /// The tail of the process's own log, for the Logging settings page.
 ///
-/// Deliberately not an action on <see cref="LoggingController"/>: that class is
-/// [AllowAnonymous] so an operator who cannot sign in can still turn the level
-/// up, and a class-level AllowAnonymous cannot be tightened again per action.
 /// Log lines carry hostnames, tokens and user data, so reading them is left to
 /// the user-only fallback policy — see
 /// <see cref="ILD.Api.Authentication.IldAuthentication"/>.

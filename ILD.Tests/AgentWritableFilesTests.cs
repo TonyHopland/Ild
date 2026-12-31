@@ -239,6 +239,23 @@ public sealed class AgentWritableFilesTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteMeasuredAsync_deletes_and_counts_a_folder_with_a_line_break_in_its_name()
+    {
+        var folders = new[] { Path.Combine(_dir, "line\nbreak"), Path.Combine(_dir, "plain") };
+        foreach (var folder in folders)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, "session.jsonl"), new byte[64 * 1024]);
+        }
+
+        var (allGone, bytes) = await AgentWritableFiles.DeleteMeasuredAsync(folders, TestContext.Current.CancellationToken);
+
+        Assert.True(allGone);
+        Assert.All(folders, folder => Assert.False(Directory.Exists(folder)));
+        Assert.InRange(bytes, 128 * 1024, long.MaxValue);
+    }
+
+    [Fact]
     public async Task DeleteInSubdirectoriesAsync_removes_the_path_in_every_subdirectory_and_nothing_else()
     {
         var first = Path.Combine(_dir, "run-1");

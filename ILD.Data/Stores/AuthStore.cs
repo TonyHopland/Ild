@@ -57,17 +57,17 @@ public class AuthStore : IAuthStore
         return true;
     }
 
-    public async Task<int> RevokeOtherSessionsAsync(Guid userId, Guid keepSessionId, DateTime revokedAt)
+    public async Task<IReadOnlyList<Guid>> RevokeOtherSessionsAsync(Guid userId, Guid keepSessionId, DateTime revokedAt)
     {
         var others = await _db.UserSessions
             .Where(s => s.UserId == userId && s.Id != keepSessionId && s.RevokedAt == null)
             .ToListAsync();
-        if (others.Count == 0) return 0;
+        if (others.Count == 0) return [];
 
         foreach (var session in others)
             session.RevokedAt = revokedAt;
 
         await _db.SaveChangesAsync();
-        return others.Count;
+        return others.Select(s => s.Id).ToList();
     }
 }

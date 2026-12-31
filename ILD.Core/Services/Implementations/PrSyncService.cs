@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Remote;
 
 namespace ILD.Core.Services.Implementations;
@@ -15,6 +16,7 @@ namespace ILD.Core.Services.Implementations;
 public class PrSyncService : IPrSyncService
 {
     private readonly ILoopRunStore _loopRunStore;
+    private readonly IProviderStore _providers;
     private readonly IEventLogService _eventLog;
     private readonly IWorkItemManager _workItems;
     private readonly ILoopEngine _loopEngine;
@@ -28,6 +30,7 @@ public class PrSyncService : IPrSyncService
 
     public PrSyncService(
         ILoopRunStore loopRunStore,
+        IProviderStore providers,
         IEventLogService eventLog,
         IWorkItemManager workItems,
         ILoopEngine loopEngine,
@@ -42,6 +45,7 @@ public class PrSyncService : IPrSyncService
         _holds = holds;
         _scopes = scopes;
         _loopRunStore = loopRunStore;
+        _providers = providers;
         _eventLog = eventLog;
         _workItems = workItems;
         _loopEngine = loopEngine;
@@ -50,16 +54,16 @@ public class PrSyncService : IPrSyncService
         _logger = logger ?? NullLogger<PrSyncService>.Instance;
     }
 
-    public async Task HandleWebhookAsync(WebhookPayload payload)
+    public async Task HandleWebhookAsync(WebhookPayload payload, IReadOnlyCollection<Guid> providerIds)
     {
         if (payload == null || string.IsNullOrEmpty(payload.PullRequestUrl)) return;
-        var run = await _loopRunStore.GetByPrUrlAsync(payload.PullRequestUrl);
+        var run = await FindRunAsync(payload.PullRequestUrl, providerIds);
         if (run == null) return;
 
         using var advancing = _holds.TryAdvance(run.Id);
         if (advancing is null)
         {
-            _holds.WhenClosed(run.Id, () => _ = HandleLaterAsync(payload));
+            _holds.WhenClosed(run.Id, () => _ = HandleLaterAsync(payload, providerIds));
             return;
         }
 
@@ -117,6 +121,19 @@ public class PrSyncService : IPrSyncService
             _poller.Pulse();
     }
 
+    private async Task<LoopRun?> FindRunAsync(string prUrl, IReadOnlyCollection<Guid> providerIds)
+    {
+        foreach (var run in await _loopRunStore.GetAllByPrUrlAsync(prUrl))
+        {
+            if (await RunRepository.IdOfAsync(run, _workItems) is { } repositoryId
+                && await _providers.GetRepositoryByIdAsync(repositoryId) is { } repository
+                && providerIds.Contains(repository.RemoteProviderId))
+                return run;
+        }
+
+        return null;
+    }
+
     /// <summary>False when the item is another ILD's to finish. Throws when the server does not answer, so that the sender of the webhook sees it failed.</summary>
     private async Task<bool> MayFinishAsync(LoopRun run)
     {
@@ -126,12 +143,12 @@ public class PrSyncService : IPrSyncService
     }
 
     /// <summary>A webhook that arrived while the run's agent terminal was open, handled now that it has closed. Lost if ILD stops first.</summary>
-    private async Task HandleLaterAsync(WebhookPayload payload)
+    private async Task HandleLaterAsync(WebhookPayload payload, IReadOnlyCollection<Guid> providerIds)
     {
         try
         {
             using var scope = _scopes.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<IPrSyncService>().HandleWebhookAsync(payload);
+            await scope.ServiceProvider.GetRequiredService<IPrSyncService>().HandleWebhookAsync(payload, providerIds);
             _poller.Pulse();
         }
         catch (Exception ex)

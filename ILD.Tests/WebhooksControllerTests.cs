@@ -76,7 +76,7 @@ public class WebhooksControllerTests : IDisposable
         var result = await c.Forgejo();
 
         Assert.IsType<UnauthorizedResult>(result);
-        prSync.Verify(s => s.HandleWebhookAsync(It.IsAny<WebhookPayload>()), Times.Never);
+        prSync.Verify(s => s.HandleWebhookAsync(It.IsAny<WebhookPayload>(), It.IsAny<IReadOnlyCollection<Guid>>()), Times.Never);
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public class WebhooksControllerTests : IDisposable
         var result = await c.Forgejo();
 
         Assert.IsType<UnauthorizedResult>(result);
-        prSync.Verify(s => s.HandleWebhookAsync(It.IsAny<WebhookPayload>()), Times.Never);
+        prSync.Verify(s => s.HandleWebhookAsync(It.IsAny<WebhookPayload>(), It.IsAny<IReadOnlyCollection<Guid>>()), Times.Never);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public class WebhooksControllerTests : IDisposable
         var result = await c.Forgejo();
 
         Assert.IsType<OkResult>(result);
-        prSync.Verify(s => s.HandleWebhookAsync(It.IsAny<WebhookPayload>()), Times.Once);
+        prSync.Verify(s => s.HandleWebhookAsync(It.IsAny<WebhookPayload>(), It.IsAny<IReadOnlyCollection<Guid>>()), Times.Once);
     }
 
         [Fact]
@@ -149,7 +149,7 @@ public class WebhooksControllerTests : IDisposable
                         p.EventType == "pull_request.merged"
                         && p.PullRequestId == "7"
                         && p.PullRequestUrl == "https://github.com/team/repo/pull/7"
-                        && p.MergeStatus == "merged")), Times.Once);
+                        && p.MergeStatus == "merged"), It.IsAny<IReadOnlyCollection<Guid>>()), Times.Once);
         }
 
         [Fact]
@@ -187,7 +187,7 @@ public class WebhooksControllerTests : IDisposable
                         p.EventType == "pull_request.rejected"
                         && p.PullRequestUrl == "https://github.com/team/repo/pull/7"
                         && p.Comment == "needs work"
-                        && p.MergeStatus == "changes_requested")), Times.Once);
+                        && p.MergeStatus == "changes_requested"), It.IsAny<IReadOnlyCollection<Guid>>()), Times.Once);
         }
 
     private const string AzureMergedBody = """
@@ -233,7 +233,7 @@ public class WebhooksControllerTests : IDisposable
             p.EventType == "pull_request.merged"
             && p.PullRequestId == "7"
             && p.PullRequestUrl == "https://dev.azure.com/contoso/widgets/_git/app/pullrequest/7"
-            && p.MergeStatus == "merged")), Times.Once);
+            && p.MergeStatus == "merged"), It.IsAny<IReadOnlyCollection<Guid>>()), Times.Once);
     }
 
     [Theory]
@@ -257,7 +257,7 @@ public class WebhooksControllerTests : IDisposable
         var result = await c.AzureDevOps();
 
         Assert.IsType<UnauthorizedResult>(result);
-        prSync.Verify(s => s.HandleWebhookAsync(It.IsAny<WebhookPayload>()), Times.Never);
+        prSync.Verify(s => s.HandleWebhookAsync(It.IsAny<WebhookPayload>(), It.IsAny<IReadOnlyCollection<Guid>>()), Times.Never);
     }
 
     [Fact]
@@ -278,7 +278,7 @@ public class WebhooksControllerTests : IDisposable
         }, AzureMergedBody);
 
         Assert.IsType<UnauthorizedResult>(await c.AzureDevOps());
-        prSync.Verify(s => s.HandleWebhookAsync(It.IsAny<WebhookPayload>()), Times.Never);
+        prSync.Verify(s => s.HandleWebhookAsync(It.IsAny<WebhookPayload>(), It.IsAny<IReadOnlyCollection<Guid>>()), Times.Never);
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public class WebhooksControllerTests : IDisposable
 
         Assert.IsType<OkResult>(await c.AzureDevOps());
         prSync.Verify(s => s.HandleWebhookAsync(It.Is<WebhookPayload>(p =>
-            p.EventType == "pull_request.rejected" && p.MergeStatus == "closed")), Times.Once);
+            p.EventType == "pull_request.rejected" && p.MergeStatus == "closed"), It.IsAny<IReadOnlyCollection<Guid>>()), Times.Once);
     }
 
     [Fact]
@@ -337,7 +337,7 @@ public class WebhooksControllerTests : IDisposable
 
         Assert.IsType<OkResult>(await c.AzureDevOps());
         prSync.Verify(s => s.HandleWebhookAsync(It.Is<WebhookPayload>(p =>
-            p.EventType == "pull_request.comment" && p.Comment == "please rebase")), Times.Once);
+            p.EventType == "pull_request.comment" && p.Comment == "please rebase"), It.IsAny<IReadOnlyCollection<Guid>>()), Times.Once);
     }
 
     [Fact]
@@ -366,6 +366,6 @@ public class WebhooksControllerTests : IDisposable
 
         Assert.IsType<OkResult>(await c.AzureDevOps());
         prSync.Verify(s => s.HandleWebhookAsync(It.Is<WebhookPayload>(p =>
-            p.EventType == "pull_request.rejected" && p.MergeStatus == "changes_requested")), Times.Once);
+            p.EventType == "pull_request.rejected" && p.MergeStatus == "changes_requested"), It.IsAny<IReadOnlyCollection<Guid>>()), Times.Once);
     }
 }

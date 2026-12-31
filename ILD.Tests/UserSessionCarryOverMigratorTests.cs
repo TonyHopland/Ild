@@ -25,7 +25,7 @@ public class UserSessionCarryOverMigratorTests
 
         Assert.Equal(1, created);
 
-        var svc = new AuthService(db.Auth, db.Settings, new BootstrapCredentials(BootstrapCredentials.DefaultUsername, "secret"));
+        var svc = new AuthService(db.Auth, db.Settings, new BootstrapCredentials(BootstrapCredentials.DefaultUsername, "secret"), new SessionConnections());
         Assert.NotNull(await svc.AuthenticateSessionAsync("legacy-token-from-the-old-column"));
         Assert.Equal(user.Username, (await svc.AuthenticateSessionAsync("legacy-token-from-the-old-column"))?.Username);
     }

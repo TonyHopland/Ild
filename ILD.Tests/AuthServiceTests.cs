@@ -13,7 +13,7 @@ namespace ILD.Tests;
 public class AuthServiceTests
 {
     internal static AuthService Make(TestDb db, string password = "secret")
-        => new(db.Auth, db.Settings, new BootstrapCredentials(BootstrapCredentials.DefaultUsername, password));
+        => new(db.Auth, db.Settings, new BootstrapCredentials(BootstrapCredentials.DefaultUsername, password), new SessionConnections());
 
     internal static async Task<string> LoginAsync(AuthService svc, string? userAgent = null)
         => (await svc.LoginAsync("admin", "secret", userAgent)).SessionToken!;
@@ -177,7 +177,7 @@ public class AuthServiceTests
     }
 
     private static AuthService Make(IAuthStore store, TestDb db)
-        => new(store, db.Settings, new BootstrapCredentials(BootstrapCredentials.DefaultUsername, "secret"));
+        => new(store, db.Settings, new BootstrapCredentials(BootstrapCredentials.DefaultUsername, "secret"), new SessionConnections());
 
     [Fact]
     public async Task AuthenticateSession_reads_the_session_once_and_names_its_owner()

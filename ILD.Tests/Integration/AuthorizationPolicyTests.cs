@@ -306,24 +306,27 @@ public class AuthorizationPolicyTests(SharedApiFactory factory) : IClassFixture<
     }
 
     /// <summary>
-    /// Turning the level up is anonymous on purpose — an operator whose sign-in
-    /// is broken needs it — but what the process wrote is another matter: log
-    /// lines carry hostnames, tokens and user data, so reading them takes a
-    /// session. The two live on separate controllers because a class-level
-    /// [AllowAnonymous] cannot be tightened again per action.
+    /// The level is read without a sign-in, but changing it is a setting like any other, and what the process wrote carries
+    /// hostnames, tokens and user data, so reading that takes a session too.
     /// </summary>
     [Fact]
-    public async Task Reading_the_log_takes_a_session_while_the_level_stays_anonymous()
+    public async Task Changing_the_log_level_and_reading_the_log_take_a_session_while_reading_the_level_does_not()
     {
+        var ct = TestContext.Current.CancellationToken;
         var anonymous = factory.CreateClient();
-
-        Assert.Equal(HttpStatusCode.OK, (await anonymous.GetAsync("/api/v1/logging/level", TestContext.Current.CancellationToken)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/logging/entries", TestContext.Current.CancellationToken)).StatusCode);
-
+        var agent = factory.CreateClient();
+        agent.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", factory.Services.IssueAgentToken());
         var signedIn = await factory.CreateAuthenticatedClientAsync();
-        var entries = await signedIn.GetAsync("/api/v1/logging/entries?take=5", TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpStatusCode.OK, entries.StatusCode);
+        var current = await anonymous.GetFromJsonAsync<JsonElement>("/api/v1/logging/level", ct);
+        // Set to what it is, so that the host the class shares is left as it was.
+        var change = new { level = current.GetProperty("level").GetString() };
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PutAsJsonAsync("/api/v1/logging/level", change, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.PutAsJsonAsync("/api/v1/logging/level", change, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await signedIn.PutAsJsonAsync("/api/v1/logging/level", change, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/logging/entries", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await signedIn.GetAsync("/api/v1/logging/entries?take=5", ct)).StatusCode);
     }
 
     /// <summary>

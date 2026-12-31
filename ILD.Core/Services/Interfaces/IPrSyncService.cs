@@ -6,7 +6,8 @@ namespace ILD.Core.Services.Interfaces;
 
 public interface IPrSyncService
 {
-    Task HandleWebhookAsync(WebhookPayload payload);
+    /// <summary>Acts only on a run whose repository is on one of <paramref name="providerIds"/>, the providers the delivery proved itself to.</summary>
+    Task HandleWebhookAsync(WebhookPayload payload, IReadOnlyCollection<Guid> providerIds);
     Task<bool> IsPullRequestMergedAsync(string prUrl);
     Task SyncPullRequestCommentsAsync(string workItemId, string prUrl);
     Task RegisterWorkItemPrLinkAsync(string workItemId, string prUrl);

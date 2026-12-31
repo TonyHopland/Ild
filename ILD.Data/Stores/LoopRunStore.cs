@@ -74,8 +74,8 @@ public class LoopRunStore : ILoopRunStore
             .FirstOrDefaultAsync(r => r.Id == id);
     }
 
-    public async Task<LoopRun?> GetByPrUrlAsync(string prUrl)
-        => await (await OfThisServerAsync(_db.LoopRuns)).FirstOrDefaultAsync(r => r.PrUrl == prUrl);
+    public async Task<IReadOnlyList<LoopRun>> GetAllByPrUrlAsync(string prUrl)
+        => await (await OfThisServerAsync(_db.LoopRuns)).Where(r => r.PrUrl == prUrl).ToListAsync();
 
     public async Task<LoopRun?> GetByWorktreePathAsync(string worktreePath)
         => await _db.LoopRuns

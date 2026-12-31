@@ -62,7 +62,7 @@ A claim ends when its ILD is not heard from for 15 minutes, so an item stays `Ru
 
 **Webhook updates are not reaching ILD**
 
-The webhook routes take no ILD token: the git host proves itself with the provider's webhook secret alone, and a missing or mismatched secret is a 401. Set the same secret on the remote provider in ILD and in the git host's webhook settings, and remove any `?access_token=` from the webhook URL.
+The webhook routes take no ILD token: the git host proves itself with the provider's webhook secret alone, and a missing or mismatched secret is a 401. Set the same secret on the repository's own remote provider in ILD and in the git host's webhook settings (another provider's secret is answered, but updates nothing), and remove any `?access_token=` from the webhook URL.
 
 **Preview URLs are not reachable from the host**
 

@@ -78,8 +78,8 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
             container.Env.Where(e => e.Name.StartsWith("GIT_AUTHOR_", StringComparison.Ordinal) || e.Name.StartsWith("GIT_COMMITTER_", StringComparison.Ordinal))
                 .Select(e => $"{e.Name}={e.Value}").Order(StringComparer.Ordinal));
 
-    private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, IKubernetes? client = null)
-        => new(client ?? _api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, InstalledUserTools = services?.InstalledUserTools, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
+    private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, IKubernetes? client = null, RunReadLimits? readLimits = null)
+        => new(client ?? _api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, InstalledUserTools = services?.InstalledUserTools, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ReadLimits = readLimits ?? RunReadLimits.Default, ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
 
     private string WorkingDirectory => RunPaths.WorkingDirectory(_run);
 
@@ -2207,6 +2207,76 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.Equal(kept, GitOut(baseRepo, "rev-parse", $"refs/ild/runs/{_run:N}"));
         restoreExit = 0;
         Assert.Contains("restored from the last checkpoint", await _host.RecoverAsync(_run, ct));
+    }
+
+    [Theory]
+    // More than ILD_MAX_BUNDLE_MB.
+    [InlineData("head -c 2000000 /dev/urandom > \"$1/large.bin\"\n" + ExecRunHost.CheckpointScript, "larger than 1 MB")]
+    // A commit git's object check refuses.
+    [InlineData("""
+        cd -- "$1" && echo more > more.txt && git add -A || exit 1
+        c=$(printf 'tree %s\nparent %s\nauthor x 0 +0000\ncommitter x 0 +0000\n\nbad\n' "$(git write-tree)" "$(git rev-parse HEAD)" | git hash-object -t commit -w --literally --stdin) || exit 1
+        git update-ref refs/ild/checkpoint "$c" && git bundle create --quiet - refs/ild/checkpoint --not --remotes=origin
+        """, "missingEmail")]
+    // A commit whose files the bundle leaves out.
+    [InlineData("""
+        cd -- "$1" && echo more > more.txt && git add -A || exit 1
+        c=$(git commit-tree "$(git write-tree)" -p HEAD -m gap) || exit 1
+        printf '# v2 git bundle\n%s refs/ild/checkpoint\n\n' "$c" && echo "$c" | git pack-objects --quiet --stdout
+        """, "bad tree object")]
+    public async Task A_refused_checkpoint_keeps_the_earlier_one(string refused, string reason)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _host = NewHost(Options(), readLimits: new RunReadLimits { MaxBundleBytes = RunReadLimits.Megabyte });
+        var baseRepo = MakeBaseRepository();
+        var podClone = Path.Combine(_scratch, "pod");
+        Git(_scratch, "clone", "-q", baseRepo, podClone);
+        File.WriteAllText(Path.Combine(podClone, "new.txt"), "untracked");
+        var checkpoint = ExecRunHost.CheckpointScript;
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            if (e.Command.Contains(ExecRunHost.CheckpointScript))
+                await e.WriteStdoutBytesAsync(RunLocal(checkpoint, null, podClone).Out);
+            await e.ExitAsync(0);
+        };
+        await _host.CreateAsync(new RunEnvironmentRequest(_run, baseRepo, "ild/wi-1-run", Repo), ct);
+        Assert.True(await _host.CheckpointAsync(_run, ct));
+        var kept = GitOut(baseRepo, "rev-parse", $"refs/ild/runs/{_run:N}");
+
+        checkpoint = refused;
+
+        Assert.False(await _host.CheckpointAsync(_run, ct));
+        Assert.Equal(kept, GitOut(baseRepo, "rev-parse", $"refs/ild/runs/{_run:N}"));
+        Assert.Contains(_log.Warnings, w => w.Contains("checkpoint") && w.Contains(reason));
+    }
+
+    [Fact]
+    public async Task Checkpoints_leave_the_base_repository_to_gits_automatic_clean_up()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var baseRepo = MakeBaseRepository();
+        // Due at the second pack, and done before git returns.
+        Git(baseRepo, "config", "gc.autoPackLimit", "1");
+        Git(baseRepo, "config", "gc.autoDetach", "false");
+        var podClone = Path.Combine(_scratch, "pod");
+        Git(_scratch, "clone", "-q", baseRepo, podClone);
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin) await e.ReadStdinToEndAsync();
+            if (e.Command.Contains(ExecRunHost.CheckpointScript))
+                await e.WriteStdoutBytesAsync(RunLocal(ExecRunHost.CheckpointScript, null, podClone).Out);
+            await e.ExitAsync(0);
+        };
+        await _host.CreateAsync(new RunEnvironmentRequest(_run, baseRepo, "ild/wi-1-run", Repo), ct);
+
+        for (var i = 0; i < 4; i++)
+        {
+            File.WriteAllText(Path.Combine(podClone, "new.txt"), $"state {i}");
+            Assert.True(await _host.CheckpointAsync(_run, ct));
+        }
+
+        Assert.InRange(Directory.GetFiles(Path.Combine(baseRepo, ".git", "objects", "pack"), "*.pack").Length, 1, 2);
     }
 
     [Fact]

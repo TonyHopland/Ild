@@ -13,7 +13,7 @@ public class BootstrapCredentialsTests
 {
     private static AuthService Make(TestDb db, Dictionary<string, string?> variables)
         => new(db.Auth, db.Settings,
-            BootstrapCredentials.FromEnvironment(name => variables.TryGetValue(name, out var value) ? value : null));
+            BootstrapCredentials.FromEnvironment(name => variables.TryGetValue(name, out var value) ? value : null), new SessionConnections());
 
     [Theory]
     // ILD_USERNAME unset, blank or whitespace: the bootstrap user is "admin".

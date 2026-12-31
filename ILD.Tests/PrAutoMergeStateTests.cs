@@ -63,6 +63,7 @@ public class PrAutoMergeStateTests
             HumanFeedbackReason = HumanFeedbackReasons.PrAwaitingMerge,
             RecoveryPolicy = RecoveryPolicy.AutoResume,
             PrUrl = PrUrl,
+            RepositoryId = WebhookOwner.RepositoryId,
             CurrentNodeId = prNode.Id,
             StartedAt = DateTime.UtcNow,
             PrAutoMerge = state,
@@ -543,11 +544,11 @@ public class PrAutoMergeStateTests
         workItems.Setup(m => m.RecordMergeAsync("wi-1", seeded.Run.Id, PrUrl, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()))
             .Returns(() => new LoopRunStore(db.Fresh()).SetPrMergedAsync(seeded.Run.Id));
         var service = new PrSyncService(
-            new LoopRunStore(db.Fresh()), events.Object, workItems.Object, Mock.Of<ILoopEngine>(),
+            new LoopRunStore(db.Fresh()), WebhookOwner.Store, events.Object, workItems.Object, Mock.Of<ILoopEngine>(),
             Mock.Of<IPrStatusPoller>(), TestActors.Instance,
             new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
 
-        await service.HandleWebhookAsync(new WebhookPayload("pull_request.merged", "repo-1", "7", PrUrl, "looks good", "merged"));
+        await service.HandleWebhookAsync(new WebhookPayload("pull_request.merged", "repo-1", "7", PrUrl, "looks good", "merged"), WebhookOwner.SignedBy);
 
         var reread = await RereadAsync(db, seeded.Run.Id);
         Assert.True(reread.IsPrMerged);

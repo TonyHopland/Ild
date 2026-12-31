@@ -10,6 +10,7 @@ import { NodeType, EdgeType, RecoveryPolicy } from "../../types";
 const { builtFor } = vi.hoisted(() => ({ builtFor: [] as string[] }));
 
 vi.mock("@microsoft/signalr", () => ({
+  DefaultHttpClient: class {},
   HubConnectionBuilder: class {
     private url = "";
     withUrl(url: string) {

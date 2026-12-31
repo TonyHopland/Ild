@@ -52,19 +52,23 @@ public class WebhooksController : ControllerBase
             header => header.Value.ToString(),
             StringComparer.OrdinalIgnoreCase);
 
-        var secrets = await _db.RemoteProviders.AsNoTracking()
+        var providers = await _db.RemoteProviders.AsNoTracking()
             .Where(p => p.Type == adapter.ProviderType && p.WebhookSecret != null && p.WebhookSecret != "")
-            .Select(p => p.WebhookSecret!)
+            .Select(p => new { p.Id, p.WebhookSecret })
             .ToListAsync();
 
-        if (secrets.Count == 0 || !secrets.Any(secret => adapter.VerifyWebhookSignature(body, headers, secret)))
+        var signedBy = providers
+            .Where(p => adapter.VerifyWebhookSignature(body, headers, p.WebhookSecret!))
+            .Select(p => p.Id)
+            .ToList();
+        if (signedBy.Count == 0)
             return Unauthorized();
 
         var payload = adapter.ParseWebhookPayload(body, headers);
         if (payload == null)
             return Ok();
 
-        await _prSync.HandleWebhookAsync(payload);
+        await _prSync.HandleWebhookAsync(payload, signedBy);
         return Ok();
     }
 }
