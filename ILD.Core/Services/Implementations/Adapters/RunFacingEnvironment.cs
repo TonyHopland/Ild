@@ -6,7 +6,7 @@ namespace ILD.Core.Services.Implementations.Adapters;
 /// The environment a launch's config files are built from, with <c>ILD_API_URL</c> as the launch in
 /// <paramref name="workingDirectory"/> reaches ILD: the name its <c>NO_PROXY</c> carries, so the MCP server's calls go direct
 /// rather than through the egress proxy. <c>ILD_API_TOKEN</c> is the launch's own <paramref name="agentApiToken"/>, never
-/// whatever the process environment holds. <c>ILD_TOOL_GROUPS</c> is set only when the launch is a chat turn that lists tools of an actor permission or of the scope, to the comma-separated groups it lists.
+/// whatever the process environment holds. <c>ILD_TOOL_GROUPS</c> is set only when the launch is a chat turn that lists tools of an actor permission, to the comma-separated groups it lists.
 /// </summary>
 public sealed class RunFacingEnvironment(
     IProcessEnvironment inner, IPreviewHost host, string? workingDirectory, string? agentApiToken = null, string? toolGroups = null) : IProcessEnvironment

@@ -295,7 +295,7 @@ public sealed class ActorPolicyGrantTests : IDisposable
     {
         var every = new ActorPermissions
         {
-            CreateWorkItems = ActorPermissionState.Allow, EditWorkItems = ActorPermissionState.Allow, ManageRuns = ActorPermissionState.Ask, Scope = ActorScope.All,
+            CreateWorkItems = ActorPermissionState.Allow, EditWorkItems = ActorPermissionState.Allow, ManageRuns = ActorPermissionState.Ask,
         };
 
         Assert.Equal(ILD.McpServer.ExternalAgentTools.AllGroups.Order(), every.ToolGroups().Order());

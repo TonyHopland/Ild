@@ -54,7 +54,7 @@ public record AgentExecutionContext(
     Func<IReadOnlyList<RunBackgroundTask>, Task>? OnBackgroundTasks = null,
     // The files among AgentFiles that are programs (the check shim's wrappers), which a host that copies them into the run makes executable.
     IReadOnlyList<string>? AgentExecutables = null,
-    // The tool groups a chat turn lists, as comma-separated names, none when null or empty (ADR-0050): the actor permissions and scope that are
+    // The tool groups a chat turn lists, as comma-separated names, none when null or empty (ADR-0050): the actor permissions that are
     // not off. Only what is listed; every call is checked against the chat's permissions when it is made.
     string? ToolGroups = null,
     // The loop variables the node's prompt template uses, with their sizes, so a prompt too large to start the agent with can name

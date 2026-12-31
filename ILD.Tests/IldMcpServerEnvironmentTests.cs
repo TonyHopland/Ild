@@ -51,7 +51,7 @@ public sealed class IldMcpServerEnvironmentTests : IDisposable
     }
 
     [Theory]
-    [InlineData("control,follow", true)]
+    [InlineData("create,manage", true)]
     [InlineData("", false)]
     [InlineData(null, false)]
     public void Only_a_chat_turn_started_with_control_tools_tells_the_server_to_list_them(string? groups, bool told)
