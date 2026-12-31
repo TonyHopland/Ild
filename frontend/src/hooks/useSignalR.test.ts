@@ -634,6 +634,42 @@ describe("useSignalR and the end of its session", () => {
     fetchSpy.mockRestore();
   });
 
+  test("a sign-out is not held up by a hub that never stops", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("auth_token", "tok-1");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null));
+    stopMock.mockImplementationOnce(() => new Promise<void>(() => {}));
+    const { unmount } = renderHook(() => useSignalR("/hubs/test"));
+
+    const signedOut = authService.logout();
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await act(() => signedOut);
+    expect(authService.getToken()).toBeNull();
+    unmount();
+    fetchSpy.mockRestore();
+    vi.useRealTimers();
+  });
+
+  test("a connected hub refused with a 401 on its way back is stopped", async () => {
+    localStorage.setItem("auth_token", "tok-1");
+    const unauthorized = vi.fn();
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+    sendMock.mockRejectedValue(new signalR.HttpError("Unauthorized", 401));
+    const { unmount } = renderHook(() => useSignalR("/hubs/test"));
+    await act(flushPromises);
+    expect(stopMock).not.toHaveBeenCalled();
+
+    // The automatic reconnect negotiates again through the client; only stop() ends the library's retries.
+    await act(() => urlOptions.httpClient.send({}).catch(() => {}));
+
+    expect(stopMock).toHaveBeenCalledTimes(1);
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+    window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+    unmount();
+  });
+
   test("a hub refused with a 401 says the session is over and does not try again", async () => {
     vi.useFakeTimers();
     localStorage.setItem("auth_token", "tok-1");
