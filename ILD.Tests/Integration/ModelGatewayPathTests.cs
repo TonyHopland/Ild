@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using ILD.Core.Services.Implementations.ModelGateway;
+using ILD.Core.Services.Implementations.Network;
 using ILD.Data.Entities;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.AspNetCore.Builder;
@@ -45,7 +46,12 @@ public class ModelGatewayPathTests(ModelGatewayPathTests.Gateway gateway) : ICla
                 return context.Response.WriteAsync("upstream");
             });
             await _upstream.StartAsync(TestContext.Current.CancellationToken);
-            _factory = new ApiFactory(configureServices: services => services.AddSingleton<IModelCredentialSource>(_source));
+            // The gateway logs each request from a thread of its own, on the one connection a test saves its provider on.
+            _factory = new ApiFactory(configureServices: services =>
+            {
+                services.AddSingleton<IModelCredentialSource>(_source);
+                services.RemoveForwardedHostedService<NetworkLogRecorder>();
+            });
             _factory.UseKestrel(0);
             _factory.StartServer();
             Client = _factory.CreateDefaultClient();
