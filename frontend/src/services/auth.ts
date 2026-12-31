@@ -141,6 +141,7 @@ function listFilterParams(filter: WorkItemListFilter): URLSearchParams {
 }
 
 const tokenListeners = new Set<(token: string | null) => void>();
+const signingOutListeners = new Set<() => Promise<void>>();
 function notifyTokenListeners(token: string | null) {
   // Signed out: what the person was still saving in a chat's settings is neither shown to nor sent as the next one.
   if (token === null) resetChatSettingsWrites();
@@ -173,6 +174,8 @@ export const authService = {
   },
 
   logout: async (): Promise<void> => {
+    // The server closes this session's connections when told: one still open would reconnect with the ended token.
+    await Promise.allSettled([...signingOutListeners].map((stop) => stop()));
     try {
       await api.post("/auth/logout", {});
     } catch {
@@ -221,6 +224,14 @@ export const authService = {
     tokenListeners.add(cb);
     return () => {
       tokenListeners.delete(cb);
+    };
+  },
+
+  /** Run and awaited by `logout` before the server is told. Returns an unsubscribe function. */
+  onSigningOut: (stop: () => Promise<void>): (() => void) => {
+    signingOutListeners.add(stop);
+    return () => {
+      signingOutListeners.delete(stop);
     };
   },
 

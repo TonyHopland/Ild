@@ -49,7 +49,7 @@ internal static class AgentBundle
             await using var bundle = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             var (tip, prerequisites) = await ReadHeaderAsync(bundle, reference, ct);
             if (tip is null)
-                return (null, "the bundle does not hold the branch");
+                return (null, $"the bundle does not hold {reference}");
             foreach (var prerequisite in prerequisites)
             {
                 if (!(await git(["cat-file", "-e", $"{prerequisite}^{{commit}}"], null)).Success)

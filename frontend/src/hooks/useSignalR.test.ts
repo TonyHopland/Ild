@@ -13,6 +13,8 @@ const onreconnectingMock = vi.fn();
 const onreconnectedMock = vi.fn();
 const oncloseMock = vi.fn();
 const reconnectArgs: unknown[] = [];
+const sendMock = vi.fn();
+let urlOptions: { httpClient: { send: (request: object) => Promise<unknown> } };
 let connectionState = "Disconnected";
 // How each start() ends: resolves unless a test queues a failure or a hold.
 let startOutcomes: (() => Promise<void>)[] = [];
@@ -52,7 +54,8 @@ function fakeStart(): Promise<void> {
 vi.mock("@microsoft/signalr", () => {
   return {
     HubConnectionBuilder: class {
-      withUrl() {
+      withUrl(_url: string, options: typeof urlOptions) {
+        urlOptions = options;
         return this;
       }
       withAutomaticReconnect(policy?: unknown) {
@@ -66,6 +69,18 @@ vi.mock("@microsoft/signalr", () => {
         return fakeConnection;
       }
     },
+    DefaultHttpClient: class {
+      send(request: object) {
+        return sendMock(request);
+      }
+    },
+    HttpError: class extends Error {
+      statusCode: number;
+      constructor(message: string, statusCode: number) {
+        super(message);
+        this.statusCode = statusCode;
+      }
+    },
     HubConnectionState: {
       Disconnected: "Disconnected",
       Connecting: "Connecting",
@@ -76,8 +91,10 @@ vi.mock("@microsoft/signalr", () => {
   };
 });
 
+import * as signalR from "@microsoft/signalr";
 import { useSignalR } from "./useSignalR";
 import { authService } from "../services/auth";
+import { AUTH_UNAUTHORIZED_EVENT } from "../services/api";
 import { flushPromises } from "../test-support";
 
 beforeEach(() => {
@@ -592,4 +609,47 @@ describe("useSignalR after the hub has closed", () => {
       hook.unmount();
     },
   );
+});
+
+describe("useSignalR and the end of its session", () => {
+  test("a sign-out stops the connection before the server is told, with the token", async () => {
+    localStorage.setItem("auth_token", "tok-1");
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null));
+    let stopped = () => {};
+    stopMock.mockImplementationOnce(() => new Promise<void>((resolve) => (stopped = resolve)));
+    const { unmount } = renderHook(() => useSignalR("/hubs/test"));
+    await act(flushPromises);
+
+    const signedOut = authService.logout();
+    await act(flushPromises);
+    expect(stopMock).toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      stopped();
+      await signedOut;
+    });
+    expect(fetchSpy.mock.calls[0]?.[1]?.headers).toMatchObject({ Authorization: "Bearer tok-1" });
+    unmount();
+    fetchSpy.mockRestore();
+  });
+
+  test("a hub refused with a 401 says the session is over and does not try again", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("auth_token", "tok-1");
+    const unauthorized = vi.fn();
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+    sendMock.mockRejectedValue(new signalR.HttpError("Unauthorized", 401));
+    // As the library does: start() negotiates through the client it was given, and fails with it.
+    startOutcomes = [() => urlOptions.httpClient.send({}).then(() => {})];
+
+    const { unmount } = renderHook(() => useSignalR("/hubs/test"));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+    expect(startMock).toHaveBeenCalledTimes(1);
+    window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+    unmount();
+    vi.useRealTimers();
+  });
 });
