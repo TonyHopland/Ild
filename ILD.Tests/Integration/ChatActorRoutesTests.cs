@@ -643,7 +643,7 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
     }
 
     [Fact]
-    public async Task A_chat_whose_scope_is_its_own_items_cannot_follow_and_a_run_has_no_chat_to_follow_with()
+    public async Task A_chat_whose_scope_is_its_own_items_cannot_follow_another_item_and_a_run_has_no_chat_to_follow_with()
     {
         var id = await CreateOperatorItemAsync();
         var runToken = host.Factory.Services.IssueAgentToken(AgentTokenSource.Run, await SeedRunAsync(id));
@@ -673,6 +673,25 @@ public class ChatActorRoutesTests(ChatActorRoutesTests.Host host) : IClassFixtur
 
         Assert.Equal(HttpStatusCode.NoContent, (await host.Operator.DeleteAsync($"/api/v1/chat/{chat}/follows/{listed}", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.DeleteAsync($"/api/v1/chat/{chat}/follows/{listed}", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_owner_lists_the_work_items_their_chat_created_newest_first()
+    {
+        var chat = await SeedChatAsync(ActorScope.Own);
+        var older = await CreateChatItemAsync(TokenFor(chat));
+        var newer = await CreateChatItemAsync(TokenFor(chat));
+        await CreateChatItemAsync(TokenFor(await SeedChatAsync(ActorScope.Own)));
+        await CreateOperatorItemAsync();
+        var someoneElses = await SeedChatAsync(ActorScope.Own);
+        using (var scope = host.Factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().ChatSessions.Where(c => c.Id == chat)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.UserId, host.Factory.AdminUsername), Ct);
+
+        var listed = await ReadAsync(await host.Operator.GetAsync($"/api/v1/chat/{chat}/created-workitems", Ct));
+
+        Assert.Equal([newer, older], listed.EnumerateArray().Select(i => i.GetProperty("workItemId").GetString()));
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Operator.GetAsync($"/api/v1/chat/{someoneElses}/created-workitems", Ct)).StatusCode);
     }
 
     // ── the operator's permissions API ───────────────────────────────────────

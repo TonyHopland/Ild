@@ -85,6 +85,7 @@ function spyOnChatServices() {
       sendMessage: vi.spyOn(chatService, "sendMessage"),
       interrupt: vi.spyOn(chatService, "interrupt"),
       markRead: vi.spyOn(chatService, "markRead"),
+      createdWorkItems: vi.spyOn(chatService, "createdWorkItems"),
       rename: vi.spyOn(chatService, "rename"),
       setFavorite: vi.spyOn(chatService, "setFavorite"),
       updateSettings: vi.spyOn(chatService, "updateSettings"),

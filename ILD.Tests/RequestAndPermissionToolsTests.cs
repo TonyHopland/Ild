@@ -98,7 +98,7 @@ public class RequestAndPermissionToolsTests
         Assert.Equal("manage", decided["human_feedback_edge"]);
         Assert.DoesNotContain("set_global_variable", decided.Keys);
         Assert.DoesNotContain("change_loop_template", decided.Keys);
-        Assert.Equal("follow", decided["follow_workitem"]);
+        Assert.DoesNotContain("follow_workitem", decided.Keys);
         Assert.DoesNotContain("get_workitem", decided.Keys);
         Assert.DoesNotContain("get_permissions", decided.Keys);
         Assert.DoesNotContain("list_requests", decided.Keys);

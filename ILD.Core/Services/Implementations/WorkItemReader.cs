@@ -331,6 +331,7 @@ internal sealed class WorkItemReader
         if (query.Statuses is { Count: > 0 } statuses) filtered = filtered.Where(w => statuses.Contains(w.Status));
         if (query.RepositoryId.HasValue) filtered = filtered.Where(w => IsOf(w, query.RepositoryId.Value));
         if (query.CreatedByLoopRunId.HasValue) filtered = filtered.Where(w => creatorOf(w) == query.CreatedByLoopRunId.Value);
+        if (query.CreatedByChatSessionId.HasValue) filtered = filtered.Where(w => w.CreatedByChatSessionId == query.CreatedByChatSessionId.Value);
         var wanted = (query.Tags ?? Array.Empty<string>())
             .Where(t => !string.IsNullOrWhiteSpace(t))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);

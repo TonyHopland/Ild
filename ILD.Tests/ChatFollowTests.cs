@@ -174,15 +174,18 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
-    public async Task A_chat_with_its_scope_on_own_follows_nothing()
+    public async Task A_chat_with_its_scope_on_own_follows_an_item_it_created_is_woken_by_it_and_follows_no_other()
     {
         var chat = await SeedChatAsync(ActorScope.Own);
-        Item("WI-1");
+        Item("WI-own", createdByChat: chat);
+        Item("WI-other");
 
-        var result = await Follows().FollowAsync(chat, "WI-1", Ct);
+        Assert.True((await Follows().FollowAsync(chat, "WI-own", Ct)).Followed);
+        Assert.Equal(ChatFollowOutcome.NotCovered, (await Follows().FollowAsync(chat, "WI-other", Ct)).Outcome);
+        await Follows().RecordAsync(Parked("WI-own"), Ct);
 
-        Assert.Equal(ChatFollowOutcome.NotCovered, result.Outcome);
-        Assert.Empty(Followed(chat));
+        Assert.Equal(["WI-own"], Followed(chat));
+        Assert.Equal("WI-own", Assert.Single(WakeUps(chat)).WorkItemId);
     }
 
     [Fact]
@@ -567,20 +570,18 @@ public sealed class ChatFollowTests : IDisposable
     }
 
     [Fact]
-    public async Task A_drop_to_own_removes_every_follow_without_reading_the_items()
+    public async Task A_drop_to_own_keeps_only_the_follows_of_items_the_chat_created()
     {
         var chat = await SeedChatAsync(ActorScope.All);
-        Item("WI-1");
-        Item("WI-2");
-        await Follows().FollowAsync(chat, "WI-1", Ct);
-        await Follows().FollowAsync(chat, "WI-2", Ct);
+        Item("WI-own", createdByChat: chat);
+        Item("WI-other");
+        await Follows().FollowAsync(chat, "WI-own", Ct);
+        await Follows().FollowAsync(chat, "WI-other", Ct);
         await _db.Context.ChatSessions.Where(c => c.Id == chat).ExecuteUpdateAsync(s => s.SetProperty(c => c.Permissions.Scope, ActorScope.Own), Ct);
-        var workItems = new Mock<IWorkItemManager>(MockBehavior.Strict);
-        var service = new ChatFollowService(_db.Context, workItems.Object, Policy(_db.Context), _notifier.Object, NullLogger<ChatFollowService>.Instance);
 
-        Assert.Equal(2, await service.DropUncoveredAsync(chat, Ct));
+        Assert.Equal(1, await Follows().DropUncoveredAsync(chat, Ct));
 
-        Assert.Empty(Followed(chat));
+        Assert.Equal(["WI-own"], Followed(chat));
     }
 
     // ---- Delivery -----------------------------------------------------------------------------------------------------------

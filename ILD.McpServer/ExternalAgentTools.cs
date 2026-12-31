@@ -44,7 +44,7 @@ public static class ExternalAgentTools
         .Where(m => m.Name is not null && m.Permission is not null)
         .ToDictionary(m => m.Name!, m => m.Permission!, StringComparer.Ordinal);
 
-    /// <summary>The permissions and scope a chat or a grant may be listed tools of.</summary>
+    /// <summary>The permissions a chat or a grant may be listed tools of.</summary>
     public static IReadOnlySet<string> AllGroups { get; } = PermissionOf.Values.ToHashSet(StringComparer.Ordinal);
 
     /// <summary>

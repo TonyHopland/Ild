@@ -870,6 +870,32 @@ textarea.chat-input {
   padding: 0 0.15rem;
 }
 
+.chat-created-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.chat-created-item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.chat-created-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-created-done {
+  align-self: flex-start;
+}
+
 .chat-picker {
   display: flex;
   flex-direction: column;

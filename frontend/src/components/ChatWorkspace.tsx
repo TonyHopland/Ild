@@ -474,6 +474,7 @@ export default function ChatWorkspace({
       settings={
         <ChatSettings
           midChat
+          chatSessionId={session.id}
           disabled={settingsWrites.busy.has(session.id)}
           permissions={shownPermissions}
           items={shownItems}

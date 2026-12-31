@@ -195,7 +195,7 @@ public class ChatController : ControllerBase
 
     /// <summary>
     /// Make the chat follow a work item (ADR-0043): it is woken when the item changes (ADR-0043 says which changes). Only an
-    /// item inside the scope of a chat whose scope is not own can be followed.
+    /// item inside the chat's scope can be followed.
     /// </summary>
     [HttpPost("{id:guid}/follows")]
     public async Task<IActionResult> Follow(Guid id, [FromBody] FollowWorkItemRequest request, [FromServices] IChatFollowService follows, CancellationToken ct)
@@ -217,6 +217,28 @@ public class ChatController : ControllerBase
             ChatFollowOutcome.ChatNotFound or ChatFollowOutcome.ItemNotFound => NotFound(new { error = result.Error }),
             _ => Conflict(new { error = result.Error }),
         };
+    }
+
+    /// <summary>Every work item the chat created, newest first: what its settings list.</summary>
+    [HttpGet("{id:guid}/created-workitems")]
+    public async Task<IActionResult> CreatedWorkItems(Guid id, [FromServices] IWorkItemManager workItems, CancellationToken ct)
+    {
+        if (!TryResolveUser(out var userId, out var error)) return error;
+        if (!await _chat.ExistsForUserAsync(userId, id, ct)) return NotFound();
+        try
+        {
+            var created = await workItems.ListSummariesAsync(new WorkItemListQuery
+            {
+                CreatedByChatSessionId = id,
+                OrderBy = WorkItemOrderBy.CreatedAt,
+                Take = int.MaxValue,
+            });
+            return Ok(created.Select(w => new ChatItemView(w.Id, w.Title, w.Status.ToString(), Gone: false)));
+        }
+        catch (HttpRequestException ex)
+        {
+            return WorkItemServerUnreachable(ex);
+        }
     }
 
     /// <summary>Stop the chat following a work item, and drop the wake-ups it was not yet told.</summary>

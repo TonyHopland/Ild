@@ -281,13 +281,12 @@ public sealed class ActorPolicyGrantTests : IDisposable
     }
 
     [Fact]
-    public void Each_tool_group_follows_the_permission_or_scope_that_decides_it()
+    public void Each_tool_group_follows_the_permission_that_decides_it()
     {
         Assert.Empty(ActorPermissions.AllOff().ToolGroups());
         Assert.Equal(["create"], new ActorPermissions { CreateWorkItems = ActorPermissionState.Allow }.ToolGroups());
         Assert.Equal(["edit"], new ActorPermissions { EditWorkItems = ActorPermissionState.Ask }.ToolGroups());
         Assert.Equal(["manage"], new ActorPermissions { ManageRuns = ActorPermissionState.Allow }.ToolGroups());
-        Assert.Equal(["follow"], new ActorPermissions { Scope = ActorScope.Selected }.ToolGroups());
         Assert.Equal(["create", "edit", "manage"], ActorPermissions.ForNewChat().ToolGroups());
     }
 
@@ -296,7 +295,7 @@ public sealed class ActorPolicyGrantTests : IDisposable
     {
         var every = new ActorPermissions
         {
-            CreateWorkItems = ActorPermissionState.Allow, EditWorkItems = ActorPermissionState.Allow, ManageRuns = ActorPermissionState.Ask, Scope = ActorScope.All,
+            CreateWorkItems = ActorPermissionState.Allow, EditWorkItems = ActorPermissionState.Allow, ManageRuns = ActorPermissionState.Ask,
         };
 
         Assert.Equal(ILD.McpServer.ExternalAgentTools.AllGroups.Order(), every.ToolGroups().Order());

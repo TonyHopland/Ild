@@ -79,6 +79,7 @@ public sealed record WorkItemListQuery
     public string? Search { get; init; }
     public Guid? RepositoryId { get; init; }
     public Guid? CreatedByLoopRunId { get; init; }
+    public Guid? CreatedByChatSessionId { get; init; }
     public bool ActionableOnly { get; init; }
     public WorkItemOrderBy OrderBy { get; init; } = WorkItemOrderBy.UpdatedAt;
     public int Skip { get; init; }
