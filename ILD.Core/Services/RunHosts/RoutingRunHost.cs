@@ -54,7 +54,6 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public Task ReapIdleChatAsync(CancellationToken ct = default) => isolated.ReapIdleChatAsync(ct);
 
-    public bool PrunesToolStore => isolated.PrunesToolStore;
 
     public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default) => isolated.PruneToolStoreAsync(repositories, ct);
 
@@ -65,7 +64,9 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     bool IUserToolHost.Enabled => ((IUserToolHost)isolated).Enabled;
 
-    TimeSpan? IUserToolHost.Refresh => ((IUserToolHost)isolated).Refresh;
+    ToolchainStoreSettings IUserToolHost.Environment => ((IUserToolHost)isolated).Environment;
+
+    Task<TimeSpan?> IUserToolHost.RefreshAsync(CancellationToken ct) => ((IUserToolHost)isolated).RefreshAsync(ct);
 
     Task<UserToolResult> IUserToolHost.InstallAsync(UserToolRequest request, CancellationToken ct) => ((IUserToolHost)isolated).InstallAsync(request, ct);
 

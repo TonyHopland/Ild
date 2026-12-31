@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using ILD.Core.Services.Attachments;
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
@@ -57,7 +58,16 @@ public class SettingsController : ControllerBase
         AppSettingKeys.AgentInstructionsUpdateWorkItem,
         AppSettingKeys.AgentInstructionsComment,
         AppSettingKeys.AgentInstructionsChatTitle,
+        AppSettingKeys.ToolsAutoUpdate,
+        AppSettingKeys.ToolsWaitDays,
+        AppSettingKeys.AgentsAutoUpdate,
+        AppSettingKeys.AgentsWaitDays,
+        AppSettingKeys.LanguagesWaitDays,
+        AppSettingKeys.ToolsUnusedDays,
     };
+
+    private readonly ToolSettings _toolSettings;
+    private readonly AutoInstallForecast _forecast;
 
     public SettingsController(
         IAppSettingStore store,
@@ -68,8 +78,12 @@ public class SettingsController : ControllerBase
         NetworkPolicyEdits networkEdits,
         AttachmentLimits attachmentLimits,
         IRunHostOperator runHost,
-        IWorkItemClaims claims)
+        IWorkItemClaims claims,
+        ToolSettings toolSettings,
+        AutoInstallForecast forecast)
     {
+        _toolSettings = toolSettings;
+        _forecast = forecast;
         _store = store;
         _notifier = notifier;
         _scheduler = scheduler;
@@ -141,6 +155,8 @@ public class SettingsController : ControllerBase
             map[AppSettingKeys.AgentInstructionsComment] = string.Empty;
         if (!map.ContainsKey(AppSettingKeys.AgentInstructionsChatTitle))
             map[AppSettingKeys.AgentInstructionsChatTitle] = string.Empty;
+        foreach (var key in ToolSettings.Keys)
+            map.TryAdd(key, DefaultFor(key));
         if (_claims.ServerProblem is { } problem)
             map[SchedulerProblem] = problem;
         return Ok(map.Select(kv => new { key = kv.Key, value = kv.Value }));
@@ -202,6 +218,11 @@ public class SettingsController : ControllerBase
             var max = await _schedulerSettings.GetMaxConcurrentAsync(ct);
             await _notifier.SchedulerStateChangedAsync(isPaused, max);
         }
+        else if (key is AppSettingKeys.AgentsAutoUpdate or AppSettingKeys.AgentsWaitDays)
+        {
+            // What was foretold under the old setting no longer holds; the next check tells it again.
+            _forecast.ClearAll();
+        }
         else if (key == AppSettingKeys.PrHeartbeatSeconds)
         {
             // Wake the poller so a shortened heartbeat takes effect now rather
@@ -212,7 +233,7 @@ public class SettingsController : ControllerBase
         return Ok(new { key, value });
     }
 
-    private static string DefaultFor(string key) => key switch
+    private string DefaultFor(string key) => ToolSettings.Keys.Contains(key) ? _toolSettings.Value(key, new SavedToolSettings()) : key switch
     {
         AppSettingKeys.SchedulerMaxConcurrent => AppSettingKeys.DefaultMaxConcurrent.ToString(),
         AppSettingKeys.SchedulerIsPaused => AppSettingKeys.DefaultIsPaused.ToString().ToLowerInvariant(),
@@ -377,6 +398,21 @@ public class SettingsController : ControllerBase
                     return false;
                 }
                 break;
+            case AppSettingKeys.ToolsAutoUpdate:
+            case AppSettingKeys.AgentsAutoUpdate:
+                if (!bool.TryParse(value, out var autoUpdate))
+                {
+                    error = $"'Update automatically' ({key}) must be 'true' or 'false'";
+                    return false;
+                }
+                canonical = autoUpdate ? "true" : "false";
+                break;
+            case AppSettingKeys.ToolsWaitDays:
+            case AppSettingKeys.AgentsWaitDays:
+            case AppSettingKeys.LanguagesWaitDays:
+                return TryCanonicalizeDays("Wait before installing a new release", key, value, AppSettingKeys.MaxToolWaitDays, "", out canonical, out error);
+            case AppSettingKeys.ToolsUnusedDays:
+                return TryCanonicalizeDays("Remove what has not been used for", key, value, AppSettingKeys.MaxToolsUnusedDays, " (never)", out canonical, out error);
             case AppSettingKeys.AgentInstructionsCreateWorkItem:
             case AppSettingKeys.AgentInstructionsUpdateWorkItem:
             case AppSettingKeys.AgentInstructionsComment:
@@ -391,5 +427,13 @@ public class SettingsController : ControllerBase
         }
         error = string.Empty;
         return true;
+    }
+
+    private static bool TryCanonicalizeDays(string name, string key, string value, int max, string never, out string canonical, out string error)
+    {
+        var ok = int.TryParse(value, out var days) && days >= 0 && days <= max;
+        canonical = ok ? days.ToString(System.Globalization.CultureInfo.InvariantCulture) : value;
+        error = ok ? string.Empty : $"'{name}' ({key}) must be an integer between 0{never} and {max}";
+        return ok;
     }
 }

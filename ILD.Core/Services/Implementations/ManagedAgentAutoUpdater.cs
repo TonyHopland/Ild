@@ -1,5 +1,6 @@
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
+using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -7,12 +8,12 @@ using Microsoft.Extensions.Logging;
 namespace ILD.Core.Services.Implementations;
 
 /// <summary>
-/// Keeps the installed managed coding agents up to date. It always runs: the only way to stop a
-/// version is to roll back to the one before (which holds newer ones back) or to update by hand.
+/// Keeps the installed managed coding agents up to date, unless that is switched off in Settings → Tools,
+/// where the wait for a release is set too. A rollback holds newer versions back.
 /// It wakes every hour and does two things:
 /// <list type="bullet">
 ///   <item><b>A version check</b>, when one is due: each installed agent gets the newest version
-///   published at least <see cref="AgentUpdateOptions.CooldownDays"/> days ago (and newer than any
+///   published at least the wait's days (<see cref="AgentUpdateOptions.CooldownDays"/> unless saved) ago (and newer than any
 ///   version a rollback holds back), switched in at once whether or not the agent is in use, since
 ///   a running process keeps the install it was launched from and only new launches follow the
 ///   switch. A check is due every hour, or, with a cooldown above one day, every cooldown/7 days
@@ -124,8 +125,19 @@ public sealed class ManagedAgentAutoUpdater : BackgroundService
         using var scope = _scopes.CreateScope();
         var agents = scope.ServiceProvider.GetRequiredService<IManagedAgentService>();
 
-        var due = _lastChecked is not { } last || now - last >= CheckInterval(_options.CooldownDays);
-        var cooldown = TimeSpan.FromDays(_options.CooldownDays);
+        var saved = scope.ServiceProvider.GetService<IAppSettingStore>() is { } settings
+            ? await SavedToolSettings.ReadAsync(settings, ct)
+            : new SavedToolSettings();
+        var automatic = saved.AgentsAutoUpdate ?? true;
+        var days = saved.AgentsWaitDays ?? _options.CooldownDays;
+        var due = automatic && (_lastChecked is not { } last || now - last >= CheckInterval(days));
+        var cooldown = TimeSpan.FromDays(days);
+        // Nothing installs by itself, so nothing is foretold; switched on again, it is checked at the next wake.
+        if (!automatic)
+        {
+            _lastChecked = null;
+            _forecast.ClearAll();
+        }
 
         foreach (var agent in agents.Agents)
         {

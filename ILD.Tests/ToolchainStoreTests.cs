@@ -1,3 +1,4 @@
+using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Isolated;
@@ -30,6 +31,8 @@ public sealed class ToolchainStoreTests
 
     private static Task<RunHostOutput> Answer(params string[] lines) => Task.FromResult(new RunHostOutput(0, string.Join('\n', lines) + "\n", ""));
 
+    private SavedToolSettings _saved = new();
+
     private ToolchainStore NewStore(ToolchainStoreSettings? settings = null, IStoreHoldings? holdings = null, IRetiredInstalls? retired = null)
         => new(_engine, settings ?? Defaults, (installer, command, script, _) =>
         {
@@ -39,7 +42,7 @@ public sealed class ToolchainStoreTests
                 _scripts.Add(new StreamReader(script).ReadToEnd());
             }
             return _answer(command);
-        }, _ => [], _clock, refusals: null, _log, retired: retired, holdings: holdings);
+        }, _ => [], _clock, refusals: null, _log, retired: retired, holdings: holdings, savedSettings: _ => Task.FromResult(_saved));
 
     private static Task<RunToolEnvironment?> EnvironmentAsync(ToolchainStore store, params RunTool[] tools)
         => store.EnvironmentAsync("Run 1", new RunToolPlan(tools, tools.Select(t => t.ToString()).ToList()), [Claude], null, agentsZoneAlways: false, TestContext.Current.CancellationToken);
@@ -72,6 +75,21 @@ public sealed class ToolchainStoreTests
         await store.WarmAsync(() => [Claude], TestContext.Current.CancellationToken);
 
         Assert.Empty(_runs);
+    }
+
+    [Fact]
+    public async Task What_is_saved_in_Settings_holds_at_the_next_use_without_a_restart()
+    {
+        var store = NewStore(Defaults with { Unused = null, MinReleaseAgeDays = 7 });
+        await PruneAsync(store);
+        Assert.Empty(_runs);
+
+        _saved = new SavedToolSettings(UnusedDays: 5, LanguagesWaitDays: 3);
+        await PruneAsync(store);
+        Assert.Contains("unused-days=5", _runs[0].Command);
+
+        await EnvironmentAsync(store);
+        Assert.Contains("ILD_TOOLS_MIN_RELEASE_AGE_DAYS=3", _runs[^1].Installer.Environment);
     }
 
     [Fact]
@@ -196,12 +214,10 @@ public sealed class ToolchainStoreTests
     {
         _answer = _ => Answer("""{"kind":"removed","path":"/opt/ild-toolchains/mise/installs/node/20.1.0","bytes":2097152}""");
         var off = NewStore(Defaults with { Unused = null });
-        Assert.False(off.Prunes);
         await PruneAsync(off);
         Assert.Empty(_runs);
 
         var on = NewStore();
-        Assert.True(on.Prunes);
         await PruneAsync(on);
 
         Assert.Contains(_log.At(LogLevel.Information), l => l.Contains("Removed /opt/ild-toolchains/mise/installs/node/20.1.0 from the toolchain store (2Mi)", StringComparison.Ordinal));

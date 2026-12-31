@@ -340,6 +340,9 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <inheritdoc cref="ExecRunHostServices.StoreHoldings"/>
     public IStoreHoldings? StoreHoldings { get; init; }
 
+    /// <inheritdoc cref="ExecRunHostServices.SavedToolSettings"/>
+    public Func<CancellationToken, Task<SavedToolSettings>>? SavedToolSettings { get; init; }
+
     /// <summary>Checks, from the first environment made, that the network leaves no way out but the proxy; null runs no probe.</summary>
     public ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe? Probe { get; init; }
 
@@ -750,7 +753,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     private ToolchainStore? _toolchains;
 
     private ToolchainStore Toolchains => LazyInitializer.EnsureInitialized(ref _toolchains,
-        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger, InstalledUserTools, RetiredUserTools, StoreHoldings))!;
+        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger, InstalledUserTools, RetiredUserTools, StoreHoldings, SavedToolSettings))!;
 
     /// <summary>
     /// Run <paramref name="command"/> in a short-lived installer of the runner image that mounts only what
@@ -779,9 +782,6 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <inheritdoc cref="ToolchainStore.WarmAsync"/>
     public Task WarmAgentToolsAsync(CancellationToken ct = default) => Toolchains.WarmAsync(Agents, ct);
 
-    /// <summary>Whether the sweep prunes the store: runs use it and pruning is on.</summary>
-    public bool PrunesToolStore => Toolchains.Prunes;
-
     /// <inheritdoc/>
     public Task PruneToolStoreAsync(IReadOnlySet<Guid> repositories, CancellationToken ct = default)
         => Toolchains.PruneAsync(repositories, HostToolPaths, ct);
@@ -798,7 +798,10 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
 
     bool IUserToolHost.Enabled => ToolchainSettings.Enabled;
 
-    TimeSpan? IUserToolHost.Refresh => ToolchainSettings.Refresh;
+    ToolchainStoreSettings IUserToolHost.Environment => ToolchainSettings;
+
+    async Task<TimeSpan?> IUserToolHost.RefreshAsync(CancellationToken ct)
+        => ToolchainSettings.ListedToolsRefresh(await Toolchains.SavedSettingsAsync(ct));
 
     Task<UserToolResult> IUserToolHost.InstallAsync(UserToolRequest request, CancellationToken ct) => Toolchains.InstallUserToolAsync(request, ct);
 

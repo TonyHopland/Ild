@@ -28,6 +28,7 @@ public sealed class ManagedAgentAutoUpdaterTests : IDisposable
     private readonly FakeRegistry _registry = new();
     private readonly AutoInstallForecast _forecast = new();
     private readonly ManagedAgentService _service;
+    private readonly TestDb _db = new();
     private ManagedAgentAutoUpdater _updater;
     private TimeSpan _wake = TimeSpan.Zero;
 
@@ -44,6 +45,7 @@ public sealed class ManagedAgentAutoUpdaterTests : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton<IManagedAgentService>(_service);
         services.AddSingleton(new AgentUpdateOptions(cooldownDays));
+        services.AddSingleton(_db.Settings);
         services.AddSingleton(_forecast);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         return ActivatorUtilities.CreateInstance<ManagedAgentAutoUpdater>(services.BuildServiceProvider());
@@ -53,6 +55,7 @@ public sealed class ManagedAgentAutoUpdaterTests : IDisposable
 
     public void Dispose()
     {
+        _db.Dispose();
         try { Directory.Delete(_dataRoot, recursive: true); } catch { /* best effort */ }
     }
 
@@ -186,6 +189,24 @@ public sealed class ManagedAgentAutoUpdaterTests : IDisposable
 
         Assert.Equal([$"{Pi.NpmPackage}@1.6.0"], _npm.Specs);
         Assert.NotNull(Active(Pi));
+    }
+
+    [Fact]
+    public async Task The_saved_settings_switch_updates_off_and_set_the_wait_without_a_restart()
+    {
+        _npm.Installed[Pi.BinaryName] = "1.0.0";
+        Publish(Pi, "2.0.0", ("1.0.0", 60), ("1.6.0", 10), ("2.0.0", 1));
+        _forecast.Set(Pi.Key, "2.0.0", Now);
+        await _db.Settings.UpsertAsync(AppSettingKeys.AgentsAutoUpdate, "false", TestContext.Current.CancellationToken);
+        await _db.Settings.UpsertAsync(AppSettingKeys.AgentsWaitDays, "7", TestContext.Current.CancellationToken);
+
+        await PassAsync();
+        Assert.Empty(_npm.Specs);
+        Assert.Null(_forecast.Get(Pi.Key));
+
+        await _db.Settings.UpsertAsync(AppSettingKeys.AgentsAutoUpdate, "true", TestContext.Current.CancellationToken);
+        await PassAsync();
+        Assert.Equal([$"{Pi.NpmPackage}@1.6.0"], _npm.Specs);
     }
 
     [Fact]

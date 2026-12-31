@@ -62,8 +62,11 @@ public interface IUserToolHost
     /// <summary>Whether runs and chats mount the store, so that listed tools reach them.</summary>
     bool Enabled { get; }
 
-    /// <summary>How often an installed tool is looked at again; null for never.</summary>
-    TimeSpan? Refresh { get; }
+    /// <summary>The toolchain store's settings as the environment gives them, before those saved in Settings.</summary>
+    Isolated.ToolchainStoreSettings Environment { get; }
+
+    /// <summary>How often an installed tool is looked at again, with what is saved in Settings; null for never.</summary>
+    Task<TimeSpan?> RefreshAsync(CancellationToken ct);
 
     /// <summary>Installs a version into a zone of its own. What is installed is untouched, whatever happens.</summary>
     Task<UserToolResult> InstallAsync(UserToolRequest request, CancellationToken ct);

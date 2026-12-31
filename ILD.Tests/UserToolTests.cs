@@ -11,6 +11,8 @@ using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using Microsoft.AspNetCore.Mvc;
+using ILD.Core.Services.RunHosts.Isolated;
+using ILD.Core.Services.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -45,14 +47,17 @@ public sealed class UserToolTests : IDisposable
 
     private StoreToolsController NewController(AppDbContext context, UserToolSignal signal, RunHostSelection runHost)
         => new(new UserToolStore(context), signal, runHost, new StoreHoldingStore(context), _db.Providers, _time,
-            new StoreCleanUp(runHost.Sweep, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()), _time, CancellationToken.None));
+            new StoreCleanUp(runHost.Sweep, _ => Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>()), _time, CancellationToken.None),
+            new ToolSettings(_host.Environment, new AgentUpdateOptions(), _ => null), _db.Settings);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private sealed class StubHost : IUserToolHost
     {
         public bool Enabled => true;
-        public TimeSpan? Refresh => TimeSpan.FromDays(1);
+        public ToolchainStoreSettings Environment { get; } = new(true, TimeSpan.FromDays(1), 7, TimeSpan.FromDays(14));
+        public SavedToolSettings Saved { get; set; } = new();
+        public Task<TimeSpan?> RefreshAsync(CancellationToken ct) => Task.FromResult(Environment.ListedToolsRefresh(Saved));
         public List<UserToolRequest> Asked { get; } = [];
         public Func<UserToolRequest, Task<UserToolResult>> Answer { get; set; } = r => Task.FromResult(Installed(r, "1.0"));
         public bool Holds { get; set; } = true;
@@ -94,7 +99,7 @@ public sealed class UserToolTests : IDisposable
     }
 
     [Fact]
-    public async Task What_was_saved_is_shown_in_its_groups_after_a_restart_with_what_stays_only_until_clean_up()
+    public async Task What_was_saved_is_shown_in_its_groups_after_a_restart_with_when_each_row_goes()
     {
         var provider = new RemoteProvider { Id = Guid.NewGuid(), Name = "git", Url = "https://git.example.com" };
         var widgets = new Repository { Id = Guid.NewGuid(), Name = "widgets", RemoteProviderId = provider.Id, CloneUrl = "https://git.example.com/a/widgets.git" };
@@ -118,23 +123,35 @@ public sealed class UserToolTests : IDisposable
             new HeldStore($"repo/{widgets.Id:N}/new", now, [Item("tool", "npm:prettier", "3.6.0", 5)], 0),
             new HeldStore($"repo/{widgets.Id:N}/old", now, [Item("tool", "npm:prettier", "3.0.0", null, 2)], 0),
             new HeldStore($"repo/{elsewhere:N}/x", now, [Item("tool", "cargo:just", "1.0.0", 2)], 0),
+            new HeldStore($"repo/{elsewhere:N}/y", now, [Item("tool", "cargo:just", "0.9.0", 0, 10)], 0),
             new HeldStore($"user/{install:N}", now - TimeSpan.FromDays(21), [Item("usertool", "", "", 1000)], 0),
             new HeldStore($"user/{replaced:N}", now, [Item("usertool", "", "", 300)], 0),
         ], [], Ct);
 
         var shown = await ShownAsync();
 
+        Assert.Equal(14, shown.GetProperty("settings").GetProperty("unusedDays").GetInt32());
         string[] Rows(string group) => [.. shown.GetProperty(group).EnumerateArray().Select(i =>
-            $"{i.GetProperty("name").GetString()} {i.GetProperty("version").GetString()} {i.GetProperty("repository").GetString() ?? "-"} {(i.GetProperty("kept").GetBoolean() ? "kept" : "used")}")];
-        Assert.Equal(["node 24.1.0 - used", "node 24.0.0 - kept"], Rows("languages"));
-        Assert.Equal(["Antigravity CLI 1.0.0 - kept", "Claude Code 2.1.0 - used", "Node (runs the agents) 24.2.0 - used"], Rows("agents"));
-        Assert.Equal(["cargo:just 1.0.0 - used", "npm:prettier 3.6.0 widgets used", "npm:prettier 3.0.0 widgets kept"], Rows("repositoryTools"));
+            $"{i.GetProperty("name").GetString()} {i.GetProperty("version").GetString()} {i.GetProperty("repository").GetString() ?? "-"} {(i.GetProperty("replaced").GetBoolean() ? "replaced" : "used")} "
+            // Days from now until the daily clean-up removes it, and until one started by hand does.
+            + $"{Days(i, "removedAt")}/{Days(i, "cleanUpFrom")}")];
+        double Days(JsonElement row, string time) => (row.GetProperty(time).GetDateTimeOffset() - now).TotalDays;
+        // Named: the unused period from its last use. Named by nothing, or an agent: two days. A repository ILD lacks: from the zone's newest use.
+        Assert.Equal(["node 24.1.0 - used 14/2", "node 24.0.0 - replaced -3/-3"], Rows("languages"));
+        Assert.Equal(["Antigravity CLI 1.0.0 - replaced -1/-1", "Claude Code 2.1.0 - used 2/2", "Node (runs the agents) 24.2.0 - used 14/2"], Rows("agents"));
+        Assert.Equal(["cargo:just 1.0.0 - used 14/2", "cargo:just 0.9.0 - replaced 14/2", "npm:prettier 3.6.0 widgets used 14/2", "npm:prettier 3.0.0 widgets replaced 12/0"], Rows("repositoryTools"));
+        // Without a last use: a version no manifest names has only its folder's date.
+        Assert.Equal(JsonValueKind.Null, shown.GetProperty("languages")[1].GetProperty("askedAt").ValueKind);
         Assert.Equal(1000, shown.GetProperty("tools")[0].GetProperty("bytes").GetInt64());
         var older = shown.GetProperty("tools")[0].GetProperty("older");
         Assert.Equal((1, 300), (older.GetProperty("count").GetInt32(), older.GetProperty("bytes").GetInt64()));
         Assert.Equal(1688, shown.GetProperty("totalBytes").GetInt64());
         Assert.True(shown.GetProperty("totalIncomplete").GetBoolean());
         Assert.Equal(now - TimeSpan.FromHours(3), shown.GetProperty("readAt").GetDateTimeOffset());
+
+        await _db.Settings.UpsertAsync(AppSettingKeys.ToolsUnusedDays, "0", Ct);
+        var never = (await ShownAsync()).GetProperty("repositoryTools")[3];
+        Assert.Equal((JsonValueKind.Null, now), (never.GetProperty("removedAt").ValueKind, never.GetProperty("cleanUpFrom").GetDateTimeOffset()));
     }
 
     [Theory]
@@ -182,6 +199,22 @@ public sealed class UserToolTests : IDisposable
         Assert.Equal((UserToolState.Installed, null, installed.InstallId), (same.State, same.Error, same.InstallId));
         var view = Assert.Single(await UserToolWorker.InstalledAsync(_services.GetRequiredService<IServiceScopeFactory>(), Ct));
         Assert.Equal(installed.InstallId, view.Install);
+    }
+
+    [Fact]
+    public async Task With_automatic_updates_off_a_newer_version_is_looked_for_only_when_asked()
+    {
+        var tool = await AddAsync();
+        await _worker.PassAsync(Ct);
+        _host.Saved = new SavedToolSettings(ToolsAutoUpdate: false);
+        _time.Advance(TimeSpan.FromDays(30));
+
+        await _worker.PassAsync(Ct);
+        Assert.Single(_host.Asked);
+
+        await _controller.Install(tool.Id, Ct);
+        await _worker.PassAsync(Ct);
+        Assert.Equal(2, _host.Asked.Count);
     }
 
     [Theory]

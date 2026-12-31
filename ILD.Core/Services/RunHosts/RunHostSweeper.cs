@@ -73,7 +73,7 @@ public sealed class RunHostSweeper(
 
     private async Task PruneLoopAsync(IRunSweep isolated, CancellationToken stoppingToken)
     {
-        if (repositoryIds is null || !isolated.PrunesToolStore) return;
+        if (repositoryIds is null) return;
         try { await Task.Delay(PruneStart, stoppingToken); }
         catch (OperationCanceledException) { return; }
         using var timer = new PeriodicTimer(PruneInterval);
@@ -86,7 +86,7 @@ public sealed class RunHostSweeper(
 
     internal async Task PruneAsync(IRunSweep isolated, CancellationToken ct)
     {
-        if (repositoryIds is null || !isolated.PrunesToolStore) return;
+        if (repositoryIds is null) return;
         try
         {
             await isolated.PruneToolStoreAsync(await repositoryIds(ct), ct);

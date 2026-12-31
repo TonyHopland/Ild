@@ -169,6 +169,17 @@ public static class AppSettingKeys
     public const int DefaultGlobalVariableMaxLength = 4000;
     public const int MaxGlobalVariableMaxLength = 8192;
 
+    // Settings → Tools. Until a person saves one, its value is the one the environment gives (ToolSettings).
+    public const string ToolsAutoUpdate = "tools.autoUpdate";
+    public const string ToolsWaitDays = "tools.waitDays";
+    public const string AgentsAutoUpdate = "tools.agentsAutoUpdate";
+    public const string AgentsWaitDays = "tools.agentsWaitDays";
+    public const string LanguagesWaitDays = "tools.languagesWaitDays";
+    /// <summary><c>0</c> means nothing is removed for going unused.</summary>
+    public const string ToolsUnusedDays = "tools.unusedDays";
+    public const int MaxToolWaitDays = 365;
+    public const int MaxToolsUnusedDays = 3650;
+
     /// <summary>The operator's texts about single tasks, each added where an agent does its task; empty by default.</summary>
     public const string AgentInstructionsCreateWorkItem = "agentInstructions.createWorkItem";
     public const string AgentInstructionsUpdateWorkItem = "agentInstructions.updateWorkItem";

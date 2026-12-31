@@ -123,7 +123,7 @@ services:
       - ILD_MAX_PREVIEW_DATA_MB=${ILD_MAX_PREVIEW_DATA_MB:-1024}
       # Days a coding-agent release must have been published before ILD installs
       # it automatically, 0 to 365. See docs/configuration.md.
-      - ILD_AGENT_UPDATE_COOLDOWN_DAYS=${ILD_AGENT_UPDATE_COOLDOWN_DAYS:-1}
+      - ILD_AGENT_UPDATE_COOLDOWN_DAYS
       - ASPNETCORE_URLS=http://+:8080
       # Asks the coding-agent CLIs not to send telemetry; ILD passes it to every
       # container it starts one in. `-`, not `:-`, so that a blank DO_NOT_TRACK=

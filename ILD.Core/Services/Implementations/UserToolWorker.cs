@@ -118,14 +118,15 @@ public sealed class UserToolWorker(
             }
         }
 
-        foreach (var tool in (await store.GetAllAsync(ct)).Where(Due))
+        var refresh = await host!.RefreshAsync(ct);
+        foreach (var tool in (await store.GetAllAsync(ct)).Where(t => Due(t, refresh)))
             await InstallAsync(store, tool.Id, ct);
     }
 
     // One worker installs, so an entry still installing when a pass starts was left so: by a stopped ILD, or an install that threw.
-    private bool Due(UserTool tool)
+    private bool Due(UserTool tool, TimeSpan? refresh)
         => tool.State is UserToolState.Queued or UserToolState.Installing
-            || host!.Refresh is { } refresh && (tool.CheckedAt is not { } at || time.GetUtcNow().UtcDateTime - at >= refresh);
+            || refresh is { } interval && (tool.CheckedAt is not { } at || time.GetUtcNow().UtcDateTime - at >= interval);
 
     private async Task InstallAsync(IUserToolStore store, Guid id, CancellationToken ct)
     {

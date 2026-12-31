@@ -18,7 +18,7 @@ namespace ILD.Api.Controllers;
 [Route("api/v1/store-tools")]
 public sealed partial class StoreToolsController(
     IUserToolStore tools, UserToolSignal signal, RunHostSelection runHost, IStoreHoldingStore holdings, IProviderStore providers, TimeProvider time,
-    StoreCleanUp storeCleanUp) : ControllerBase
+    StoreCleanUp storeCleanUp, ToolSettings toolSettings, IAppSettingStore appSettings) : ControllerBase
 {
     public sealed class ToolRequest
     {
@@ -47,11 +47,14 @@ public sealed partial class StoreToolsController(
             var sizes = retired.Where(r => r.Name == name).Select(r => BytesOf(r.InstallId)).ToList();
             return sizes.Count == 0 ? null : new { count = sizes.Count, bytes = sizes.Contains(null) ? null : sizes.Sum() };
         }
+        var saved = await SavedToolSettings.ReadAsync(appSettings, ct);
+        var unusedDays = toolSettings.UnusedDays(saved);
         var inventory = StoreInventory.From(
             held,
             (await providers.GetAllRepositoriesAsync()).ToDictionary(r => r.Id, r => r.Name),
             [.. listed.Select(t => t.InstallId).OfType<Guid>(), .. retired.Select(r => r.InstallId)],
-            time.GetUtcNow());
+            time.GetUtcNow(),
+            unusedDays > 0 ? TimeSpan.FromDays(unusedDays) : null);
         return Ok(new
         {
             enabled = runHost.UserTools?.Enabled == true,
@@ -63,6 +66,14 @@ public sealed partial class StoreToolsController(
             inventory.TotalBytes,
             inventory.TotalIncomplete,
             cleanUp,
+            settings = new
+            {
+                toolsAutoUpdate = toolSettings.ToolsAutoUpdate(saved),
+                agentsAutoUpdate = toolSettings.AgentsAutoUpdate(saved),
+                toolSettings.FollowsNewVersions,
+                unusedDays,
+                overridden = toolSettings.Overridden(saved),
+            },
         });
     }
 

@@ -21,6 +21,11 @@ public sealed class AutoInstallForecast
         lock (_lock) _forecast.Remove(agentKey);
     }
 
+    public void ClearAll()
+    {
+        lock (_lock) _forecast.Clear();
+    }
+
     public (string Version, DateTimeOffset After)? Get(string agentKey)
     {
         lock (_lock) return _forecast.TryGetValue(agentKey, out var value) ? value : null;

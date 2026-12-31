@@ -14,7 +14,29 @@ namespace ILD.Core.Services.RunHosts.Isolated;
 /// <param name="Refresh">How often the loose specs of the store are looked at again; null for never (<see cref="RunHostOptions.ToolchainsRefreshSetting"/>).</param>
 /// <param name="MinReleaseAgeDays">Days a version must have been published before a refresh adopts it; 0 for no wait (<see cref="RunHostOptions.ToolchainsMinReleaseAgeSetting"/>).</param>
 /// <param name="Unused">How long anything in the store may go unasked for before it is pruned; null when nothing is pruned for going unused; listed tools' retired installs still are (<see cref="RunHostOptions.ToolchainsUnusedSetting"/>).</param>
-public sealed record ToolchainStoreSettings(bool Enabled, TimeSpan? Refresh, int MinReleaseAgeDays, TimeSpan? Unused);
+public sealed record ToolchainStoreSettings(bool Enabled, TimeSpan? Refresh, int MinReleaseAgeDays, TimeSpan? Unused)
+{
+    // These give what holds once Settings → Tools is taken into account; the properties are the environment's values.
+
+    /// <summary>How often a listed tool is looked at for a newer version; null for never.</summary>
+    public TimeSpan? ListedToolsRefresh(SavedToolSettings saved) => saved.ToolsAutoUpdate switch
+    {
+        true => Refresh ?? TimeSpan.FromDays(1),
+        false => null,
+        null => Refresh,
+    };
+
+    public int ListedToolsWait(SavedToolSettings saved) => saved.ToolsWaitDays ?? MinReleaseAgeDays;
+
+    public int LanguagesWait(SavedToolSettings saved) => saved.LanguagesWaitDays ?? MinReleaseAgeDays;
+
+    public TimeSpan? UnusedWith(SavedToolSettings saved) => saved.UnusedDays switch
+    {
+        null => Unused,
+        0 => null,
+        { } days => TimeSpan.FromDays(days),
+    };
+}
 
 /// <summary>What a toolchain installer mounts and runs with: one zone writable, the toolchains read-only when it needs them, and its environment.</summary>
 public sealed record ToolInstaller(RunToolMount Writable, RunToolMount? ReadOnly, IReadOnlyList<string> Environment)
@@ -75,7 +97,8 @@ internal sealed class ToolchainStore(
     ILogger? logger,
     Func<CancellationToken, Task<IReadOnlyList<RunUserTool>>>? userTools = null,
     IRetiredInstalls? retired = null,
-    IStoreHoldings? holdings = null)
+    IStoreHoldings? holdings = null,
+    Func<CancellationToken, Task<SavedToolSettings>>? savedSettings = null)
 {
     private static readonly TimeSpan HoldingsSaveLimit = TimeSpan.FromSeconds(5);
     private readonly SemaphoreSlim _holdingsGate = new(1, 1);
@@ -104,6 +127,10 @@ internal sealed class ToolchainStore(
 
     /// <summary>The longest one install of a listed tool may take.</summary>
     private static readonly TimeSpan UserToolInstallLimit = TimeSpan.FromHours(1);
+
+    // Read at each use, so that a value saved in Settings holds without a restart.
+    public async Task<SavedToolSettings> SavedSettingsAsync(CancellationToken ct)
+        => savedSettings is null ? new SavedToolSettings() : await savedSettings(ct);
 
     // What a zone gave is asked for again after this long, so a refresh and a new credential provider reach runs started later, and the
     // stamps pruning reads stay fresh: a day at most, however long the refresh interval is.
@@ -253,9 +280,10 @@ internal sealed class ToolchainStore(
                 var spec = byName ? RunTool.Parse(request.Spec)?.ToString() ?? throw new InvalidOperationException($"{request.Spec} is not a tool mise takes") : null;
                 var (shared, path) = byName ? await AgentNodeAsync(both.Token) : (null, null);
                 await engine.PrepareZoneAsync(zone, both.Token);
+                var wait = settings.ListedToolsWait(await SavedSettingsAsync(both.Token));
                 string[] environment =
                 [
-                    .. RunToolStore.InstallerEnvironment(zone.MountPath, false, minReleaseAgeDays: settings.MinReleaseAgeDays)
+                    .. RunToolStore.InstallerEnvironment(zone.MountPath, false, minReleaseAgeDays: wait)
                         .Where(e => !e.StartsWith("MISE_CACHE_DIR=", StringComparison.Ordinal) && !e.StartsWith("npm_config_cache=", StringComparison.Ordinal)),
                     // Downloads stay out of the zone: every version has one of its own.
                     "MISE_CACHE_DIR=/tmp/mise-cache",
@@ -426,10 +454,11 @@ internal sealed class ToolchainStore(
                 label, string.Join(", ", arguments), zone.Zone, engine.ZoneName(zone));
             var scope = InstallerScope(zone);
             var sized = await SizedAsync(zone, root, ct);
+            var languagesWait = settings.LanguagesWait(await SavedSettingsAsync(ct));
             var installer = new ToolInstaller(
                 zone,
                 toolchains is null ? null : new RunToolMount(RunToolZone.Toolchains),
-                [.. RunToolStore.InstallerEnvironment(root, ignoreScripts, settings.Refresh, settings.MinReleaseAgeDays), .. toolchains?.ForInstaller() ?? [], .. installerNetwork(scope), .. Listing]);
+                [.. RunToolStore.InstallerEnvironment(root, ignoreScripts, settings.Refresh, languagesWait), .. toolchains?.ForInstaller() ?? [], .. installerNetwork(scope), .. Listing]);
             refusals?.Begin(scope);
             RunToolEnvironment environment;
             bool lacksProvider;
@@ -498,9 +527,6 @@ internal sealed class ToolchainStore(
 
     // -- Pruning -----------------------------------------------------------------
 
-    /// <summary>Whether there is anything to prune: runs use the store and pruning is on.</summary>
-    public bool Prunes => settings.Enabled && settings.Unused is not null;
-
     /// <summary>
     /// Removes from the store what no manifest and no active run names any more, what nothing has asked for in the unused period,
     /// the install caches, and the zones of repositories not in <paramref name="repositories"/>. Each zone is pruned by an installer
@@ -509,7 +535,18 @@ internal sealed class ToolchainStore(
     /// </summary>
     public async Task PruneAsync(IReadOnlySet<Guid> repositories, Func<IEnumerable<string>> hostPaths, CancellationToken ct)
     {
-        if (!settings.Enabled || settings.Unused is not { } unused) return;
+        if (!settings.Enabled) return;
+        TimeSpan? inEffect;
+        try
+        {
+            inEffect = settings.UnusedWith(await SavedSettingsAsync(ct));
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            logger?.LogWarning(ex, "Could not read how long the toolchain store keeps what goes unused, so it is not pruned now");
+            return;
+        }
+        if (inEffect is not { } unused) return;
         await PruneGatedAsync(unused, repositories, hostPaths, ct);
     }
 

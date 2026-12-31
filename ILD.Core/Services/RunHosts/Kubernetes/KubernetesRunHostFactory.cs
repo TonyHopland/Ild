@@ -34,6 +34,7 @@ public static class KubernetesRunHostFactory
             InstalledUserTools = services?.InstalledUserTools,
             RetiredUserTools = services?.RetiredUserTools,
             StoreHoldings = services?.StoreHoldings,
+            SavedToolSettings = services?.SavedToolSettings,
             Probe = services?.Probe,
             Refusals = services?.Refusals,
             PreviewData = services?.PreviewData,
