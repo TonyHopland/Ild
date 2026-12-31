@@ -789,7 +789,7 @@ public static class RunToolStore
         remove_path() {
           local d="$1" bytes trash
           bytes="$(size_of "$d")"
-          trash="$(dirname "$d")/.trash-$$-$(basename "$d")"
+          trash="${d%/*}/.trash-$$-$(basename "$d")"
           mv -- "$d" "$trash"
           if [ ! -L "$trash" ]; then chmod -R u+w -- "$trash" 2>/dev/null || true; fi
           rm -rf -- "$trash" || echo "ild: $trash could not be deleted; it is cleared at the next pass" >&2
@@ -905,7 +905,7 @@ public static class RunToolStore
         # folder gone (its lock is not the folder's any more) and makes a fresh one, rather than installing into a tree being deleted.
         remove_whole() {
           local d="$1" trash bytes
-          trash="$(dirname "$d")/.trash-$$-$(basename "$d")"
+          trash="${d%/*}/.trash-$$-$(basename "$d")"
           bytes="$(size_of "$d")"
           mv -- "$d" "$trash"
           if [ ! -L "$trash" ]; then chmod -R u+w -- "$trash" 2>/dev/null || true; fi

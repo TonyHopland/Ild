@@ -1317,12 +1317,15 @@ public sealed class RunToolStoreScriptTests : IDisposable
     {
         var zone = Path.Combine(_dir, "zone");
         var folders = ZoneWithALineBreakInAFolderName(zone);
+        var superseded = Path.Combine(folders[0], "mise", "installs", "go\n", "1");
+        Directory.CreateDirectory(superseded);
+        Age(superseded, TimeSpan.FromDays(10));
         With(("ILD_TOOLS_ROOT", zone));
 
         var result = Run("prune", "folders", "unused-days=30");
 
         Assert.True(result.ExitCode == 0, result.StdErr);
-        Assert.Equal(folders.Select(f => Path.Combine(f, "cache", "mise")).Order(), Removed(result.StdOut).Order());
+        Assert.Equal(folders.Select(f => Path.Combine(f, "cache", "mise")).Append(superseded).Order(), Removed(result.StdOut).Order());
     }
 
     [Fact]
