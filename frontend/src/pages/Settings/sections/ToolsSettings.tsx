@@ -555,8 +555,8 @@ export default function ToolsSettings() {
               fallback={7}
               onSaved={saved}
             >
-              Newer versions wait, also with Update now. A tool with an install script picks its own
-              version and does not wait.
+              Only automatic updates wait: Update now installs the newest at once. A tool with an
+              install script picks its own version and does not wait.
             </WaitField>
           </div>
         )}

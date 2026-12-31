@@ -95,6 +95,11 @@ public sealed class ToolchainStoreTests
         await store.InstallUserToolAsync(
             new UserToolRequest(Guid.NewGuid(), "widget", UserToolKind.ByScript, null, "true", "", Installed: false, null), TestContext.Current.CancellationToken);
         Assert.Contains("ILD_TOOLS_MIN_RELEASE_AGE_DAYS=4", _runs[^1].Installer.Environment);
+
+        // Unless a person asked for it.
+        await store.InstallUserToolAsync(
+            new UserToolRequest(Guid.NewGuid(), "widget", UserToolKind.ByScript, null, "true", "", Installed: true, "1.0", ByHand: true), TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(_runs[^1].Installer.Environment, e => e.StartsWith("ILD_TOOLS_MIN_RELEASE_AGE_DAYS=", StringComparison.Ordinal));
     }
 
     [Fact]

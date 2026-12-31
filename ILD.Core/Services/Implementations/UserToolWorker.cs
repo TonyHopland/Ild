@@ -130,11 +130,18 @@ public sealed class UserToolWorker(
 
     private async Task InstallAsync(IUserToolStore store, Guid id, CancellationToken ct)
     {
-        if (await store.ChangeAsync(id, t => { t.State = UserToolState.Installing; return true; }, ct) is not { } tool) return;
+        // Only a person queues an entry that has a version installed; an automatic check finds it installed or failed.
+        var queued = false;
+        if (await store.ChangeAsync(id, t =>
+        {
+            queued = t.State == UserToolState.Queued;
+            t.State = UserToolState.Installing;
+            return true;
+        }, ct) is not { } tool) return;
         var revision = tool.Revision;
         var result = await host!.InstallAsync(new UserToolRequest(
             tool.Id, tool.Name, tool.Kind, tool.Spec, tool.Script, tool.BinFolder, tool.InstallId is not null && !tool.Reinstall, tool.Version,
-            LacksCredentialProvider(tool)), ct);
+            LacksCredentialProvider(tool), ByHand: queued), ct);
 
         var recorded = await store.ChangeAsync(id, t =>
         {

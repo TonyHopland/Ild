@@ -280,7 +280,7 @@ internal sealed class ToolchainStore(
                 var spec = byName ? RunTool.Parse(request.Spec)?.ToString() ?? throw new InvalidOperationException($"{request.Spec} is not a tool mise takes") : null;
                 var (shared, path) = byName ? await AgentNodeAsync(both.Token) : (null, null);
                 await engine.PrepareZoneAsync(zone, both.Token);
-                var wait = settings.ListedToolsWait(await SavedSettingsAsync(both.Token));
+                var wait = request.ByHand ? 0 : settings.ListedToolsWait(await SavedSettingsAsync(both.Token));
                 string[] environment =
                 [
                     .. RunToolStore.InstallerEnvironment(zone.MountPath, false, minReleaseAgeDays: wait)

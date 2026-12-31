@@ -190,10 +190,12 @@ public sealed class UserToolTests : IDisposable
         var failed = await StoredAsync();
         Assert.Equal((UserToolState.Failed, "no route", installed.InstallId), (failed.State, failed.Error, failed.InstallId));
         Assert.True(_host.Asked[^1].Installed);
+        Assert.False(_host.Asked[^1].ByHand);
 
         _host.Answer = _ => Task.FromResult(new UserToolResult(UserToolOutcome.NothingNewer));
         await _controller.Install(failed.Id, Ct);
         await _worker.PassAsync(Ct);
+        Assert.True(_host.Asked[^1].ByHand);
 
         var same = await StoredAsync();
         Assert.Equal((UserToolState.Installed, null, installed.InstallId), (same.State, same.Error, same.InstallId));

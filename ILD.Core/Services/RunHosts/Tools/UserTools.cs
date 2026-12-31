@@ -12,9 +12,10 @@ public sealed record RunUserTool(string Name, Guid Install, string Version, IRea
 /// <summary>A listed tool to install, or to look for a newer version of.</summary>
 /// <param name="Installed">Whether a version of this same definition is installed, so that nothing need be installed when none is newer.</param>
 /// <param name="LacksCredentialProvider">Whether the installed version is a .NET SDK that still waits for its credential provider.</param>
+/// <param name="ByHand">Whether a person asked for it, so that a newer version is adopted however recent it is.</param>
 public sealed record UserToolRequest(
     Guid ToolId, string Name, UserToolKind Kind, string? Spec, string? Script, string BinFolder, bool Installed, string? InstalledVersion,
-    bool LacksCredentialProvider = false);
+    bool LacksCredentialProvider = false, bool ByHand = false);
 
 public enum UserToolOutcome
 {
