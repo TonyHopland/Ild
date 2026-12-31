@@ -343,7 +343,11 @@ try
 
     app.UseMiddleware<ModelGatewayMiddleware>();
 
-    app.UseSerilogRequestLogging();
+    app.UseSerilogRequestLogging(options => options.GetLevel = (context, _, exception) =>
+        ClientGoneMiddleware.Ended(context) ? LogEventLevel.Debug
+        : exception != null || context.Response.StatusCode > 499 ? LogEventLevel.Error
+        : LogEventLevel.Information);
+    app.UseMiddleware<ClientGoneMiddleware>();
 
     // Send WebSocket keepalive (Ping) frames well inside the idle timeout of
     // typical reverse proxies, so long-lived interactive terminals don't get
