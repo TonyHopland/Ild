@@ -1,5 +1,4 @@
 using ILD.Api.Configuration;
-using ILD.Core.Services.Implementations.Network;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Serilog.Core;
@@ -9,23 +8,19 @@ namespace ILD.Api.Controllers;
 
 [ApiController]
 [Route("api/v1/[controller]")]
-// Turning the log level up is an operator's first move when the app is too
-// broken to log in; it has never required a session and still does not.
-[AllowAnonymous]
 public class LoggingController : ControllerBase
 {
     private readonly LoggingLevelSwitch _levelSwitch;
     private readonly StartupLogLevel _startupLevel;
-    private readonly IProtectedDestinationSource _protected;
 
-    public LoggingController(LoggingLevelSwitch levelSwitch, StartupLogLevel startupLevel, IProtectedDestinationSource protectedSource)
+    public LoggingController(LoggingLevelSwitch levelSwitch, StartupLogLevel startupLevel)
     {
-        _protected = protectedSource;
         _levelSwitch = levelSwitch;
         _startupLevel = startupLevel;
     }
 
     [HttpGet("level")]
+    [AllowAnonymous]
     public IActionResult GetLevel()
     {
         return Ok(new LogLevelResponse
@@ -36,13 +31,10 @@ public class LoggingController : ControllerBase
         });
     }
 
+    // Not anonymous: a stranger could silence the log. With sign-in broken, ILD_LOG_LEVEL and a restart change it.
     [HttpPut("level")]
-    public async Task<IActionResult> SetLevel([FromBody] LogLevelRequest request, CancellationToken ct)
+    public IActionResult SetLevel([FromBody] LogLevelRequest request)
     {
-        // Anonymous, so an agent in a run network could set Fatal and silence the warnings that report it. Reading stays open.
-        if (await _protected.IsInRunNetworkAsync(HttpContext?.Connection.RemoteIpAddress, ct))
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = "The log level cannot be changed from a run network" });
-
         if (!Enum.TryParse<LogEventLevel>(request.Level, true, out var level))
         {
             return BadRequest(new { error = "Invalid log level", message = $"Valid values: {string.Join(", ", Enum.GetNames<LogEventLevel>())}" });

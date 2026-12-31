@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Changing the log level now needs you to be signed in.**
 - **Kubernetes checkpoints now have the size limit and object check of a run's branch.**
 - **A webhook now only updates runs of repositories on the provider whose secret it was sent with.**
 - **Signing a session out now also closes its live updates and open terminals.**
@@ -165,6 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **A script that sets the log level now needs a signed-in user's token.**
 - **A repository's webhooks need the secret of its own provider in ILD, not just of one of the same type.**
 - **Earlier logs may hold sign-in tokens: if others can read yours, use "Sign out everywhere else" in Settings → User after upgrading, then log out and in again.**
 - **What the toolchain store has not been asked for is now removed after 14 days, not 30.** Change it in Settings → Tools; a set `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` stays as it is.

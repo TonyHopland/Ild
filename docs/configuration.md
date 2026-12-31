@@ -49,7 +49,7 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 | `GIT_COMMITTER_NAME` / `GIT_COMMITTER_EMAIL` | The git committer identity of agent commits; each value left unset is the author's                                                                                                                                                                                                                                                                        |
 | `ASPNETCORE_URLS`                            | HTTP bind address for each .NET host (standard ASP.NET Core variable)                                                                                                                                                                                                                                                                                     |
 
-The ILD API log level is also changeable at runtime through `PUT /api/v1/logging/level` without restarting; `ILD_LOG_LEVEL` only sets the starting level. The WorkItem Server has no runtime endpoint; its level is fixed at startup.
+The ILD API log level is also changeable at runtime through `PUT /api/v1/logging/level` without restarting, by a signed-in person; `ILD_LOG_LEVEL` only sets the starting level, so with sign-in broken, set it and restart. Reading the level needs no sign-in. The WorkItem Server has no runtime endpoint; its level is fixed at startup.
 
 ILD issues each run and chat its own token for its agent's calls back into the API and revokes it when the launch ends, so there is nothing to configure. A webhook needs no token of ILD's: it is let in by its provider's webhook secret alone, so remove any `?access_token=` from the webhook URL in the git host's settings.
 
