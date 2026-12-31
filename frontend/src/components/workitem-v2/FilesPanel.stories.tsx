@@ -50,7 +50,8 @@ const meta = {
   component: FilesPanel,
   args: { workItem },
   render: (args) => (
-    <div style={{ height: "24rem" }}>
+    // The dialog's surface, which the editor's line numbers take as their own.
+    <div style={{ height: "24rem", background: "var(--surface)" }}>
       <FilesPanel {...args} />
     </div>
   ),

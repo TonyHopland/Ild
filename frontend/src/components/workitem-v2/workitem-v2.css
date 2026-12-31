@@ -1985,9 +1985,8 @@
   text-align: right;
   white-space: pre;
   color: var(--text-3);
-  /* The pane's own, to hide text scrolled sideways; clipped to leave the focus ring. */
+  /* The pane's own, to hide text scrolled sideways. */
   background-color: var(--surface);
-  clip-path: inset(1px 0 1px 1px);
   pointer-events: none;
   user-select: none;
 }
@@ -2019,6 +2018,12 @@
 .wiv2-code-editor-text:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
+}
+
+/* The numbers give way to the ring only while it shows: at any other time the
+   strip they would leave bare lets text scrolled sideways through. */
+.wiv2-code-editor:has(.wiv2-code-editor-text:focus-visible) .wiv2-code-editor-gutter {
+  clip-path: inset(1px 0 1px 1px);
 }
 
 /* Phone textareas are 16px (App.css), so the numbers beside one are too. */
