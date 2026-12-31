@@ -140,9 +140,11 @@ public class WorkItemManagerTests
         {
             var targetId = Guid.NewGuid();
             db.Context.LoopNodes.Add(new LoopNode { Id = targetId, LoopTemplateVersionId = ltv.Id, NodeType = NodeType.AI, Label = "next" });
+            var standard = edge == nameof(EdgeType.OnSuccess);
             db.Context.LoopNodeEdges.Add(new LoopNodeEdge
             {
-                Id = Guid.NewGuid(), SourceNodeId = prNodeId, TargetNodeId = targetId, EdgeType = EdgeType.Custom, Name = edge,
+                Id = Guid.NewGuid(), SourceNodeId = prNodeId, TargetNodeId = targetId,
+                EdgeType = standard ? EdgeType.OnSuccess : EdgeType.Custom, Name = standard ? null : edge,
             });
         }
         db.Context.SaveChanges();
@@ -2154,6 +2156,23 @@ public class WorkItemManagerTests
         VerifyFallback(engine, runId, runNodeId, edge, output, inputContains);
         var run = await db.Context.LoopRuns.AsNoTracking().SingleAsync(r => r.Id == runId, TestContext.Current.CancellationToken);
         Assert.NotNull(PrSnapshotJson.TryParse(run.PrSnapshot));
+    }
+
+    [Fact]
+    public async Task MergeGreenPullRequest_by_a_chat_goes_on_along_the_standard_output_when_on_merged_is_not_wired()
+    {
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "33", It.IsAny<string?>())).ReturnsAsync(true);
+        ExpectGateThenSnapshot(remote, "33", MergeSnapshot(state: "closed", merged: true));
+        var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote);
+        using var _ = db;
+        var (id, runId, runNodeId) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/33", "ild/wi-x-run-33",
+            wiredEdges: nameof(EdgeType.OnSuccess));
+
+        var result = await mgr.MergeGreenPullRequestAsync(WorkItemActor.Chat("alice", Guid.NewGuid()), id, deleteBranch: false);
+
+        Assert.True(result!.Merged);
+        VerifyFallback(engine, runId, runNodeId, LoopOutputs.OnMerged, "OnSuccess", "was merged");
     }
 
     [Fact]

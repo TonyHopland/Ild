@@ -5,8 +5,10 @@ using ILD.Core.Services.Remote;
 using ILD.Data;
 using ILD.Data.Entities;
 using ILD.Tests.WorkItemServer;
+using ILD.WorkItemServer;
 using ILD.WorkItemServer.Domain;
 using ILD.WorkItemServer.Dtos;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
@@ -102,6 +104,15 @@ internal sealed class SharedBoardHost : IAsyncDisposable
             new UpdateWorkItemRequest { AiProviderOverride = AiProviderOverrideMode.OverrideAll, AiProviderOverrideId = agentId, Ild = block }, Ct);
         Assert.True(pinned.IsSuccessStatusCode, await pinned.Content.ReadAsStringAsync(Ct));
         return id;
+    }
+
+    /// <summary>Stores tags as they are, past what the server does on a save: an item an earlier version wrote.</summary>
+    public async Task StoreTagsAsync(string id, string tagsJson)
+    {
+        using var scope = _board.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkItemServerDbContext>();
+        // Past SaveChanges, which wants an actor for the history.
+        await db.WorkItems.Where(w => w.Id == id).ExecuteUpdateAsync(set => set.SetProperty(w => w.TagsJson, tagsJson), Ct);
     }
 
     public async Task<JsonElement> GetAsync(string id) => await ReadAsync(await Human.GetAsync($"/api/v1/workitems/{id}", Ct));

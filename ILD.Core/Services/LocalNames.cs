@@ -23,7 +23,7 @@ public class LocalNames(IEnumerable<LocalName> loops, IEnumerable<LocalName> age
 
     /// <summary>The loops a tag names: what an item with these tags is meant to run.</summary>
     public virtual IReadOnlyList<LocalName> LoopsTagged(IReadOnlyList<string> tags)
-        => tags.Select(Key).Distinct(StringComparer.Ordinal).SelectMany(key => _loops[key]).ToList();
+        => tags.Where(t => !string.IsNullOrWhiteSpace(t)).Select(Key).Distinct(StringComparer.Ordinal).SelectMany(key => _loops[key]).ToList();
 
     public IReadOnlyList<LocalName> AgentsNamed(string name) => _agents.Where(a => Same(a.Name, name)).ToList();
 

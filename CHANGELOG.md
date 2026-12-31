@@ -147,6 +147,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Toolchain, chat timeout, shutdown drain and other documented settings in `.env` now reach ILD under Compose.**
 - **`.pem` certificates in `certs/` are now trusted, like `.crt` ones.**
 - **A forward stopped by a blacklist names the rule to remove, instead of an Allow that did nothing.**
+- **A work item with an empty tag no longer breaks the board; empty tags are dropped on save.**
+- **A run waiting on its pull request now goes on when a chat or external agent merges it.**
 
 ### Upgrade notes
 
@@ -164,6 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Work items cannot use a repository whose URL is a local path or a `file://` URL.**
 - **ILD keeps its identity in its data folder and does not start when it cannot write there.** Keep that folder on a volume.
 - **Rebuild or pull the runner image along with ILD** for `python3`, `dotnet-ef`, the added fonts and the fix for `npm:` tools on NFS.
+- **A check is now stopped and run again when a file git does not ignore stays changed for 10 to 20 seconds, and can end without a result: put its temporary files in `.gitignore`.**
 
 ## [0.32.0] - 2026-12-19
 

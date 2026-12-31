@@ -198,6 +198,31 @@ public sealed class WorkItemLoopByNameApiTests
     }
 
     [Fact]
+    public async Task An_empty_tag_is_dropped_on_save_and_an_item_that_has_one_still_works()
+    {
+        await using var host = await new SharedBoardHost().StartAsync();
+        static string?[] Tags(JsonElement item) => item.GetProperty("tags").EnumerateArray().Select(t => t.GetString()).ToArray();
+
+        var created = await host.Human.PostAsJsonAsync("/api/v1/workitems",
+            new { title = "item", description = "", repositoryId = host.OwnersId, tags = new[] { null, " ", "Docs" } }, Ct);
+
+        await AssertOkAsync(created);
+        var id = Text(await SharedBoardHost.ReadAsync(created), "id")!;
+        Assert.Equal(["Docs"], Tags(await host.GetAsync(id)));
+
+        await host.StoreTagsAsync(id, """[null,"Docs"]""");
+
+        foreach (var list in new[] { "/api/v1/workitems", "/api/v1/workitems?tags=Docs" })
+        {
+            var listed = await host.Human.GetAsync(list, Ct);
+            await AssertOkAsync(listed);
+            Assert.Equal(["Docs"], Tags(Assert.Single((await SharedBoardHost.ReadAsync(listed)).EnumerateArray())));
+        }
+        await AssertOkAsync(await host.PutAsync(id, new { title = "renamed" }));
+        await AssertOkAsync(await host.Human.DeleteAsync($"/api/v1/workitems/{id}", Ct));
+    }
+
+    [Fact]
     public async Task An_agent_nobody_can_tell_from_another_cannot_be_chosen()
     {
         await using var host = await new SharedBoardHost().StartAsync();
