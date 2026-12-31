@@ -244,7 +244,7 @@ Exit **200** to say nothing is newer than the installed version, so that a large
 | Row                                                      | Removed by itself                                  | By **Clean up now**        |
 | -------------------------------------------------------- | -------------------------------------------------- | -------------------------- |
 | A named language, tool or Node; a repository's old set   | the unused days after its last use                 | 2 days after its last use  |
-| A replaced language or Node version no manifest names    | at the daily clean-up once it is 2 days old        | at the same age            |
+| A replaced language, Node or repository tool version     | at the daily clean-up once it is 2 days old        | at the same age            |
 | An agent version                                         | 2 days after its last use, whatever the unused days | the same                   |
 | A repository this ILD does not have (its whole zone)     | the unused days after anything in it was used      | 2 days after that          |
 

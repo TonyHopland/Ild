@@ -435,7 +435,7 @@ function DiskSpace({
       )}
       <p className="settings-card-note disk-space-rules">
         {days > 0
-          ? `ILD cleans up by itself every day and keeps what was used in the last ${days === 1 ? "day" : `${days} days`}; replaced language and agent versions go after about 2 days.`
+          ? `ILD cleans up by itself every day and keeps what was used in the last ${days === 1 ? "day" : `${days} days`}; versions an update has replaced go after about 2 days.`
           : "Automatic clean-up is off: languages, repository tools and agent versions stay until Clean up now."}{" "}
         Clean up now keeps only what was used in the last 2 days. Your own tools, the installed
         agents and what a run or chat is using always stay; what is needed again is downloaded
