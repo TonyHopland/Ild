@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http.Json;
+using System.Numerics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ILD.Core.Services.Implementations.Adapters;
@@ -685,15 +686,15 @@ public sealed partial class ManagedAgentService : IManagedAgentService
         return false;
     }
 
-    private static int[]? ParseTriple(string version)
+    private static BigInteger[]? ParseTriple(string version)
     {
         var match = SemverRegex().Match(version);
         if (!match.Success) return null;
         return
         [
-            int.Parse(match.Groups[1].Value),
-            int.Parse(match.Groups[2].Value),
-            int.Parse(match.Groups[3].Value),
+            BigInteger.Parse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture),
+            BigInteger.Parse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture),
+            BigInteger.Parse(match.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture),
         ];
     }
 
@@ -729,9 +730,9 @@ public sealed partial class ManagedAgentService : IManagedAgentService
         }
     }
 
-    [GeneratedRegex(@"^\d+\.\d+\.\d+$")]
+    [GeneratedRegex(@"^[0-9]+\.[0-9]+\.[0-9]+$")]
     private static partial Regex StableVersionRegex();
 
-    [GeneratedRegex(@"(\d+)\.(\d+)\.(\d+)")]
+    [GeneratedRegex(@"([0-9]+)\.([0-9]+)\.([0-9]+)")]
     private static partial Regex SemverRegex();
 }
