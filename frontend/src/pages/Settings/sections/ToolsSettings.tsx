@@ -325,7 +325,7 @@ function WaitField({
   onSaved,
   fallback,
   children,
-}: FieldProps & { fallback: number; children?: React.ReactNode }) {
+}: FieldProps & { fallback: number; children: React.ReactNode }) {
   return (
     <NumericSettingField
       settingKey={settingKey}
@@ -336,7 +336,7 @@ function WaitField({
       unit="days"
       onSaved={onSaved}
     >
-      Only newer releases wait: a first install and an exact version do not.{children}
+      {children}
       <Overridden settings={settings} settingKey={settingKey} />
     </NumericSettingField>
   );
@@ -435,12 +435,12 @@ function DiskSpace({
       )}
       <p className="settings-card-note disk-space-rules">
         {days > 0
-          ? `ILD cleans up by itself every day and keeps what was used in the last ${days === 1 ? "day" : `${days} days`}; agent versions go after 2 days.`
+          ? `ILD cleans up by itself every day and keeps what was used in the last ${days === 1 ? "day" : `${days} days`}; replaced language and agent versions go after about 2 days.`
           : "Automatic clean-up is off: languages, repository tools and agent versions stay until Clean up now."}{" "}
-        Clean up now keeps only what was used in the last 2 days. What a run or chat is using always
-        stays, and what is needed again is downloaded again. ILD keeps the version an agent&apos;s
-        Roll back returns to outside the store, so that stays too. ILDs that share one store clean
-        up for each other, so the shortest time holds for all.
+        Clean up now keeps only what was used in the last 2 days. Your own tools, the installed
+        agents and what a run or chat is using always stay; what is needed again is downloaded
+        again. The version an agent&apos;s Roll back returns to stays too. ILDs that share one store
+        clean up for each other, so the shortest time holds for all.
       </p>
       <CleanUp cleanUp={list.cleanUp} onCleanUp={onCleanUp} />
       <NumericSettingField
@@ -554,7 +554,10 @@ export default function ToolsSettings() {
               settingKey={ToolSettingKeys.ToolsWaitDays}
               fallback={7}
               onSaved={saved}
-            />
+            >
+              Newer versions wait, also with Update now. A tool with an install script picks its own
+              version and does not wait.
+            </WaitField>
           </div>
         )}
         {/* A new tool's form, or that of an entry another tab removed while it was edited. */}
@@ -608,7 +611,9 @@ export default function ToolsSettings() {
               settingKey={ToolSettingKeys.AgentsWaitDays}
               fallback={1}
               onSaved={saved}
-            />
+            >
+              Only automatic updates wait: Update installs the newest at once.
+            </WaitField>
           </div>
         )}
       </AgentVersions>
@@ -636,8 +641,8 @@ export default function ToolsSettings() {
                 fallback={7}
                 onSaved={saved}
               >
-                {" "}
-                Holds for the repository tools too.
+                Only newer releases wait: a first install and an exact version do not. Holds for the
+                repository tools too.
               </WaitField>
             </div>
             {list.readAt && <InventoryList label="Languages" items={list.languages} />}
