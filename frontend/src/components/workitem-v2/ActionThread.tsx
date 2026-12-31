@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AiRequest, TurnVariableChange, WorkItem } from "../../types";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { AiRequest, RunConversationMessage, TurnVariableChange, WorkItem } from "../../types";
 import { useRequests } from "../../hooks/useRequests";
 import { workItemService } from "../../services/auth";
 import JumpToBottomButton from "../JumpToBottomButton";
@@ -7,6 +7,7 @@ import RelativeTime from "../RelativeTime";
 import RequestCard from "../RequestCard";
 import { placeActionRequests } from "../requestPlacement";
 import { sameData } from "../../utils/sameData";
+import { formatRelativeTime } from "../../utils/relativeTime";
 import MarkdownRenderer from "../MarkdownRenderer";
 import LiveStream from "../NodeTimeline/LiveStream";
 import BackgroundTasks from "../NodeTimeline/BackgroundTasks";
@@ -65,6 +66,7 @@ function Bubble({
   side,
   author,
   timestamp,
+  ago,
   live,
   footer,
   children,
@@ -72,6 +74,7 @@ function Bubble({
   side: Side;
   author?: string;
   timestamp?: string;
+  ago?: string;
   live?: boolean;
   footer?: ReactNode;
   children: ReactNode;
@@ -81,7 +84,7 @@ function Bubble({
       <div className="wiv2-bubble-meta">
         {author && <strong>{author}</strong>}
         {live && <span className="wiv2-bubble-live">● live</span>}
-        {timestamp && <RelativeTime at={timestamp} />}
+        {timestamp && <RelativeTime at={timestamp} text={ago} />}
       </div>
       <div className={`wiv2-bubble wiv2-bubble-${side}`}>
         <div className="wiv2-bubble-body">{children}</div>
@@ -92,11 +95,21 @@ function Bubble({
 }
 
 /** Something that happened to the run (it started, waited, ended), rather than a turn in the dialogue. */
-function RunEvent({ name, text, timestamp }: { name: string; text: string; timestamp: string }) {
+function RunEvent({
+  name,
+  text,
+  timestamp,
+  ago,
+}: {
+  name: string;
+  text: string;
+  timestamp: string;
+  ago: string;
+}) {
   return (
     <div className="wiv2-run-event">
       <strong>{name}</strong>
-      <RelativeTime at={timestamp} />
+      <RelativeTime at={timestamp} text={ago} />
       <span className="wiv2-run-event-text">{text}</span>
     </div>
   );
@@ -147,6 +160,44 @@ function TurnVariables({ variables }: { variables: TurnVariableChange[] }) {
     </div>
   );
 }
+
+/** One entry of the run's conversation. */
+const Turn = memo(function Turn({
+  message,
+  turnVariables,
+  ago,
+}: {
+  message: RunConversationMessage;
+  turnVariables: TurnVariableChange[];
+  ago: string;
+}) {
+  if (message.role === "system") {
+    return (
+      <RunEvent name={message.name} text={message.text} timestamp={message.timestamp} ago={ago} />
+    );
+  }
+  const variables = variablesSetByTurn(message, turnVariables);
+  return (
+    <Bubble
+      side={message.role}
+      author={message.role === "ai" ? message.name : undefined}
+      timestamp={message.timestamp}
+      ago={ago}
+      footer={variables.length > 0 && <TurnVariables variables={variables} />}
+    >
+      <div className="conversation-message-content">
+        {message.role === "human" && !message.text ? (
+          "No comment"
+        ) : (
+          <ClippedText
+            text={message.text}
+            render={(shown) => <MarkdownRenderer content={shown} />}
+          />
+        )}
+      </div>
+    </Bubble>
+  );
+});
 
 /** The current run's detail as last read, when that is the run `runId`. */
 function currentRunIf(detail: WorkItemDetail, runId: string | null) {
@@ -468,30 +519,14 @@ function RunThread({
   entries.push(...cards(head));
   messages.forEach((m, i) => {
     checkCardsBefore(m.id);
-    if (m.role === "system") {
-      entries.push(
-        <RunEvent key={`turn:${m.id}`} name={m.name} text={m.text} timestamp={m.timestamp} />,
-      );
-    } else {
-      const variables = variablesSetByTurn(m, turnVariables);
-      entries.push(
-        <Bubble
-          key={`turn:${m.id}`}
-          side={m.role}
-          author={m.role === "ai" ? m.name : undefined}
-          timestamp={m.timestamp}
-          footer={variables.length > 0 && <TurnVariables variables={variables} />}
-        >
-          <div className="conversation-message-content">
-            {m.role === "human" && !m.text ? (
-              "No comment"
-            ) : (
-              <ClippedText text={m.text} render={(shown) => <MarkdownRenderer content={shown} />} />
-            )}
-          </div>
-        </Bubble>,
-      );
-    }
+    entries.push(
+      <Turn
+        key={`turn:${m.id}`}
+        message={m}
+        turnVariables={turnVariables}
+        ago={formatRelativeTime(m.timestamp, Date.now())}
+      />,
+    );
     entries.push(...cards(afterTurn.get(i)));
   });
   checkCardsBefore(Infinity);

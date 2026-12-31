@@ -89,6 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Typing stays fast in a long chat and in a work item's Action tab.**
 - **Fields fill the room they have, long names and addresses wrap, and failed loads say so.**
 - **Open in VS Code is only offered where it can work, and says why when it cannot open.**
 - **A run sees the repository's current git tags, so an agent finds the latest release.**
