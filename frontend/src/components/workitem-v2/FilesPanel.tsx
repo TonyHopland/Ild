@@ -962,7 +962,19 @@ function CodeEditor({
   path: string;
   readOnly: boolean;
 }) {
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const gutterRef = useRef<HTMLDivElement>(null);
   const numbersRef = useRef<HTMLDivElement>(null);
+  // The gutter lies over the textarea, so it has to end above a horizontal scrollbar
+  // that takes up height; the scrollbar coming or going resizes the textarea's content.
+  useEffect(() => {
+    const text = textRef.current!;
+    const observer = new ResizeObserver(() => {
+      gutterRef.current!.style.bottom = `${text.offsetHeight - text.clientHeight}px`;
+    });
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, []);
   // Counted as the textarea does: a trailing newline opens one more, empty line.
   const lineCount = useMemo(() => value.split("\n").length, [value]);
   const numbers = useMemo(
@@ -971,15 +983,16 @@ function CodeEditor({
   );
   return (
     <div className="wiv2-code-editor">
-      <div className="wiv2-code-editor-gutter" aria-hidden="true">
+      <div ref={gutterRef} className="wiv2-code-editor-gutter" aria-hidden="true">
         <div ref={numbersRef}>{numbers}</div>
       </div>
       <textarea
+        ref={textRef}
         className="wiv2-code-editor-text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        // Moved rather than scrolled: the gutter has no horizontal scrollbar, so
-        // its own scroll range would end short of the textarea's.
+        // Moved rather than scrolled: the gutter's own scroll range need not reach
+        // as far as the textarea's.
         onScroll={(e) => {
           numbersRef.current!.style.transform = `translateY(${-e.currentTarget.scrollTop}px)`;
         }}

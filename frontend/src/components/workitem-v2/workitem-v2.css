@@ -1961,10 +1961,12 @@
 }
 
 /* The editor fills the pane the code view scrolls inside, so a long file is
-   scrolled by the textarea itself rather than by a box sized to its text. Its
-   gutter and text share one font and line height, so number and line stay level. */
+   scrolled by the textarea itself rather than by a box sized to its text. The
+   numbers lie over the textarea's left padding and let the wheel, a finger and a
+   click through to it. Both share one font and line height, so number and line
+   stay level. */
 .wiv2-code-editor {
-  display: flex;
+  position: relative;
   height: 100%;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.78rem;
@@ -1972,7 +1974,10 @@
 }
 
 .wiv2-code-editor-gutter {
-  flex-shrink: 0;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
   width: 3rem;
   box-sizing: border-box;
   padding-right: 0.75rem;
@@ -1980,18 +1985,25 @@
   text-align: right;
   white-space: pre;
   color: var(--text-3);
+  /* The pane's own, to hide text scrolled sideways; clipped to leave the focus ring. */
+  background-color: var(--surface);
+  clip-path: inset(1px 0 1px 1px);
+  pointer-events: none;
   user-select: none;
 }
 
 .wiv2-code-editor-text {
+  display: block;
   box-sizing: border-box;
-  flex: 1;
-  min-width: 0;
+  width: 100%;
+  height: 100%;
   resize: none;
   border: none;
   outline: none;
   margin: 0;
-  padding: 0;
+  padding: 0 0 0 3rem;
+  /* Keeps the caret from being scrolled to behind the numbers. */
+  scroll-padding-left: 3rem;
   background: none;
   color: var(--text);
   font: inherit;

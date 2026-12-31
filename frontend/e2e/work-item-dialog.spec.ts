@@ -609,9 +609,15 @@ test(
     await page.getByRole("button", { name: "Edit", exact: true }).click();
 
     const editor = page.getByRole("textbox", { name: "Contents of long.ts" });
-    expect((await box(editor)).x).toBeCloseTo(codeStart, 0);
+    const textStart = await editor.evaluate(
+      (e) => e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft),
+    );
+    expect(textStart).toBeCloseTo(codeStart, 0);
 
-    await editor.evaluate((e) => e.scrollTo(0, e.scrollHeight));
+    // The wheel is turned over the numbers, which must not be in its way.
+    const frame = await box(editor);
+    await page.mouse.move(frame.x + 10, frame.y + frame.height / 2);
+    await page.mouse.wheel(0, 100_000);
 
     // A textarea's lines cannot be measured, so the last one is placed from its scroll position;
     // 1201 is the empty line the trailing newline leaves.
