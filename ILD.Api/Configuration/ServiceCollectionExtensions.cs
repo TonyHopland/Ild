@@ -51,6 +51,7 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(ModelCredentialSource)),
             sp.GetRequiredService<ILogger<ModelCredentialSource>>()));
 
+        services.AddSingleton<SessionConnections>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddSingleton<LoginThrottle>();
         services.AddSingleton(TrustedProxies.Parse(Environment.GetEnvironmentVariable(TrustedProxies.EnvVar)));

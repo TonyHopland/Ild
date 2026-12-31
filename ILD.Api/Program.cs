@@ -415,6 +415,7 @@ try
     app.UseMiddleware<ExternalAgentAuditMiddleware>();
     app.UseRateLimiter();
     app.UseAuthorization();
+    app.UseMiddleware<SessionConnectionMiddleware>();
 
     app.MapControllers();
     app.MapIldMcpEndpoint();

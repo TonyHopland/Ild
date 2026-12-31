@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Signing a session out now also closes its live updates and open terminals.**
 - **An SVG attachment opened in its own tab can no longer read your ILD sign-in.**
 - **A line break in a tool folder's name no longer stops the store's clean-up or the list in Settings → Tools.**
 - **Refreshing or leaving a page no longer writes errors to ILD's log.**

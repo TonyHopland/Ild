@@ -36,6 +36,9 @@ public static class IldAuthentication
     /// <summary>The claim carrying the id of the run or chat the agent token was issued for.</summary>
     public const string SessionIdClaim = "ild:session-id";
 
+    /// <summary>The claim carrying the id of the sign-in session a <c>user</c> principal presented.</summary>
+    public const string UserSessionIdClaim = "ild:user-session-id";
+
     /// <summary>
     /// Any authenticated caller, agent included. The opt-out from the user-only
     /// fallback: the agent API surface, plus the webhook routes whose external
