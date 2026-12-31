@@ -144,6 +144,18 @@ public class ManagedAgentAutoUpdateTests : IDisposable
     }
 
     [Fact]
+    public async Task Version_numbers_too_large_for_an_int_are_compared_by_value()
+    {
+        var registry = new Registry
+        {
+            Packument = Packument("2.0.0", ("1.5.2505172129", Days(30)), ("1.5.2504161551", Days(40)), ("1.5.0", Days(60)), ("2.0.0", Days(1))),
+        };
+        var service = Create(new Runner(), registry);
+
+        Assert.Equal("1.5.2505172129", (await service.GetAutoUpdatePlanAsync(_agent.Key, Days(7), Now, TestContext.Current.CancellationToken))?.Target);
+    }
+
+    [Fact]
     public async Task A_withdrawn_version_is_skipped_for_the_next_older_one()
     {
         var registry = new Registry
