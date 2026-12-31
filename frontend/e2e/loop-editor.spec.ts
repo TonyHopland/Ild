@@ -175,7 +175,8 @@ test.describe("loop editor", () => {
     await page.keyboard.down("Shift");
     await page.mouse.move(pane.x + 5, pane.y + pane.height / 4);
     await page.mouse.down();
-    await page.mouse.move(pane.x + pane.width - 5, pane.y + pane.height - 5, { steps: 5 });
+    // Within 40px of an edge React Flow pans for as long as the drag lasts, which can carry "Plan" off the canvas.
+    await page.mouse.move(pane.x + pane.width - 60, pane.y + pane.height - 60, { steps: 5 });
     await page.mouse.up();
     await page.keyboard.up("Shift");
     await expect(node(page, "Plan")).toHaveClass(/selected/);
