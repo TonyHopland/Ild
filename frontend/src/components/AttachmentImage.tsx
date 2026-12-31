@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { workItemService } from "../services/auth";
+import { imageUrl } from "../utils/imageUrl";
 import ImageLightbox from "./ImageLightbox";
 
 /** The route a human sees an attachment under; an agent's reply refers to its images by it. */
@@ -21,7 +22,7 @@ type Loaded =
 /**
  * An image attached to a work item, shown inline. The token travels in a header, so a bare
  * `<img src>` would load signed out: the bytes are fetched through the API client and shown from
- * an object URL, released when this unmounts. Only an image content type is shown; anything else is
+ * an `imageUrl`, released when this unmounts. Only an image content type is shown; anything else is
  * treated as unavailable rather than opened as a document on ILD's origin.
  */
 export default function AttachmentImage({
@@ -42,13 +43,18 @@ export default function AttachmentImage({
     setLoaded({ state: "loading" });
     workItemService
       .downloadAttachment(workItemId, attachmentId)
-      .then((blob) => {
+      .then(async (blob) => {
         if (cancelled) return;
         if (!blob.type.startsWith("image/")) {
           setLoaded({ state: "unavailable" });
           return;
         }
-        url = URL.createObjectURL(blob);
+        const made = await imageUrl(blob);
+        if (cancelled) {
+          URL.revokeObjectURL(made);
+          return;
+        }
+        url = made;
         setLoaded({ state: "ready", url });
       })
       .catch((error: { status?: number }) => {

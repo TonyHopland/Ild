@@ -36,6 +36,18 @@ describe("MarkdownRenderer attachment images", () => {
     expect(download).toHaveBeenCalledWith(WORK_ITEM, ATTACHMENT);
   });
 
+  test("an SVG is shown from a data URL, never an object URL", async () => {
+    vi.spyOn(authServices.workItemService, "downloadAttachment").mockResolvedValue(
+      new Blob(["<svg/>"], { type: "image/svg+xml; charset=utf-8" }),
+    );
+
+    render(<MarkdownRenderer content={REFERENCE} />);
+
+    const image = await screen.findByAltText("the fix");
+    expect(image.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
   test("a failed fetch shows that the attachment is gone", async () => {
     vi.spyOn(authServices.workItemService, "downloadAttachment").mockRejectedValue({
       status: 404,

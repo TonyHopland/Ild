@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { WorkItem, WorkItemAttachment } from "../../types";
 import { workItemService } from "../../services/auth";
 import { formatBytes } from "../../utils/attachments";
+import { imageUrl } from "../../utils/imageUrl";
 import { saveBlob } from "../../utils/saveBlob";
 import Icon from "../Icon";
 import ImageLightbox from "../ImageLightbox";
@@ -39,7 +40,7 @@ export default function AttachmentList({
   // whether or not the reread arrives, and must not still be offered here.
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set());
 
-  // The image being previewed: its object URL, or a message while there is none to show. The URL
+  // The image being previewed: its URL, or a message while there is none to show. The URL
   // is released on stepping, closing and unmounting.
   const [preview, setPreview] = useState<{
     id: string;
@@ -105,15 +106,20 @@ export default function AttachmentList({
       saveBlob(blob, attachment.fileName);
     });
 
-  /** The image's object URL, or null when another one has been asked for meanwhile. */
+  /** The image's URL, or null when another one has been asked for meanwhile. */
   const fetchPreviewUrl = async (attachment: WorkItemAttachment) => {
     const request = ++previewRequest.current;
     const blob = await workItemService.downloadAttachment(workItem.id, attachment.id);
     if (request !== previewRequest.current) return null;
     if (!blob.type.startsWith("image/")) throw new Error(`Can't preview ${attachment.fileName}.`);
+    const url = await imageUrl(blob);
+    if (request !== previewRequest.current) {
+      URL.revokeObjectURL(url);
+      return null;
+    }
     releasePreviewUrl();
-    previewUrl.current = URL.createObjectURL(blob);
-    return previewUrl.current;
+    previewUrl.current = url;
+    return url;
   };
 
   const showPreview = (attachment: WorkItemAttachment) =>
