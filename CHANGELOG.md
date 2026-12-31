@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The Files tab's Code view highlights changed lines, and the editor keeps its line numbers.**
 - **Set how ILD updates tools and agents, and when it cleans up, in Settings → Tools, without a restart.**
 - **Settings → Tools has clearer sections and says when ILD will remove each version.**
 - **A browser tab open on the WorkItem Server shows ILD's icon.**

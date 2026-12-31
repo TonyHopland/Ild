@@ -1924,22 +1924,77 @@
   white-space: pre;
 }
 
+/* Added and changed lines, under the syntax colours: lighter than the Diff view's
+   green, which leaves comments and keywords hard to read. */
+.wiv2-code-added {
+  background-color: color-mix(in srgb, var(--success) 12%, transparent);
+}
+
+.wiv2-code-added .wiv2-code-gutter {
+  color: var(--text-2);
+}
+
+/* Where lines were only removed: a short red rule in the gutter, on the edge
+   they stood at. Positioned, so it takes no height and is never copied. */
+.wiv2-code-removed-above,
+.wiv2-code-removed-below {
+  position: relative;
+}
+
+.wiv2-code-removed-above::before,
+.wiv2-code-removed-below::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 3rem;
+  height: 2px;
+  background-color: var(--danger);
+  pointer-events: none;
+}
+
+.wiv2-code-removed-above::before {
+  top: 0;
+}
+
+.wiv2-code-removed-below::after {
+  bottom: 0;
+}
+
 /* The editor fills the pane the code view scrolls inside, so a long file is
-   scrolled by the textarea itself rather than by a box sized to its text. */
+   scrolled by the textarea itself rather than by a box sized to its text. Its
+   gutter and text share one font and line height, so number and line stay level. */
 .wiv2-code-editor {
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
+  display: flex;
   height: 100%;
-  resize: none;
-  border: none;
-  outline: none;
-  padding: 0 0.75rem;
-  background: none;
-  color: var(--text);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.78rem;
   line-height: 1.45;
+}
+
+.wiv2-code-editor-gutter {
+  flex-shrink: 0;
+  width: 3rem;
+  box-sizing: border-box;
+  padding-right: 0.75rem;
+  overflow: hidden;
+  text-align: right;
+  white-space: pre;
+  color: var(--text-3);
+  user-select: none;
+}
+
+.wiv2-code-editor-text {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  border: none;
+  outline: none;
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
   /* Wrapped text would put a line somewhere other than where the file has it;
      overflowing instead keeps the editor reading like the code view. */
   white-space: pre;
@@ -1949,9 +2004,16 @@
 /* The editor drops the browser's outline so it sits flush in the pane, which
    leaves it owing a focus ring of its own — drawn inside the box, since it has
    no border to hang one off. */
-.wiv2-code-editor:focus-visible {
+.wiv2-code-editor-text:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: -1px;
+}
+
+/* Phone textareas are 16px (App.css), so the numbers beside one are too. */
+@media (max-width: 767px) {
+  .wiv2-code-editor {
+    font-size: 16px;
+  }
 }
 
 .wiv2-files-edit {

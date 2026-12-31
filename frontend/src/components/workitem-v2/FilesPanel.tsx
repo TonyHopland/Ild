@@ -25,6 +25,7 @@ import {
 } from "../../utils/diffSelection";
 import { parseUnifiedDiff } from "../../utils/unifiedDiff";
 import { highlightLines } from "../../utils/syntaxHighlight";
+import { codeChanges } from "../../utils/codeChanges";
 import { saveBlob } from "../../utils/saveBlob";
 import MarkdownRenderer from "../MarkdownRenderer";
 import Icon from "../Icon";
@@ -844,7 +845,7 @@ function FileViewer({
       />
     );
   }
-  return <CodeView code={content.content} path={content.path} />;
+  return <CodeView code={content.content} path={content.path} diff={content.diff} />;
 }
 
 /**
@@ -904,38 +905,51 @@ function SvgView({ svg, path }: { svg: string; path: string }) {
  * The file itself, numbered and syntax-coloured. {@link highlightLines} decides
  * the language from the path and hands back one token list per line — a single
  * unclassified token for a file it has no grammar for, so an unknown extension
- * renders exactly as it always has, as bare text inside the line box.
+ * renders exactly as it always has, as bare text inside the line box. The lines
+ * `diff` changed are marked, as {@link codeChanges} places them.
  */
-function CodeView({ code, path }: { code: string; path: string }) {
+function CodeView({ code, path, diff }: { code: string; path: string; diff: string | null }) {
   const lines = useMemo(() => highlightLines(code, path), [code, path]);
+  const { added, removed, outdated } = useMemo(() => codeChanges(code, diff), [code, diff]);
+  const lineClass = (number: number) => {
+    let name = "wiv2-code-line";
+    if (added.has(number)) name += " wiv2-code-added";
+    if (removed.has(number)) name += " wiv2-code-removed-above";
+    if (number === lines.length && removed.has(number + 1)) name += " wiv2-code-removed-below";
+    return name;
+  };
   return (
-    <pre className="wiv2-code">
-      {lines.map((tokens, i) => (
-        <div key={i} className="wiv2-code-line">
-          <span className="wiv2-code-gutter">{i + 1}</span>
-          <span className="wiv2-code-text">
-            {tokens.map((token, j) =>
-              token.className ? (
-                <span key={j} className={token.className}>
-                  {token.text}
-                </span>
-              ) : (
-                token.text
-              ),
-            )}
-          </span>
+    <>
+      {outdated && (
+        <div className="preview-message">
+          The file has changed since the selected commits, so changes are not highlighted.
         </div>
-      ))}
-    </pre>
+      )}
+      <pre className="wiv2-code">
+        {lines.map((tokens, i) => (
+          <div key={i} className={lineClass(i + 1)}>
+            <span className="wiv2-code-gutter">{i + 1}</span>
+            <span className="wiv2-code-text">
+              {tokens.map((token, j) =>
+                token.className ? (
+                  <span key={j} className={token.className}>
+                    {token.text}
+                  </span>
+                ) : (
+                  token.text
+                ),
+              )}
+            </span>
+          </div>
+        ))}
+      </pre>
+    </>
   );
 }
 
 /**
- * The file open for editing: one plain textarea over the whole pane, deliberately
- * without the code view's gutter and colouring. Numbering a box whose text moves
- * as it is typed would have to be kept in step with it on every keystroke, and
- * the alignment is wrong the moment a line wraps — the edit is the point here,
- * not the reading.
+ * The file open for editing: a plain, uncoloured textarea beside its line
+ * numbers. It never wraps, so one number per line stays level with its text.
  */
 function CodeEditor({
   value,
@@ -948,15 +962,32 @@ function CodeEditor({
   path: string;
   readOnly: boolean;
 }) {
+  const numbersRef = useRef<HTMLDivElement>(null);
+  // Counted as the textarea does: a trailing newline opens one more, empty line.
+  const lineCount = useMemo(() => value.split("\n").length, [value]);
+  const numbers = useMemo(
+    () => Array.from({ length: lineCount }, (_, i) => i + 1).join("\n"),
+    [lineCount],
+  );
   return (
-    <textarea
-      className="wiv2-code-editor"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      readOnly={readOnly}
-      spellCheck={false}
-      aria-label={`Contents of ${path}`}
-    />
+    <div className="wiv2-code-editor">
+      <div className="wiv2-code-editor-gutter" aria-hidden="true">
+        <div ref={numbersRef}>{numbers}</div>
+      </div>
+      <textarea
+        className="wiv2-code-editor-text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        // Moved rather than scrolled: the gutter has no horizontal scrollbar, so
+        // its own scroll range would end short of the textarea's.
+        onScroll={(e) => {
+          numbersRef.current!.style.transform = `translateY(${-e.currentTarget.scrollTop}px)`;
+        }}
+        readOnly={readOnly}
+        spellCheck={false}
+        aria-label={`Contents of ${path}`}
+      />
+    </div>
   );
 }
 
