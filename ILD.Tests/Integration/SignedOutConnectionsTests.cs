@@ -25,6 +25,7 @@ public sealed class SignedOutConnectionsTests(SignedOutConnectionsTests.Host fac
         using var hub = await HubAsync(leaving);
         using var terminal = await SocketAsync(leaving, $"api/v1/loopruns/{runId}/terminal");
         using var kept = await HubAsync(staying);
+        await AnswersAsync(terminal);
         var hubClosed = ClosedAsync(hub);
         var terminalClosed = ClosedAsync(terminal);
         var keptClosed = ClosedAsync(kept);
@@ -71,6 +72,22 @@ public sealed class SignedOutConnectionsTests(SignedOutConnectionsTests.Host fac
         await socket.SendAsync(Encoding.UTF8.GetBytes("{\"protocol\":\"json\",\"version\":1}\u001e"), WebSocketMessageType.Text, true, Ct);
         await socket.ReceiveAsync(new byte[1024], Ct);
         return socket;
+    }
+
+    // A refused terminal, or one whose shell did not start, closes by itself and would pass for one the sign-out closed.
+    private static async Task AnswersAsync(WebSocket terminal)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TestLimits.Wait);
+        await terminal.SendAsync(Encoding.UTF8.GetBytes("echo shell-$((40+2))\n"), WebSocketMessageType.Binary, true, limit.Token);
+        var output = new StringBuilder();
+        var buffer = new byte[4096];
+        while (!output.ToString().Contains("shell-42"))
+        {
+            var received = await terminal.ReceiveAsync(buffer, limit.Token);
+            Assert.True(received.MessageType != WebSocketMessageType.Close, $"The terminal closed: {output}");
+            output.Append(Encoding.UTF8.GetString(buffer, 0, received.Count));
+        }
     }
 
     private static async Task ClosedAsync(WebSocket socket)

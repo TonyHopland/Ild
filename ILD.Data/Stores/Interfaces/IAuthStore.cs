@@ -34,7 +34,7 @@ public interface IAuthStore
 
     /// <summary>
     /// Revokes every live session of a user except <paramref name="keepSessionId"/>
-    /// — "sign out everywhere else". Returns how many were revoked.
+    /// — "sign out everywhere else". Returns the ids of the sessions it revoked.
     /// </summary>
     Task<IReadOnlyList<Guid>> RevokeOtherSessionsAsync(Guid userId, Guid keepSessionId, DateTime revokedAt);
 }

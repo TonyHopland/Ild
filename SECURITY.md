@@ -31,7 +31,7 @@ instance. Understanding the trust boundaries matters when deploying it:
   write the database without also holding the key. Without it, running from source, the
   hash is an unkeyed SHA-256 and anyone who can write the sessions table can mint a
   sign-in; startup warns when this is the case. All API and SignalR endpoints require
-  authentication except health, metrics, login, the runtime log-level endpoint, the
+  authentication except health, metrics, login, reading the log level, the
   agent API's `_about` description and the webhook routes, which take no ILD token and admit a caller on a provider's webhook
   secret alone.
 - **The application executes commands and external agent CLIs by design.** `Cmd` nodes

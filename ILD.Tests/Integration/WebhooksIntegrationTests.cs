@@ -63,7 +63,33 @@ public class WebhooksIntegrationTests(SharedApiFactory factory) : IClassFixture<
         var ct = TestContext.Current.CancellationToken;
         var unique = Guid.NewGuid().ToString("N");
         var prUrl = $"https://git.example.com/team/repo/pulls/{unique}";
-        var runId = await SeedRunAsync(prUrl, first + unique, second + unique);
+        var runId = (await SeedRunsAsync(prUrl, [first + unique, second + unique], runsOn: [0]))[0];
+        await DeliverMergeAsync(prUrl, second + unique);
+
+        using var scope = factory.Services.CreateScope();
+        Assert.Equal(merged, (await scope.ServiceProvider.GetRequiredService<AppDbContext>().LoopRuns.FindAsync([runId], ct))!.IsPrMerged);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Of_two_runs_with_one_pull_request_address_only_the_signing_providers_is_merged(int signer)
+    {
+        var unique = Guid.NewGuid().ToString("N");
+        var prUrl = $"https://git.example.com/team/repo/pulls/{unique}";
+        string[] secrets = ["first" + unique, "second" + unique];
+        var runIds = await SeedRunsAsync(prUrl, secrets, runsOn: [0, 1]);
+
+        await DeliverMergeAsync(prUrl, secrets[signer]);
+
+        using var scope = factory.Services.CreateScope();
+        var runs = scope.ServiceProvider.GetRequiredService<AppDbContext>().LoopRuns;
+        for (var i = 0; i < runIds.Length; i++)
+            Assert.Equal(i == signer, (await runs.FindAsync([runIds[i]], TestContext.Current.CancellationToken))!.IsPrMerged);
+    }
+
+    private async Task DeliverMergeAsync(string prUrl, string secret)
+    {
         var body = JsonSerializer.Serialize(new
         {
             action = "closed",
@@ -73,37 +99,43 @@ public class WebhooksIntegrationTests(SharedApiFactory factory) : IClassFixture<
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/webhooks/github") { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         request.Headers.Add("X-GitHub-Event", "pull_request");
         request.Headers.Add("X-Hub-Signature-256",
-            "sha256=" + Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(second + unique), Encoding.UTF8.GetBytes(body))));
+            "sha256=" + Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(body))));
 
-        var response = await factory.CreateClient().SendAsync(request, ct);
+        var response = await factory.CreateClient().SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        using var scope = factory.Services.CreateScope();
-        Assert.Equal(merged, (await scope.ServiceProvider.GetRequiredService<AppDbContext>().LoopRuns.FindAsync([runId], ct))!.IsPrMerged);
     }
 
-    private async Task<Guid> SeedRunAsync(string prUrl, string firstSecret, string secondSecret)
+    /// <summary>A provider per secret, and for each of <paramref name="runsOn"/>, stored in that order, a run in a repository of that provider.</summary>
+    private async Task<Guid[]> SeedRunsAsync(string prUrl, string[] secrets, int[] runsOn)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var providers = new[] { firstSecret, secondSecret }
+        var providers = secrets
             .Select(secret => new RemoteProvider { Id = Guid.NewGuid(), Name = Guid.NewGuid().ToString(), Type = "GitHub", Url = "https://git.example.com", WebhookSecret = secret })
             .ToArray();
-        var repository = new Repository { Id = Guid.NewGuid(), Name = Guid.NewGuid().ToString(), RemoteProviderId = providers[0].Id, CloneUrl = "https://git.example.com/team/repo.git" };
         var template = new LoopTemplate { Id = Guid.NewGuid(), Name = $"template-{Guid.NewGuid():N}" };
         var version = new LoopTemplateVersion { Id = Guid.NewGuid(), LoopTemplateId = template.Id, VersionNumber = 1 };
-        var run = new LoopRun
-        {
-            Id = Guid.NewGuid(),
-            WorkItemId = Guid.NewGuid().ToString(),
-            RepositoryId = repository.Id,
-            LoopTemplateVersionId = version.Id,
-            Status = LoopRunStatus.Completed,
-            PrUrl = prUrl,
-        };
         db.RemoteProviders.AddRange(providers);
-        db.AddRange(repository, template, version, run);
-        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        return run.Id;
+        db.AddRange(template, version);
+        var runIds = new List<Guid>();
+        foreach (var provider in runsOn)
+        {
+            var repository = new Repository { Id = Guid.NewGuid(), Name = Guid.NewGuid().ToString(), RemoteProviderId = providers[provider].Id, CloneUrl = "https://git.example.com/team/repo.git" };
+            var run = new LoopRun
+            {
+                Id = Guid.NewGuid(),
+                WorkItemId = Guid.NewGuid().ToString(),
+                RepositoryId = repository.Id,
+                LoopTemplateVersionId = version.Id,
+                Status = LoopRunStatus.Completed,
+                PrUrl = prUrl,
+            };
+            db.AddRange(repository, run);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            runIds.Add(run.Id);
+        }
+
+        return [.. runIds];
     }
 }

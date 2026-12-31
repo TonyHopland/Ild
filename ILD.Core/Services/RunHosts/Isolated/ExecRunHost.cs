@@ -982,8 +982,16 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             if (kept.Success)
                 kept = await InBaseAsync(["update-ref", CheckpointRef(run), tip]);
             if (!kept.Success)
+            {
                 Logger?.LogWarning("Could not keep the checkpoint of run {Run} in {Base}: {Error}", run, request.BasePath, kept.StdErr.Trim());
-            return kept.Success;
+                return false;
+            }
+
+            // Every checkpoint adds a pack, and index-pack, unlike a fetch, starts no clean-up of its own.
+            var cleaned = await InBaseAsync(["gc", "--auto", "--quiet"]);
+            if (!cleaned.Success)
+                Logger?.LogWarning("Could not clean up {Base} after the checkpoint of run {Run}: {Error}", request.BasePath, run, cleaned.StdErr.Trim());
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
