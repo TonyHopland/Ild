@@ -319,7 +319,13 @@ function AutoUpdateField({ settings, settingKey, onSaved, on }: FieldProps & { o
   );
 }
 
-function WaitField({ settings, settingKey, onSaved, fallback }: FieldProps & { fallback: number }) {
+function WaitField({
+  settings,
+  settingKey,
+  onSaved,
+  fallback,
+  children,
+}: FieldProps & { fallback: number; children?: React.ReactNode }) {
   return (
     <NumericSettingField
       settingKey={settingKey}
@@ -330,7 +336,7 @@ function WaitField({ settings, settingKey, onSaved, fallback }: FieldProps & { f
       unit="days"
       onSaved={onSaved}
     >
-      Only newer releases wait: a first install and an exact version do not.
+      Only newer releases wait: a first install and an exact version do not.{children}
       <Overridden settings={settings} settingKey={settingKey} />
     </NumericSettingField>
   );
@@ -629,9 +635,11 @@ export default function ToolsSettings() {
                 settingKey={ToolSettingKeys.LanguagesWaitDays}
                 fallback={7}
                 onSaved={saved}
-              />
+              >
+                {" "}
+                Holds for the repository tools too.
+              </WaitField>
             </div>
-            <p className="tool-detail">The wait holds for the repository tools too.</p>
             {list.readAt && <InventoryList label="Languages" items={list.languages} />}
           </Section>
           <Section title="Repository tools">

@@ -689,7 +689,8 @@
 }
 
 .tool-settings {
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
 }
 
 .tools-warning {

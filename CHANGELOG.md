@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Set how ILD updates tools and agents, and when it cleans up, in Settings → Tools, without a restart.**
+- **Settings → Tools has clearer sections and says when ILD will remove each version.**
 - **A browser tab open on the WorkItem Server shows ILD's icon.**
 - **A chat can follow the work items it created at scope Own, and its settings list all of them.**
 - **PR details lists the comments waiting for your approval, with a button to each one.**
@@ -155,6 +157,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **What the toolchain store has not been asked for is now removed after 14 days, not 30.** Change it in Settings → Tools; a set `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` stays as it is.
 - **The health check now answers 503 when the database is down: use it for readiness, not liveness.**
 - **`NODE_VERSION`, `DOTNET_VERSION`, `NODE_RUNTIME_VERSION` and `NPM_VERSION` in your `.env` are now ignored.** To build with another version, use `docker compose build --build-arg`.
 - **Chrome has left the runner image: add it in Settings → Tools with the script in the configuration docs.** Without the toolchain store, install it in your own runner image.
