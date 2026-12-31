@@ -1474,6 +1474,17 @@ export const ChatRetentionSettingKeys = {
   AutoDeleteInactiveDays: "chat.autoDeleteInactiveDays",
 } as const;
 
+/** The settings of Settings → Tools; each answers the value in effect until one is saved. */
+export const ToolSettingKeys = {
+  ToolsAutoUpdate: "tools.autoUpdate",
+  ToolsWaitDays: "tools.waitDays",
+  AgentsAutoUpdate: "tools.agentsAutoUpdate",
+  AgentsWaitDays: "tools.agentsWaitDays",
+  LanguagesWaitDays: "tools.languagesWaitDays",
+  /** `0` removes nothing by itself. */
+  UnusedDays: "tools.unusedDays",
+} as const;
+
 /** How long a sign-in survives. `0` disables that limit. */
 export const SessionSettingKeys = {
   IdleDays: "session.idleDays",

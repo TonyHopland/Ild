@@ -28,7 +28,9 @@ const item = (over: Partial<StoreInventoryItem>): StoreInventoryItem => ({
   repository: null,
   bytes: 240_000_000,
   askedAt: new Date(Date.now() - 3_600_000).toISOString(),
-  kept: false,
+  replaced: false,
+  removedAt: null,
+  cleanUpFrom: null,
   ...over,
 });
 
@@ -49,7 +51,12 @@ export const Statuses: Story = {
   args: {
     stored: [
       item({}),
-      item({ version: "2.0.9", kept: true }),
+      item({
+        version: "2.0.9",
+        replaced: true,
+        removedAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+        cleanUpFrom: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+      }),
       item({ name: "Node (runs the agents)", version: "24.11.0" }),
     ],
   },
@@ -80,7 +87,7 @@ export const Statuses: Story = {
     await expect(await canvas.findByText("Not installed")).toBeVisible();
     await expect(
       within(canvas.getByRole("list", { name: "Claude Code in the toolchain store" })).getByText(
-        "Until clean-up",
+        /Removed by itself about .*\./,
       ),
     ).toBeVisible();
     await expect(canvas.getByText("Node (runs the agents)")).toBeVisible();

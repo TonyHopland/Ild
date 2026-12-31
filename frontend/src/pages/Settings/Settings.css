@@ -688,19 +688,27 @@
   margin-top: 0.2rem;
 }
 
-.installed-by-ild .settings-card-note {
+.tool-settings {
   margin-bottom: 0.5rem;
 }
 
+.tools-warning {
+  margin: 0 0 0.5rem;
+}
+
+.disk-space-rules {
+  margin: 0.6rem 0;
+}
+
 .clean-up {
-  margin-bottom: 1rem;
+  margin-bottom: 0.75rem;
 }
 
 .clean-up > :last-child {
   margin-bottom: 0;
 }
 
-.installed-by-ild .clean-up [role="status"] {
+.clean-up [role="status"] {
   margin-top: 0.5rem;
   overflow-wrap: anywhere;
 }
@@ -714,18 +722,6 @@
   margin: 0;
   font-size: 0.875rem;
   color: var(--text);
-}
-
-.installed-group {
-  margin-top: 1rem;
-}
-
-.installed-title {
-  margin: 0 0 0.4rem;
-  font-size: 0.75rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--text-2);
 }
 
 .installed-image {
