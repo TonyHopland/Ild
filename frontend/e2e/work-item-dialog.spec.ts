@@ -615,8 +615,8 @@ test(
     expect(textStart).toBeCloseTo(codeStart, 0);
 
     // The wheel is turned over the numbers, which must not be in its way.
-    const frame = await box(editor);
-    await page.mouse.move(frame.x + 10, frame.y + frame.height / 2);
+    const numbers = await box(page.locator(".wiv2-code-editor-gutter"));
+    await page.mouse.move(numbers.x + numbers.width / 2, numbers.y + numbers.height / 2);
     await page.mouse.wheel(0, 100_000);
 
     // A textarea's lines cannot be measured, so the last one is placed from its scroll position;
