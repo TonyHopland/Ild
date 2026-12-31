@@ -2549,7 +2549,9 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
     [Fact]
     public async Task A_sign_in_installs_only_the_agent_it_is_for_and_its_pod_has_requests_and_no_limits()
     {
-        var host = NewHost(Options(toolsClaim: "ild-tools"), [new RunAgent(ManagedAgentCatalog.Pi, "1.5.0"), new RunAgent(ManagedAgentCatalog.ClaudeCode, "2.0.0")]);
+        var listed = new RunUserTool("terraform", Guid.NewGuid(), "1.0", [], new Dictionary<string, string>());
+        var host = NewHost(Options(toolsClaim: "ild-tools"), [new RunAgent(ManagedAgentCatalog.Pi, "1.5.0"), new RunAgent(ManagedAgentCatalog.ClaudeCode, "2.0.0")],
+            services: new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>([listed]) });
         var installs = AnswerInstallers(AgentNodeLine, PiLine);
         var ct = TestContext.Current.CancellationToken;
 
@@ -2564,6 +2566,23 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.Equal("256Mi", resources.Requests["memory"].ToString());
         Assert.Null(resources.Limits);
         Assert.Contains("/wrap", EnvOf(pod, "PATH"));
+        Assert.DoesNotContain(pod.Spec.Containers.Single().VolumeMounts, m => m.MountPath.StartsWith("/opt/ild-user-tools", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_CLI_opened_to_change_its_settings_has_each_listed_tool_read_only_with_it_on_path()
+    {
+        var listed = new RunUserTool("terraform", Guid.NewGuid(), "1.0", ["/opt/ild-user-tools/terraform/current/bin"], new Dictionary<string, string>());
+        var host = NewHost(Options(toolsClaim: "ild-tools"), [], services: new() { InstalledUserTools = _ => Task.FromResult<IReadOnlyList<RunUserTool>>([listed]) });
+        AnswerInstallers();
+        var setup = new SignInSetup(new Dictionary<string, string>(), [], new Dictionary<string, string?>(), Guid.NewGuid(), NetworkMode.Whitelist);
+
+        await using var terminal = await host.OpenSignInAsync(null, "claude", [], 80, 24, TestContext.Current.CancellationToken, setup);
+
+        var pod = _api.Get<V1Pod>("pods", SignInPod())!;
+        var mount = Assert.Single(pod.Spec.Containers.Single().VolumeMounts, m => m.MountPath == "/opt/ild-user-tools/terraform");
+        Assert.Equal(($"user-tools/{listed.Install:N}", true), (mount.SubPath, mount.ReadOnlyProperty));
+        Assert.Contains(listed.Path[0], EnvOf(pod, "PATH"));
     }
 
     [Fact]
