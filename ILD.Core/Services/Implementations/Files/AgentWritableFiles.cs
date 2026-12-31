@@ -280,7 +280,8 @@ public static class AgentWritableFiles
             status=0; total=0
             for p; do
               [ -e "$p" ] || [ -L "$p" ] || continue
-              k=$(du -sk -- "$p" 2>/dev/null | cut -f1)
+              k=$(du -sk -- "$p" 2>/dev/null)
+              k=${k%%[!0-9]*}
               if { {{Remove}}; }; then total=$((total + ${k:-0})); else status=1; fi
             done
             echo "$total"; exit $status

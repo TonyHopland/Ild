@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A line break in a transcript folder's name no longer stops its clean-up, or that of others.**
 - **Changing the log level now needs you to be signed in.**
 - **Kubernetes checkpoints now have the size limit and object check of a run's branch.**
 - **A webhook now only updates runs of repositories on the provider whose secret it was sent with.**
