@@ -48,7 +48,9 @@ function EventItem({ event, color }: EventItemProps) {
         {event.eventType}
       </span>
       <span className="node-event-message">{event.payload}</span>
-      <span className="node-event-time">{new Date(event.timestamp).toLocaleTimeString()}</span>
+      <time className="node-event-time" dateTime={event.timestamp}>
+        {new Date(event.timestamp).toLocaleString()}
+      </time>
     </div>
   );
 }

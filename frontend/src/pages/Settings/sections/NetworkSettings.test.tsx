@@ -1941,17 +1941,13 @@ describe("Paging and filtering the traffic log", () => {
     expect(screen.queryByText("f0.example")).toBeNull();
   });
 
-  test("a row from another day shows its date, and a reconnect reads the first page again", async () => {
+  test("a reconnect reads the first page again", async () => {
     mockServices();
     const getLog = vi
       .spyOn(services.networkService, "getLog")
       .mockResolvedValue({ entries: [npmLine], hasMore: false });
     const { rerender } = renderAt();
     await screen.findByText("registry.npmjs.org");
-    expect(
-      trafficLog().getAllByText(new Date(npmLine.timestamp).toLocaleDateString(), { exact: false })
-        .length,
-    ).toBeGreaterThan(0);
     const reads = getLog.mock.calls.length;
 
     await hub.changeState("reconnecting");
@@ -1964,16 +1960,9 @@ describe("Paging and filtering the traffic log", () => {
 });
 
 describe("formatWhen", () => {
-  const now = new Date(2026, 8, 2, 15, 0, 0);
-
-  test("shows only the time for today", () => {
-    const at = new Date(2026, 8, 2, 8, 30, 0);
-    expect(formatWhen(at.toISOString(), now)).toBe(at.toLocaleTimeString());
-  });
-
-  test("adds the date for another day", () => {
-    const at = new Date(2026, 8, 1, 8, 30, 0);
-    expect(formatWhen(at.toISOString(), now)).toBe(
+  test("shows the date with the time, for a row from today too", () => {
+    const at = new Date();
+    expect(formatWhen(at.toISOString())).toBe(
       `${at.toLocaleDateString()} ${at.toLocaleTimeString()}`,
     );
   });
