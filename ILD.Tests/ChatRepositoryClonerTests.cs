@@ -107,7 +107,7 @@ public sealed class BaseRepoCloneTests : IDisposable
         Assert.False(result.Ok);
         Assert.False(string.IsNullOrWhiteSpace(result.Error));
         Assert.False(Directory.Exists(target));
-        Assert.Null(BaseRepoPath.Existing(repo, Config));
+        Assert.Null(BaseRepoPath.Existing(repo.Id, Config));
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class BaseRepoCloneTests : IDisposable
         }
 
         Assert.False(Directory.Exists(target));
-        Assert.Null(BaseRepoPath.Existing(repo, Config));
+        Assert.Null(BaseRepoPath.Existing(repo.Id, Config));
     }
 
     [Fact]

@@ -137,7 +137,7 @@ public sealed class BranchNameOverrideService : IBranchNameOverrideService
     {
         // The base clone may not be on disk yet (the Start node clones on
         // demand), in which case there are no local branches to collide with.
-        var basePath = BaseRepoPath.Existing(repo, _config);
+        var basePath = BaseRepoPath.Existing(repo.Id, _config);
         return basePath is not null && await _git.LocalBranchExistsAsync(basePath, name)
             ? Conflict(
                 $"Branch `{name}` already exists locally in the repository. " +

@@ -341,7 +341,7 @@ public sealed class ChatRepositoryClonerLifecycleTests : IDisposable, IClassFixt
             () => BaseRepoClone.EnsureAsync(git.Object, repo, Config, auth: null, shutdown.Token));
 
         Assert.False(Directory.Exists(target), "the killed clone left files behind");
-        Assert.Null(BaseRepoPath.Existing(repo, Config));
+        Assert.Null(BaseRepoPath.Existing(repo.Id, Config));
 
         var next = await BaseRepoClone.EnsureAsync(git.Object, repo, Config, auth: null, Ct);
 

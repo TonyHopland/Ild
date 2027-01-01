@@ -185,7 +185,7 @@ public sealed class ChatContainerCloneTests : IDisposable
 
         await Cloner().CloneAsync(_chat, repo.Id.ToString(), branch: null, Ct);
 
-        var basePath = BaseRepoPath.Existing(repo, Config)!;
+        var basePath = BaseRepoPath.Existing(repo.Id, Config)!;
         var bundle = Path.Combine(_dir, "run.bundle");
         GitOutput(basePath, "bundle", "create", "--quiet", bundle, "--all");
         Assert.DoesNotContain("ild-chat", GitOutput(basePath, "bundle", "list-heads", bundle));

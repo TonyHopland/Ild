@@ -1,6 +1,4 @@
-using Moq;
 using ILD.Data.Entities;
-using ILD.Data.Stores.Interfaces;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
@@ -602,7 +600,7 @@ public sealed class RepositoryManagerTests : IDisposable
         // A run parked while its repository still named a clone of its own: only the worktree's pointer leads there.
         var mgr = NewManager(Path.Combine(_tmp, "wt"));
         var worktree = await mgr.CreateWorktreeAsync(Repo, "parked", RepoId);
-        var reclaimer = new RunReclaimer(mgr, Mock.Of<IProviderStore>(), new LocalRunHost(repositories: mgr),
+        var reclaimer = new RunReclaimer(mgr, new LocalRunHost(repositories: mgr),
             new AgentTerminalHolds(), config: BaseClones.Config(Path.Combine(_tmp, "data")));
 
         Assert.True(await mgr.ValidateWorktreeHealthAsync(worktree));

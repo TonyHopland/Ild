@@ -1,4 +1,3 @@
-using ILD.Data.Entities;
 using Microsoft.Extensions.Configuration;
 
 namespace ILD.Core.Services.Implementations;
@@ -39,13 +38,13 @@ internal static class BaseRepoPath
     }
 
     /// <summary>
-    /// The base clone that actually exists on disk for <paramref name="repo"/>,
+    /// The base clone that actually exists on disk for the repository,
     /// or null when it has not been cloned yet — which callers must read as
     /// "nothing local to inspect", not as an error.
     /// </summary>
-    public static string? Existing(Repository repo, IConfiguration? config)
+    public static string? Existing(Guid repositoryId, IConfiguration? config)
     {
-        var path = Of(repo.Id, config);
+        var path = Of(repositoryId, config);
         return Directory.Exists(Path.Combine(path, ".git")) ? path : null;
     }
 }

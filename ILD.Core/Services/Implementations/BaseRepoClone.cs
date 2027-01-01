@@ -63,7 +63,7 @@ internal static class BaseRepoClone
         IRepositoryManager git, Repository repo, IConfiguration? config, GitAuthOptions? auth, CancellationToken ct,
         ILogger? log = null)
     {
-        if (BaseRepoPath.Existing(repo, config) is { } existing)
+        if (BaseRepoPath.Existing(repo.Id, config) is { } existing)
         {
             return await git.FetchAsync(existing, ct, auth)
                 ? (true, existing, null)
