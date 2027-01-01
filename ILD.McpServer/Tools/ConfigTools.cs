@@ -53,7 +53,7 @@ public sealed class ConfigTools
       ],
       "templateTokens": {
         "${WORKTREE}": "Absolute path to the prepared git worktree root.",
-        "${STATE_DIR}": "Absolute path to a per-worktree state directory that persists across preview restarts and is deleted with the worktree. Use it for data/scratch that must live outside the repo tree.",
+        "${STATE_DIR}": "Absolute path to a per-worktree state directory that persists across preview restarts and is deleted with the worktree (a selfContained profile has one of its own, emptied at every full start). Use it for data/scratch that must live outside the repo tree.",
         "${HOST}": "Bind address for services to listen on (0.0.0.0).",
         "${PUBLIC_HOST}": "Externally reachable host used to build public URLs.",
         "${PORT}": "The port ILD allocated to THIS service. Valid only inside that service's own command, env values, and healthUrl.",

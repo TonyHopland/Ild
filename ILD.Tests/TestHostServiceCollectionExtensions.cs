@@ -84,7 +84,7 @@ internal static class TestHostServiceCollectionExtensions
     {
         public Task<IPreviewCopy> StartCopyAsync(PreviewCopyRequest request, CancellationToken cancellationToken = default)
             => throw new NotImplementedException();
-        public Task EndCopiesLeftBehindAsync(Guid runId, string worktreePath, CancellationToken cancellationToken = default)
+        public Task EndCopyLeftBehindAsync(Guid runId, Guid executionId, string worktreePath, CancellationToken cancellationToken = default)
             => Task.CompletedTask;
 
         public Task<WorktreePreviewResponse> GetStatusAsync(string worktreePath, CancellationToken cancellationToken = default)

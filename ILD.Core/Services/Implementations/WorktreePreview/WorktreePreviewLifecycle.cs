@@ -683,7 +683,7 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
             ServiceCount = profile.Services.Count,
             SharedStateDirectory = sharedStateDirectory,
             SelfContained = profile.Config.SelfContained,
-            CopyOfRun = _ctx.Copy?.RunId,
+            Copy = _ctx.Copy,
         };
 
         await ReportAsync(progress, response =>

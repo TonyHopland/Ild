@@ -354,8 +354,8 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
         return _copies.StartAsync(request, cancellationToken);
     }
 
-    public Task EndCopiesLeftBehindAsync(Guid runId, string worktreePath, CancellationToken cancellationToken = default)
-        => _copies.EndLeftBehindAsync(runId, worktreePath, cancellationToken);
+    public Task EndCopyLeftBehindAsync(Guid runId, Guid executionId, string worktreePath, CancellationToken cancellationToken = default)
+        => _copies.EndLeftBehindAsync(runId, executionId, worktreePath, cancellationToken);
 
     public void Dispose()
     {

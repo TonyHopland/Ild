@@ -14,13 +14,15 @@ namespace ILD.Core.Services.Implementations.Checks;
 /// </summary>
 public sealed class CheckExecutionRecovery(IServiceScopeFactory scopes, ILogger<CheckExecutionRecovery> log) : IHostedService
 {
+    private static readonly TimeSpan CopyLimit = TimeSpan.FromMinutes(1);
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         try
         {
             using var scope = scopes.CreateScope();
             var store = scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>();
-            await EndPreviewCopiesAsync(scope.ServiceProvider, await store.ListUnfinishedRunIdsAsync(cancellationToken), cancellationToken);
+            await EndPreviewCopiesAsync(scope.ServiceProvider, await store.ListUnfinishedAsync(cancellationToken), cancellationToken);
             var cancelled = await store.CancelUnfinishedAsync(ct: cancellationToken);
             if (cancelled > 0)
                 log.LogInformation("Marked {Count} check execution(s) cancelled that an earlier process left unfinished", cancelled);
@@ -33,19 +35,23 @@ public sealed class CheckExecutionRecovery(IServiceScopeFactory scopes, ILogger<
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    // A run with an unfinished check may still run that check, and the copy of a preview started for it.
-    private async Task EndPreviewCopiesAsync(IServiceProvider services, IReadOnlyList<Guid> runIds, CancellationToken cancellationToken)
+    // An unfinished check may have left the copy of a preview it was given. Only what that copy started is ended: the run
+    // may be resumed already, and have an agent and checks of its own.
+    private async Task EndPreviewCopiesAsync(IServiceProvider services, IReadOnlyList<(Guid RunId, Guid ExecutionId)> unfinished, CancellationToken cancellationToken)
     {
-        foreach (var runId in runIds)
+        foreach (var (runId, executionId) in unfinished)
         {
+            // A run host that does not answer must not keep ILD from starting.
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(CopyLimit);
             try
             {
                 if (await services.GetRequiredService<ILoopRunStore>().GetByIdAsync(runId) is { WorktreePath: { Length: > 0 } worktree })
-                    await services.GetRequiredService<IWorktreePreviewService>().EndCopiesLeftBehindAsync(runId, worktree, cancellationToken);
+                    await services.GetRequiredService<IWorktreePreviewService>().EndCopyLeftBehindAsync(runId, executionId, worktree, limit.Token);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                log.LogWarning(ex, "Could not end what the unfinished checks of run {RunId} left running", runId);
+                log.LogWarning(ex, "Could not end what check execution {ExecutionId} of run {RunId} left running", executionId, runId);
             }
         }
     }

@@ -271,8 +271,12 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
 
     public static void ValidateProfile(string profileName, PreviewProfileConfig profile)
     {
-        if (profile.Services.Count == 0)
+        if (profile.Services is not { Count: > 0 })
             throw new InvalidOperationException($"Preview profile '{profileName}' does not define any services.");
+        if (profile.Services.Any(s => s is null))
+            throw new InvalidOperationException($"Preview profile '{profileName}' has a service that is null.");
+        if (profile.Install is null || profile.Install.Any(s => s is null))
+            throw new InvalidOperationException($"Preview profile '{profileName}' has \"install\" or an install step that is null.");
 
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (index, service) in profile.Services.Index())

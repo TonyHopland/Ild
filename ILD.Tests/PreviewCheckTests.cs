@@ -12,6 +12,7 @@ using ILD.Data.Enums;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.Configuration;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -19,6 +20,7 @@ using Moq;
 namespace ILD.Tests;
 
 /// <summary>Checks that run against a throwaway copy of a preview profile: a real git repository, preview service and processes.</summary>
+[Collection(PreviewPortsCollection.Name)]
 public class PreviewCheckTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ild-preview-check-tests-" + Guid.NewGuid().ToString("N"));
@@ -26,6 +28,9 @@ public class PreviewCheckTests : IDisposable
     private readonly string _outside;
     private readonly TestDb _db = new();
     private readonly List<Guid> _runs = [];
+    // One the system would hand out, which the preview never chooses itself.
+    private readonly int _suggested = SystemPort();
+    private readonly Guid _repository = Guid.NewGuid();
     private readonly ServiceProvider _services;
     private readonly WorktreePreviewService _preview;
     private readonly RunChecks _checks;
@@ -50,6 +55,9 @@ public class PreviewCheckTests : IDisposable
         services.AddScoped<ILoopRunStore, LoopRunStore>();
         services.AddScoped<ICheckExecutionStore, CheckExecutionStore>();
         services.AddSingleton(new Mock<IWorkItemManager>().Object);
+        var providers = new Mock<IProviderStore>();
+        providers.Setup(s => s.GetRepositoryByIdAsync(_repository)).ReturnsAsync(new Repository { Id = _repository, PreviewEnv = "SECRET=from-the-env" });
+        services.AddSingleton(providers.Object);
         services.AddSingleton(NoPackageFeeds.Resolver);
         services.AddSingleton<IProcessRunner, ProcessRunner>();
         PreviewHealthProbeClient.Configure(services.AddHttpClient(PreviewHealthProbeClient.Name));
@@ -85,9 +93,25 @@ public class PreviewCheckTests : IDisposable
         command = $"d='{_outside}'/$(basename \"$PWD\"); echo $$ > $d.pid; echo '${{STATE_DIR}}' > $d.state; echo ${{PORT}} > $d.port; echo \"$SECRET\" > $d.secret; exec python3 -m http.server ${{PORT}} --bind 127.0.0.1",
     };
 
+    private static int SystemPort()
+    {
+        using var listener = new TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    // A check that says it has started, then waits until the test lets it go.
+    private string Gated() => $"echo ${{PORT:web}} > '{Out("check.port")}'; while [ ! -f '{Out("go")}' ]; do sleep 0.05; done";
+
+    private static object Broken(string script) => new
+    {
+        selfContained = true,
+        services = new[] { new { name = "db", port = "db", healthUrl = "tcp://127.0.0.1:${PORT}", command = script } },
+    };
+
     private void WriteConfig(string install = "true", int suggestedPort = 0)
     {
-        var web = Web(suggestedPort > 0 ? suggestedPort : PreviewPorts.FindFreePort());
+        var web = Web(suggestedPort > 0 ? suggestedPort : _suggested);
         var probe = $"curl -sf http://127.0.0.1:${{PORT:web}}/src.txt > '{Out("served")}' && echo ${{PORT:WEB}} > '{Out("check.port")}' && echo ${{UNSET:-shell}} ${{PORT:-3000}}";
         var config = new
         {
@@ -96,12 +120,14 @@ public class PreviewCheckTests : IDisposable
                 defaultProfile = "seeded",
                 profiles = new Dictionary<string, object>
                 {
-                    ["seeded"] = new { selfContained = true, install = new[] { new { command = install } }, services = new[] { web } },
+                    ["seeded"] = new { selfContained = true, volumes = new[] { "db" }, install = new[] { new { command = install } }, services = new[] { web } },
                     ["plain"] = new { services = new[] { web } },
-                    ["broken"] = new
+                    ["broken"] = Broken($"echo ${{PORT}} > '{Out("broken.port")}'; echo no database here; exit 7"),
+                    ["uninstallable"] = new
                     {
                         selfContained = true,
-                        services = new[] { new { name = "db", port = "db", healthUrl = "tcp://127.0.0.1:${PORT}", command = "echo no database here; exit 7" } },
+                        install = new[] { new { command = "echo the install broke; exit 4" } },
+                        services = new[] { web },
                     },
                 },
             },
@@ -111,6 +137,13 @@ public class PreviewCheckTests : IDisposable
                 ["failing"] = new { command = $"echo ${{PORT:web}} > '{Out("check.port")}'; exit 3", preview = "seeded" },
                 ["hanging"] = new { command = $"echo ${{PORT:web}} > '{Out("check.port")}'; exec sleep 600", preview = "seeded" },
                 ["broken"] = new { command = "true", preview = "broken", onDemand = true },
+                ["uninstallable"] = new { command = "true", preview = "uninstallable" },
+                ["gated"] = new { command = Gated(), preview = "seeded", paths = new[] { "src.txt" } },
+                ["watching"] = new
+                {
+                    command = $"echo ${{PORT:web}} > '{Out("check.port")}'; while curl -sf http://127.0.0.1:${{PORT:web}}/src.txt > /dev/null; do sleep 0.05; done; exit 1",
+                    preview = "seeded",
+                },
             },
         };
         File.WriteAllText(Path.Combine(_worktree, PreviewConfigLoader.ConfigFileName), JsonSerializer.Serialize(config));
@@ -137,6 +170,7 @@ public class PreviewCheckTests : IDisposable
             Status = LoopRunStatus.Running,
             RecoveryPolicy = RecoveryPolicy.AutoResume,
             WorktreePath = _worktree,
+            RepositoryId = _repository,
         };
         _db.Context.LoopTemplates.Add(template);
         _db.Context.LoopTemplateVersions.Add(version);
@@ -160,6 +194,20 @@ public class PreviewCheckTests : IDisposable
         }
     }
 
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!condition())
+        {
+            Assert.True(clock.Elapsed < TestLimits.Wait, "gave up waiting");
+            await Task.Delay(20, Ct);
+        }
+    }
+
+    private bool Written(string name) => File.Exists(Out(name)) && new FileInfo(Out(name)).Length > 0;
+
+    private string CopiesDirectory => Path.Combine(PreviewPaths.StateDirectoryOf(_worktree), "checks");
+
     // The copy's checkout is the directory "tree", so its service writes tree.*.
     private async Task AssertCopyIsGoneAsync()
     {
@@ -179,6 +227,9 @@ public class PreviewCheckTests : IDisposable
         Assert.True(execution.State == CheckExecutionState.Passed, log);
         Assert.Equal("uncommitted", Read("served"));
         Assert.Equal(Read("tree.port"), Read("check.port"));
+        // The repository's .env is not the copy's, and the suggested port is the worktree preview's to take.
+        Assert.Equal("", File.ReadAllText(Out("tree.secret")).Trim());
+        Assert.NotEqual(_suggested, int.Parse(Read("tree.port")));
         // A shell form is the shell's.
         Assert.Contains("shell 3000", log);
         await AssertCopyIsGoneAsync();
@@ -191,7 +242,10 @@ public class PreviewCheckTests : IDisposable
     [Fact]
     public async Task The_config_says_which_checks_are_on_demand()
         => Assert.Equal(
-            [new DefinedCheck("probe"), new DefinedCheck("failing"), new DefinedCheck("hanging"), new DefinedCheck("broken", OnDemand: true)],
+            [
+                new DefinedCheck("probe"), new DefinedCheck("failing"), new DefinedCheck("hanging"), new DefinedCheck("broken", OnDemand: true),
+                new DefinedCheck("uninstallable"), new DefinedCheck("gated"), new DefinedCheck("watching"),
+            ],
             await _checks.ListChecksAsync(NewRun(), Ct));
 
     [Fact]
@@ -204,25 +258,75 @@ public class PreviewCheckTests : IDisposable
     }
 
     [Fact]
-    public async Task The_copy_is_stopped_when_the_check_is_cancelled()
+    public async Task A_preview_starts_beside_a_live_copy_and_cancelling_the_check_stops_the_copy_only()
     {
         var run = NewRun();
         var running = _checks.RunAsync(run, "hanging", ct: Ct);
-        var clock = Stopwatch.StartNew();
-        while (!File.Exists(Out("check.port")) && clock.Elapsed < TestLimits.Wait)
-            await Task.Delay(20, Ct);
+        await UntilAsync(() => Written("check.port"));
+        var normal = await _preview.StartAsync(_worktree, cancellationToken: Ct);
+        Assert.Equal("running", normal.State);
+        Assert.True(await AcceptsAsync(int.Parse(Read("tree.port"))));
 
         await _checks.CancelRunAsync(run);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        await AssertCopyIsGoneAsync();
+        Assert.True(await AcceptsAsync(_suggested));
+        await _preview.StopAsync(_worktree, Ct);
+    }
+
+    [Fact]
+    public async Task The_copy_of_a_tree_that_moved_is_stopped_and_the_check_runs_against_a_new_one()
+    {
+        var checks = new RunChecks(
+            _services.GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance, CheckLog.DefaultHeadChars, CheckLog.DefaultTailChars,
+            treeWatch: TimeSpan.FromMilliseconds(100));
+        var running = checks.RunAsync(NewRun(), "gated", ct: Ct);
+        await UntilAsync(() => Written("check.port"));
+        var first = int.Parse(Read("check.port"));
+
+        File.WriteAllText(Path.Combine(_worktree, "src.txt"), "moved\n");
+        await UntilAsync(() => Written("check.port") && int.Parse(Read("check.port")) != first);
+
+        Assert.False(await AcceptsAsync(first));
+        File.WriteAllText(Out("go"), "");
+        Assert.Equal(CheckExecutionState.Passed, (await running).State);
+        await AssertCopyIsGoneAsync();
+    }
+
+    [Fact]
+    public async Task A_queued_repeat_runs_the_profile_its_result_is_stored_under()
+    {
+        var run = NewRun();
+        var started = await _checks.StartAsync(run, "gated", repeat: 1, ct: Ct);
+        await UntilAsync(() => Written("check.port"));
+
+        // The check's paths leave the config out, so the repeat is still queued for the same tree.
+        WriteConfig(install: $"echo changed > '{Out("changed")}'");
+        File.WriteAllText(Out("go"), "");
+        var repeat = started.Executions[^1].Id;
+        await UntilAsync(() => _db.Context.CheckExecutions.AsNoTracking().Single(e => e.Id == repeat).State == CheckExecutionState.Passed);
+
+        Assert.False(File.Exists(Out("changed")));
+    }
+
+    [Fact]
+    public async Task A_shutdown_ends_the_check_before_it_takes_the_copy_away()
+    {
+        var run = NewRun();
+        var running = _checks.RunAsync(run, "watching", ct: Ct);
+        await UntilAsync(() => Written("check.port"));
+
+        _preview.Dispose();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        Assert.Equal(CheckExecutionState.Cancelled, Assert.Single(await _checks.ListAsync(run, "watching", Ct)).State);
         await AssertCopyIsGoneAsync();
     }
 
     [Fact]
     public async Task The_copy_has_its_own_state_and_ports_beside_the_running_preview_of_the_same_profile()
     {
-        var suggested = PreviewPorts.FindFreePort();
-        WriteConfig(suggestedPort: suggested);
         var normal = await _preview.StartAsync(_worktree, cancellationToken: Ct);
         Assert.Equal("running", normal.State);
         var run = NewRun();
@@ -230,11 +334,11 @@ public class PreviewCheckTests : IDisposable
         var execution = await _checks.RunAsync(run, "probe", ct: Ct);
 
         Assert.Equal(CheckExecutionState.Passed, execution.State);
-        Assert.Equal(suggested, int.Parse(Read("worktree.port")));
+        Assert.Equal(_suggested, int.Parse(Read("worktree.port")));
         Assert.NotEqual(Read("worktree.port"), Read("tree.port"));
         Assert.NotEqual(Read("worktree.state"), Read("tree.state"));
         // The running preview is still the worktree's one preview, untouched.
-        Assert.True(await AcceptsAsync(suggested));
+        Assert.True(await AcceptsAsync(_suggested));
         Assert.Equal("running", (await _preview.GetStatusAsync(_worktree, Ct)).State);
         await _preview.StopAsync(_worktree, Ct);
     }
@@ -250,6 +354,35 @@ public class PreviewCheckTests : IDisposable
         Assert.Equal("error", CheckNodeResults.StatusOf(execution));
         Assert.Contains("did not start", execution.Error);
         Assert.Contains("no database here", await _checks.ReadLogAsync(run, execution.Id, Ct));
+        // The port the failed copy was given is free again, to an override too.
+        var ports = new Dictionary<string, int> { ["web"] = int.Parse(Read("broken.port")) };
+        var started = await _preview.StartAsync(_worktree, new WorktreePreviewStartOptions(ProfileName: "plain", PortOverrides: ports), Ct);
+        Assert.Equal("running", started.State);
+        await _preview.StopAsync(_worktree, Ct);
+    }
+
+    [Fact]
+    public async Task A_failed_install_step_is_could_not_run_with_its_log_and_leaves_nothing()
+    {
+        var run = NewRun();
+
+        await Assert.ThrowsAsync<CheckUnavailableException>(() => _checks.RunAsync(run, "uninstallable", ct: Ct));
+
+        var execution = Assert.Single(await _checks.ListAsync(run, "uninstallable", Ct));
+        Assert.Contains("the install broke", await _checks.ReadLogAsync(run, execution.Id, Ct));
+        Assert.Empty(Directory.GetDirectories(CopiesDirectory));
+    }
+
+    [Fact]
+    public async Task A_self_contained_profile_keeps_its_volumes_in_its_own_state_whatever_the_repository_keeps()
+    {
+        WriteConfig(install: $"echo '${{VOLUME:db}}' > '{Out("volume")}'");
+        var kept = new PreviewVolumeScope(_repository, KeepData: true, "WI-1", "t");
+
+        var started = await _preview.StartAsync(_worktree, new WorktreePreviewStartOptions(Volumes: kept), Ct);
+
+        Assert.StartsWith(started.StateDirectory + "/", Read("volume"));
+        await _preview.StopAsync(_worktree, Ct);
     }
 
     [Fact]
@@ -283,7 +416,7 @@ public class PreviewCheckTests : IDisposable
         await _preview.InstallAsync(_worktree, customEnv: options.CustomEnv, cancellationToken: Ct);
         Assert.Equal("", Read("install.secret"));
 
-        // A profile that is not self-contained does get it, and a self-contained service cannot join its runtime.
+        // A profile that is not self-contained does get it.
         await _preview.StartAsync(_worktree, options with { ProfileName = "plain" }, Ct);
         Assert.Equal("from-the-env", File.ReadAllText(secret).Trim());
         await _preview.StopServiceAsync(_worktree, "web", Ct);
@@ -327,23 +460,60 @@ public class PreviewCheckTests : IDisposable
         Assert.False(second.Profiles.Single(p => p.Name == "plain").SelfContained);
     }
 
+    private Task RecoverAsync(IServiceScopeFactory scopes)
+        => new CheckExecutionRecovery(scopes, NullLogger<CheckExecutionRecovery>.Instance).StartAsync(Ct);
+
     [Fact]
-    public async Task What_an_earlier_process_left_of_a_copy_is_removed_at_startup()
+    public async Task What_an_earlier_process_left_of_a_copy_is_ended_at_startup_and_nothing_else()
+    {
+        var run = NewRun();
+        var normal = await _preview.StartAsync(_worktree, cancellationToken: Ct);
+        Assert.Equal("running", normal.State);
+        var store = _services.CreateScope().ServiceProvider.GetRequiredService<ICheckExecutionStore>();
+        var execution = await store.QueueAsync(run, "probe", "tree", "definition", Ct);
+        var profile = new PreviewProfileConfig
+        {
+            SelfContained = true,
+            Services = { new PreviewServiceConfig { Name = "web", Port = "web", HealthUrl = "tcp://127.0.0.1:${PORT}", Command = "exec python3 -m http.server ${PORT} --bind 127.0.0.1" } },
+        };
+        var copy = await _preview.StartCopyAsync(
+            new PreviewCopyRequest(run, execution.Id, _worktree, "HEAD", "left", JsonSerializer.Serialize(profile)), Ct);
+
+        await RecoverAsync(_services.GetRequiredService<IServiceScopeFactory>());
+
+        Assert.False(await AcceptsAsync(copy.Ports["web"]));
+        Assert.Empty(Directory.GetDirectories(CopiesDirectory));
+        Assert.True(await AcceptsAsync(_suggested));
+        await _preview.StopAsync(_worktree, Ct);
+    }
+
+    [Fact]
+    public async Task A_run_host_that_times_out_does_not_stop_startup()
     {
         var run = NewRun();
         var store = _services.CreateScope().ServiceProvider.GetRequiredService<ICheckExecutionStore>();
-        await store.QueueAsync(run, "probe", "tree", "definition", Ct);
-        var left = Directory.CreateDirectory(Path.Combine(PreviewPaths.StateDirectoryOf(_worktree), "checks", "left")).FullName;
+        var execution = await store.QueueAsync(run, "probe", "tree", "definition", Ct);
+        var preview = new Mock<IWorktreePreviewService>();
+        preview.Setup(p => p.EndCopyLeftBehindAsync(run, execution.Id, _worktree, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TaskCanceledException("the engine did not answer"));
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _db.OnOwnConnection());
+        services.AddScoped<ILoopRunStore, LoopRunStore>();
+        services.AddScoped<ICheckExecutionStore, CheckExecutionStore>();
+        services.AddSingleton(preview.Object);
+        await using var provider = services.BuildServiceProvider();
 
-        await new CheckExecutionRecovery(_services.GetRequiredService<IServiceScopeFactory>(), NullLogger<CheckExecutionRecovery>.Instance)
-            .StartAsync(Ct);
+        await RecoverAsync(provider.GetRequiredService<IServiceScopeFactory>());
 
-        Assert.False(Directory.Exists(left));
+        Assert.Equal(CheckExecutionState.Cancelled, (await _checks.ListAsync(run, "probe", Ct)).Single().State);
     }
 
     [Theory]
     [InlineData("""{ "preview": "plain", "command": "true" }""", "not \"selfContained\": true")]
     [InlineData("""{ "preview": "nowhere", "command": "true" }""", "does not define")]
+    [InlineData("""{ "preview": "no-services", "command": "true" }""", "does not define any services")]
+    [InlineData("""{ "preview": "null-service", "command": "true" }""", "a service that is null")]
+    [InlineData("""{ "preview": "null-install", "command": "true" }""", "install step that is null")]
     [InlineData("""{ "preview": "seeded", "command": "x ${PORT:api}" }""", "has no port 'api'")]
     public async Task A_check_that_cannot_have_its_preview_is_a_config_error_that_names_it(string check, string reason)
     {
@@ -351,7 +521,10 @@ public class PreviewCheckTests : IDisposable
         {
           "preview": { "profiles": {
             "seeded": { "selfContained": true, "services": [ { "name": "web", "port": "web", "command": "true", "healthUrl": "tcp://127.0.0.1:${PORT}" } ] },
-            "plain": { "services": [ { "name": "web", "port": "web", "command": "true", "healthUrl": "http://127.0.0.1:${PORT}" } ] }
+            "plain": { "services": [ { "name": "web", "port": "web", "command": "true", "healthUrl": "http://127.0.0.1:${PORT}" } ] },
+            "no-services": { "selfContained": true, "services": null },
+            "null-service": { "selfContained": true, "services": [ null ] },
+            "null-install": { "selfContained": true, "install": null, "services": [ { "name": "web", "port": "web", "command": "true", "healthUrl": "tcp://127.0.0.1:${PORT}" } ] }
           } },
           "checks": { "explore": {{check}} }
         }

@@ -52,8 +52,8 @@ public interface ICheckExecutionStore
     /// <summary>Removes an execution that belongs to no tree.</summary>
     Task DeleteAsync(Guid id, CancellationToken ct = default);
 
-    /// <summary>The runs that have a Queued or Running execution.</summary>
-    Task<IReadOnlyList<Guid>> ListUnfinishedRunIdsAsync(CancellationToken ct = default);
+    /// <summary>The run and id of each Queued or Running execution.</summary>
+    Task<IReadOnlyList<(Guid RunId, Guid ExecutionId)>> ListUnfinishedAsync(CancellationToken ct = default);
 
     /// <summary>Marks every Queued or Running execution Cancelled, of one run or (without a run) of all: what a process that ended left behind.</summary>
     Task<int> CancelUnfinishedAsync(Guid? loopRunId = null, CancellationToken ct = default);

@@ -468,7 +468,7 @@ public sealed class PreviewProxyIntegrationTests : IAsyncLifetime
     {
         public Task<IPreviewCopy> StartCopyAsync(PreviewCopyRequest request, CancellationToken cancellationToken = default)
             => throw new NotImplementedException();
-        public Task EndCopiesLeftBehindAsync(Guid runId, string worktreePath, CancellationToken cancellationToken = default)
+        public Task EndCopyLeftBehindAsync(Guid runId, Guid executionId, string worktreePath, CancellationToken cancellationToken = default)
             => Task.CompletedTask;
 
         private readonly Func<string, PreviewTarget> _resolve;

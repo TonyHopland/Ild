@@ -170,7 +170,7 @@ internal sealed class PreviewLauncher(
 
             return new ManagedPreviewProcess(service, process, writer, writeGate, stdoutTask, stderrTask, logPath, feeds, hostname)
             {
-                Marked = resolved.CopyOfRun is not null,
+                Marked = resolved.Copy is not null,
             };
         }
         catch
@@ -313,7 +313,7 @@ internal sealed class PreviewLauncher(
             feeds.Path is null ? [] : [feeds.Path],
             RunInFor(runtime.WorktreePath),
             ILD.Core.Services.RunHosts.Isolated.RunPaths.ChatOf(runtime.WorktreePath) is not null,
-            runtime.CopyOfRun);
+            runtime.Copy);
     }
 
     /// <summary>
@@ -536,8 +536,14 @@ internal sealed class PreviewLauncher(
     // What the caller sets on the process is passed on as such, and the credential file with it, so a host that starts the
     // command in a run of its own keeps the variables and copies the file in. It runs in the worktree's run, or nowhere.
     internal RunCommand PreparedCommand(ResolvedStep resolved)
-        => RunCommand.Prepared(BuildPreviewProcess(resolved), ownerId: resolved.CopyOfRun ?? default, environment: CommandEnvironment.Of(resolved.Environment), files: resolved.Files, networkMode: resolved.NetworkMode)
-            with { RunIn = resolved.RunIn, EgressProxy = ProxyFor(resolved), MarkProcesses = resolved.CopyOfRun is not null };
+        => RunCommand.Prepared(BuildPreviewProcess(resolved), ownerId: resolved.Copy?.RunId ?? default, environment: CommandEnvironment.Of(EnvironmentOf(resolved)), files: resolved.Files, networkMode: resolved.NetworkMode)
+            with { RunIn = resolved.RunIn, EgressProxy = ProxyFor(resolved), MarkProcesses = resolved.Copy is not null };
+
+    // A copy's processes carry its execution, which is how a later ILD finds the ones an earlier one left running.
+    private static IReadOnlyDictionary<string, string> EnvironmentOf(ResolvedStep resolved)
+        => resolved.Copy is not { } copy
+            ? resolved.Environment
+            : new Dictionary<string, string>(resolved.Environment, StringComparer.Ordinal) { [ProcessMark.PreviewCopyVariable] = copy.ExecutionId.ToString("N") };
 
     // The proxy a preview command is pointed at, signed for the run it runs in: none in network mode Off, or where no proxy runs.
     private string? ProxyFor(ResolvedStep resolved)
@@ -561,7 +567,7 @@ internal sealed class PreviewLauncher(
         {
             await process.WaitForExitAsync(cancellationToken);
             // What an install step of a throwaway copy left running would outlive the copy.
-            if (resolved.CopyOfRun is not null)
+            if (resolved.Copy is not null)
                 process.TryKill(out _);
         }
         catch (OperationCanceledException)
@@ -577,7 +583,7 @@ internal sealed class PreviewLauncher(
 
     internal sealed record ResolvedStep(
         string Command, string WorkingDirectory, IReadOnlyDictionary<string, string> Environment,
-        NetworkMode NetworkMode = NetworkMode.Monitor, IReadOnlyList<string>? Files = null, Guid? RunIn = null, bool Chat = false, Guid? CopyOfRun = null);
+        NetworkMode NetworkMode = NetworkMode.Monitor, IReadOnlyList<string>? Files = null, Guid? RunIn = null, bool Chat = false, PreviewCopyPlace? Copy = null);
 
     private sealed record CommandResult(int ExitCode, string StdOut, string StdErr);
 }

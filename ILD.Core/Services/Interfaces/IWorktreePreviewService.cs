@@ -66,10 +66,11 @@ public sealed record WorktreePreviewStartOptions(
 
 /// <summary>
 /// A throwaway copy of the self-contained profile <see cref="ProfileName"/> of the git tree <see cref="Tree"/>, for the check
-/// execution <see cref="ExecutionId"/> of the run in <see cref="WorktreePath"/>.
+/// execution <see cref="ExecutionId"/> of the run in <see cref="WorktreePath"/>. <see cref="ProfileDefinition"/> is the profile as
+/// JSON, as the check was asked for, which the file in the tree need not hold any more.
 /// </summary>
 public sealed record PreviewCopyRequest(
-    Guid RunId, Guid ExecutionId, string WorktreePath, string Tree, string ProfileName,
+    Guid RunId, Guid ExecutionId, string WorktreePath, string Tree, string ProfileName, string ProfileDefinition,
     IReadOnlyList<PackageFeedCredential>? PackageFeeds = null);
 
 /// <summary>A running throwaway copy. Disposing it stops its services and removes its files.</summary>
@@ -77,6 +78,9 @@ public interface IPreviewCopy : IAsyncDisposable
 {
     /// <summary>The port of each port alias of the profile, in any case.</summary>
     IReadOnlyDictionary<string, int> Ports { get; }
+
+    /// <summary>Cancelled when ILD is about to take the copy away, on shutdown: what uses it has to end first.</summary>
+    CancellationToken Stopping { get; }
 }
 
 /// <summary>The copy did not start; <see cref="Log"/> is what its services, or else its install steps, printed.</summary>
@@ -208,8 +212,8 @@ public interface IWorktreePreviewService
     /// <exception cref="PreviewCopyFailedException">It did not start; nothing is left of it.</exception>
     Task<IPreviewCopy> StartCopyAsync(PreviewCopyRequest request, CancellationToken cancellationToken = default);
 
-    /// <summary>Ends the run's processes and removes the copies an ILD that stopped without disposing them left in it.</summary>
-    Task EndCopiesLeftBehindAsync(Guid runId, string worktreePath, CancellationToken cancellationToken = default);
+    /// <summary>Ends and removes the copy of a check execution that an ILD which stopped without disposing it left behind.</summary>
+    Task EndCopyLeftBehindAsync(Guid runId, Guid executionId, string worktreePath, CancellationToken cancellationToken = default);
 
     Task<WorktreePreviewResponse> GetStatusAsync(string worktreePath, CancellationToken cancellationToken = default);
 
@@ -392,7 +396,7 @@ public sealed class NoopPreviewService : IWorktreePreviewService
     public string PreviewState(string worktreePath) => "stopped";
     public Task<IPreviewCopy> StartCopyAsync(PreviewCopyRequest request, CancellationToken cancellationToken = default)
         => throw new NotImplementedException();
-    public Task EndCopiesLeftBehindAsync(Guid runId, string worktreePath, CancellationToken cancellationToken = default)
+    public Task EndCopyLeftBehindAsync(Guid runId, Guid executionId, string worktreePath, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
     public bool AnyPreviewRunning() => false;
     public Task<PreviewTarget> ResolvePreviewTargetAsync(string hostLabel, IWorkItemManager workItems, CancellationToken cancellationToken = default)

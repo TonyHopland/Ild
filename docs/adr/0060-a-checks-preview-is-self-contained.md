@@ -11,4 +11,4 @@ A check can say that it needs the app running (`preview` in `ild.config.json`), 
 ## Consequences
 
 - A copy builds from scratch each time, without ignored files such as `node_modules`.
-- Settings cannot give a check's preview any value.
+- Settings give a check's preview nothing but the package feed credentials.

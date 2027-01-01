@@ -895,18 +895,20 @@ public sealed class RunChecks : IRunChecks
             using var slot = setup.Config.Preview is null ? null : await HoldCopySlotAsync(setup.RunId, ct);
             await using var copy = setup.Config.Preview is null ? null : await StartCopyAsync(sp, setup, row, start, log, ct);
             var command = copy is null ? setup.Config.Command : PreviewTemplates.ExpandPorts(setup.Config.Command, copy.Ports);
+            // ILD shutting down takes the copy away, so the check ends with it rather than fail against nothing.
+            using var stoppable = CancellationTokenSource.CreateLinkedTokenSource(ct, copy?.Stopping ?? CancellationToken.None);
 
             using var prepared = await PreparedRunCommand.CreateAsync(
-                sp, setup.RunId, setup.RepositoryId, CmdNodeExecutor.ShellStartInfo(command, workingDirectory), _log, ct,
+                sp, setup.RunId, setup.RepositoryId, CmdNodeExecutor.ShellStartInfo(command, workingDirectory), _log, stoppable.Token,
                 new Dictionary<string, string> { [CheckShimFiles.OffVariable] = CheckShimFiles.Off });
-            using var process = await sp.GetRunCommands().StartCommandAsync(prepared.Command with { MarkProcesses = true }, ct);
+            using var process = await sp.GetRunCommands().StartCommandAsync(prepared.Command with { MarkProcesses = true }, stoppable.Token);
             var pumps = Task.WhenAll(
                 BoundedOutput.PumpAsync(process.StandardOutput, long.MaxValue, text => { log.Append(text); return Task.CompletedTask; }),
                 BoundedOutput.PumpAsync(process.StandardError, long.MaxValue, text => { log.Append(text); return Task.CompletedTask; }));
             try
             {
-                await process.WaitForExitAsync(ct);
-                await pumps.WaitAsync(ct);
+                await process.WaitForExitAsync(stoppable.Token);
+                await pumps.WaitAsync(stoppable.Token);
             }
             catch (OperationCanceledException)
             {
@@ -955,7 +957,8 @@ public sealed class RunChecks : IRunChecks
         try
         {
             var copy = await sp.GetRequiredService<IWorktreePreviewService>().StartCopyAsync(
-                new PreviewCopyRequest(setup.RunId, row.Id, setup.Worktree, start.Tree, profile, feeds), ct);
+                new PreviewCopyRequest(
+                    setup.RunId, row.Id, setup.Worktree, start.Tree, profile, JsonSerializer.Serialize(setup.Config.PreviewProfile), feeds), ct);
             log.Append("The preview copy is healthy; running the check.\n");
             return copy;
         }

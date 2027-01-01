@@ -1171,12 +1171,12 @@ export function NodeSettingsModal({
                 type="text"
                 value={checkNames}
                 onChange={(event) => onCheckNamesChange(event.target.value)}
-                placeholder="All checks"
+                placeholder="All checks except on demand"
               />
               <small className="config-help-text">
                 Comma separated names from the repository&apos;s ild.config.json; empty runs every
-                check. Takes <strong>OnSuccess</strong> when all pass, otherwise{" "}
-                <strong>OnFailure</strong>. Prompts read the results with{" "}
+                check that is not on demand. Takes <strong>OnSuccess</strong> when all pass,
+                otherwise <strong>OnFailure</strong>. Prompts read the results with{" "}
                 <code>{"{{Checks.Summary}}"}</code> and <code>{"{{Checks.<check>.<Field>}}"}</code>.
               </small>
             </div>

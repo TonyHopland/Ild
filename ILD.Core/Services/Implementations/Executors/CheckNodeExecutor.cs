@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace ILD.Core.Services.Implementations.Executors;
 
 /// <summary>
-/// Runs the named checks (every check when none is named) at the worktree as it is now, through the check service,
+/// Runs the named checks (every check not on demand when none is named) at the worktree as it is now, through the check service,
 /// and waits until each has a result there: passed, failed, or could not be run. Before it starts, it kills a check
 /// still running at an older tree and cancels the repeats an agent queued, since neither gives the result it needs;
 /// attempts that finished at the current tree count. It takes <c>on_success</c> when every check passed, with the summary

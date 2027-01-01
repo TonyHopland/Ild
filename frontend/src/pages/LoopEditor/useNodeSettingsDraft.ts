@@ -89,7 +89,7 @@ function readAssignments(config: Record<string, unknown>): VariableAssignment[] 
   return [{ name: "", value: "" }];
 }
 
-/** The check names a Check node runs, as the comma separated text the settings edit; empty runs every check. */
+/** The check names a Check node runs, as the comma separated text the settings edit; empty runs every check that is not on demand. */
 function readCheckNames(config: Record<string, unknown>): string {
   const raw = config.checks;
   return Array.isArray(raw) ? raw.map(String).join(", ") : "";

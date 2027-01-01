@@ -122,6 +122,8 @@ internal sealed class FakeRunHost : IRunHost
         return Task.FromResult<IRunProcess>(process);
     }
 
+    public Task KillPreviewCopyAsync(Guid runId, Guid executionId, CancellationToken ct = default) => Task.CompletedTask;
+
     public Task<int> KillUnownedAsync(Guid runIn, CancellationToken ct = default)
     {
         lock (_gate) KillUnownedCalls.Add(runIn);

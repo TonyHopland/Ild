@@ -97,6 +97,12 @@ public interface IRunCommands
     Task<int> KillAllAsync(Guid ownerId, CancellationToken ct = default);
 
     /// <summary>
+    /// End every process of the preview copy check execution <paramref name="executionId"/> of run <paramref name="runId"/> was given,
+    /// found by what it carries (<see cref="ProcessMark.PreviewCopyVariable"/>), whichever ILD process started it.
+    /// </summary>
+    Task KillPreviewCopyAsync(Guid runId, Guid executionId, CancellationToken ct = default);
+
+    /// <summary>
     /// Kill every command still running in the run or chat <paramref name="runIn"/> that was started with
     /// <see cref="RunCommand.RunIn"/> and no owner (its preview), and wait for them to end: what an ILD that ended
     /// without stopping them left behind. Returns how many it killed; a host that runs nothing there kills none.

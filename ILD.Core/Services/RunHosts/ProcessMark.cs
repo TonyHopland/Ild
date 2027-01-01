@@ -9,4 +9,7 @@ namespace ILD.Core.Services.RunHosts;
 public static class ProcessMark
 {
     public const string Variable = "ILD_PROCESS_MARK";
+
+    /// <summary>What every process of a check's preview copy is started with: the check execution, so it is found after a restart too.</summary>
+    public const string PreviewCopyVariable = "ILD_PREVIEW_COPY";
 }

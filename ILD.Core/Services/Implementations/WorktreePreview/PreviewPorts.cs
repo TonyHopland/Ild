@@ -20,6 +20,7 @@ internal sealed class PreviewPorts(Func<int, bool>? isPortAvailable = null, Hash
 
     private readonly Func<int, bool> _isPortAvailable = isPortAvailable ?? IsPortAvailable;
     private readonly HashSet<int> _held = held ?? [];
+    private readonly HashSet<int> _mine = [];
 
     /// <summary>
     /// Allocates every profile service's port: an override where the caller gave one,
@@ -31,14 +32,22 @@ internal sealed class PreviewPorts(Func<int, bool>? isPortAvailable = null, Hash
         {
             var ports = Allocate(profile, overrides, [.. _held, .. inUse?.Invoke() ?? []]);
             if (inUse is not null)
+            {
                 _held.UnionWith(ports.Values);
+                _mine.UnionWith(ports.Values);
+            }
             return ports;
         }
     }
 
-    public void Release(IEnumerable<int> ports)
+    /// <summary>Lets go of every port this one holds, those of a start that failed included.</summary>
+    public void Release()
     {
-        lock (_held) _held.ExceptWith(ports);
+        lock (_held)
+        {
+            _held.ExceptWith(_mine);
+            _mine.Clear();
+        }
     }
 
     private Dictionary<string, int> Allocate(PreviewProfileConfig profile, IReadOnlyDictionary<string, int>? overrides, HashSet<int> reservedPorts)
