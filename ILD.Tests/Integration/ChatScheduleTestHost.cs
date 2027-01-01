@@ -10,7 +10,6 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
-using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
 using ILD.Tests.Fakes;
 using Microsoft.AspNetCore.SignalR;

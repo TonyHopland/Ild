@@ -1,6 +1,5 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using ILD.Data.Enums;
 
 namespace ILD.Data.Entities;
 

@@ -1,3 +1,4 @@
+import type { Locator } from "playwright/test";
 import { expect, test } from "./support/app";
 import { expectNoSidewaysScroll } from "./support/geometry";
 import { repository } from "./support/data";
@@ -33,19 +34,15 @@ test("a repository's actions end where its provider's do", async ({ server, page
     { id: repository.remoteProviderId, name: "Forge", type: "GitHub" },
   ]);
   await page.goto("/repositories");
-  const rightEdge = async (scope: string) => {
-    const box = await page
-      .locator(scope)
-      .getByRole("button", { name: "Edit" })
-      .last()
-      .boundingBox();
-    return box!.x + box!.width;
+  const rightEdge = async (button: Locator) => {
+    const box = (await button.boundingBox())!;
+    return box.x + box.width;
   };
   const repositoryDelete = page.locator(".repo-row").getByRole("button", { name: "Delete" });
+  const providerEdit = page.locator(".provider-card-header").getByRole("button", { name: "Edit" });
   await expect(repositoryDelete).toBeVisible();
-  const deleteBox = (await repositoryDelete.boundingBox())!;
 
-  expect(deleteBox.x + deleteBox.width).toBeCloseTo(await rightEdge(".provider-card-header"), 0);
+  expect(await rightEdge(repositoryDelete)).toBeCloseTo(await rightEdge(providerEdit), 0);
 });
 
 test(
