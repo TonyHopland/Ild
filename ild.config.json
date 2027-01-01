@@ -264,6 +264,12 @@
         "path": "ILD.Tests/TestResults/docs/*.trx"
       }
     },
+    "explore": {
+      "cwd": ".",
+      "command": "sh explore/run.sh http://127.0.0.1:${PORT:frontend}",
+      "preview": "seeded",
+      "onDemand": true
+    },
     "dotnet": {
       "cwd": ".",
       "command": "flock -o ILD.Tests dotnet build ILD.Tests/ILD.Tests.csproj && dotnet test --project ILD.Tests/ILD.Tests.csproj --no-build --results-directory ILD.Tests/TestResults --report-xunit-trx --report-xunit-trx-filename ild-check.trx",
