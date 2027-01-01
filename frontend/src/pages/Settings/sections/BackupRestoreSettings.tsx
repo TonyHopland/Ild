@@ -154,9 +154,9 @@ function DatabaseBackup({
           <>
             <p className="settings-error">
               ILD_SECRET_KEY is not set, so the credentials ILD keeps (provider API keys, package
-              feed tokens) are stored in plaintext and will be in this backup in
-              plaintext. The passphrase still protects the whole file, but anyone who has it, or the
-              database, can read them.
+              feed tokens) are stored in plaintext and will be in this backup in plaintext. The
+              passphrase still protects the whole file, but anyone who has it, or the database, can
+              read them.
             </p>
             <label className="backup-acknowledge">
               <input
