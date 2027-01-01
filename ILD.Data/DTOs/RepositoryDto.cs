@@ -54,6 +54,5 @@ public class RepositoryDto
     [StringLength(512)]
     public string? IssueProject { get; set; }
 
-    public ILD.Data.Enums.WorkItemStatus DefaultIntakeStatus { get; set; }
     public DateTime CreatedAt { get; set; }
 }

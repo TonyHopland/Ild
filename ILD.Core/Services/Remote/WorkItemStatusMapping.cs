@@ -8,11 +8,7 @@ namespace ILD.Core.Services.Remote;
 /// </summary>
 public static class WorkItemStatusMapping
 {
-    public static RemoteWorkItemStatus ToRemote(this WorkItemStatus status) => ByName<WorkItemStatus, RemoteWorkItemStatus>(status);
-
-    public static WorkItemStatus ToLocal(this RemoteWorkItemStatus status) => ByName<RemoteWorkItemStatus, WorkItemStatus>(status);
-
     /// <summary>A number without a name is <c>Backlog</c>.</summary>
-    private static TTo ByName<TFrom, TTo>(TFrom status) where TFrom : struct, Enum where TTo : struct, Enum
-        => Enum.GetName(status) is { } name ? Enum.Parse<TTo>(name) : default;
+    public static WorkItemStatus ToLocal(this RemoteWorkItemStatus status)
+        => Enum.GetName(status) is { } name ? Enum.Parse<WorkItemStatus>(name) : default;
 }

@@ -4,8 +4,7 @@ namespace ILD.Data.DTOs;
 
 /// <summary>
 /// Request body for the agent-scoped (MCP) create-workitem endpoint.
-/// Items created via this path are always landed in Backlog regardless
-/// of the repository's default intake status, and are stamped with the
+/// Items created via this path land in the Backlog and are stamped with the
 /// originating LoopRun id so users can batch-clean up rogue agent output.
 /// </summary>
 public class AgentWorkItemCreateRequest

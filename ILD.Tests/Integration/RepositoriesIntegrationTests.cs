@@ -29,7 +29,6 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
         cloneUrl = $"https://git.example.com/{providerId}.git",
         defaultBranch = "main",
         remoteProviderId = providerId,
-        defaultIntakeStatus = "Backlog",
         previewEnv,
     };
 
@@ -95,7 +94,6 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
         cloneUrl,
         defaultBranch = "main",
         remoteProviderId = providerId,
-        defaultIntakeStatus = "Backlog",
     };
 
     [Fact]
@@ -184,7 +182,7 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
         Assert.True(await Keep(await client.PutAsJsonAsync($"/api/v1/repositories/{id}", new
         {
             name = "my-repo", cloneUrl = $"https://git.example.com/{providerId}.git", defaultBranch = "main",
-            remoteProviderId = providerId, defaultIntakeStatus = "Backlog", keepPreviewData = true,
+            remoteProviderId = providerId, keepPreviewData = true,
         }, ct)));
         Assert.True(await Keep(await client.GetAsync($"/api/v1/repositories/{id}", ct)));
         var listed = await client.GetFromJsonAsync<JsonElement>("/api/v1/repositories", ct);
@@ -194,13 +192,13 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
         Assert.False(await Keep(await client.PutAsJsonAsync($"/api/v1/repositories/{id}", new
         {
             name = "my-repo", cloneUrl = $"https://git.example.com/{providerId}.git", defaultBranch = "main",
-            remoteProviderId = providerId, defaultIntakeStatus = "Backlog", keepPreviewData = false,
+            remoteProviderId = providerId, keepPreviewData = false,
         }, ct)));
 
         var createdOn = await client.PostAsJsonAsync("/api/v1/repositories", new
         {
             name = "kept-repo", cloneUrl = "https://git.example.com/kept-repo.git", defaultBranch = "main",
-            remoteProviderId = providerId, defaultIntakeStatus = "Backlog", keepPreviewData = true,
+            remoteProviderId = providerId, keepPreviewData = true,
         }, ct);
         Assert.True((await createdOn.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("keepPreviewData").GetBoolean());
     }
@@ -214,7 +212,7 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
         object Payload(int? parallelism) => new
         {
             name = "my-repo", cloneUrl = $"https://git.example.com/{providerId}.git", defaultBranch = "main",
-            remoteProviderId = providerId, defaultIntakeStatus = "Backlog", parallelism,
+            remoteProviderId = providerId, parallelism,
         };
         async Task<int> Parallelism(HttpResponseMessage response)
         {
@@ -247,7 +245,7 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
         var createdLimited = await client.PostAsJsonAsync("/api/v1/repositories", new
         {
             name = "limited-repo", cloneUrl = "https://git.example.com/limited-repo.git", defaultBranch = "main",
-            remoteProviderId = providerId, defaultIntakeStatus = "Backlog", parallelism = 3,
+            remoteProviderId = providerId, parallelism = 3,
         }, ct);
         Assert.Equal(3, (await createdLimited.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("parallelism").GetInt32());
     }

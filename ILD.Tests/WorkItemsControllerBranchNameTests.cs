@@ -94,7 +94,7 @@ public class WorkItemsControllerBranchNameTests
     {
         var (controller, mgr, db, repoId) = Setup();
         using var _db = db;
-        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId, null, false, branchNameOverride: "Planning");
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId, null, branchNameOverride: "Planning");
 
         var result = await controller.Update(id, new WorkItemUpdateRequest { Title = "t", BaseBranchOverride = "Planning" });
 
@@ -203,8 +203,8 @@ public class WorkItemsControllerBranchNameTests
         var (controller, mgr, db, repoId) = Setup();
         using var _db = db;
         var id = field == "branch"
-            ? await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId, null, false, branchNameOverride: "feature/foo")
-            : await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId, null, false, baseBranchOverride: "release/1.0");
+            ? await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId, null, branchNameOverride: "feature/foo")
+            : await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repoId, null, baseBranchOverride: "release/1.0");
 
         var result = await controller.Update(id, Change(field, repoId, ""));
 

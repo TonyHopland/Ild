@@ -98,7 +98,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     }
 
     private async Task<string> MakeItemAsync(string? issueUrl = null)
-        => await _manager.CreateWorkItemAsync(TestActors.Human, "Fix it", "body", _repositoryId, null, true, issueUrl: issueUrl);
+        => await _manager.CreateWorkItemAsync(TestActors.Human, "Fix it", "body", _repositoryId, null, issueUrl: issueUrl);
 
     private async Task<string> RunOwnedItemAsync(string? issueUrl = null)
     {
@@ -148,7 +148,7 @@ public sealed class AgentIssueEndpointsTests : IDisposable
     [Fact]
     public async Task An_issue_is_linked_through_the_repository_of_the_run_while_the_items_own_is_unknown_here()
     {
-        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "Fix it", "body", null, null, true);
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "Fix it", "body", null, null);
         await PointRunAtAsync(_runId, id);
         _db.Context.LoopRuns.Single(r => r.Id == _runId).RepositoryId = _repositoryId;
         await _db.Context.SaveChangesAsync(Ct);

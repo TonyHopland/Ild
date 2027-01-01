@@ -1,3 +1,4 @@
+import type { Locator } from "playwright/test";
 import { expect, test } from "./support/app";
 import { expectNoSidewaysScroll } from "./support/geometry";
 import { repository } from "./support/data";
@@ -25,6 +26,24 @@ test(
     await expect(row.getByText(/git\.example\.com\/example\/ild-web/)).toHaveCount(1);
   },
 );
+
+test("a repository's actions end where its provider's do", async ({ server, page }) => {
+  server.on("GET", "/repositories/*/preview-env", () => ({}));
+  server.on("GET", "/repositories", () => [repository]);
+  server.on("GET", "/remoteproviders", () => [
+    { id: repository.remoteProviderId, name: "Forge", type: "GitHub" },
+  ]);
+  await page.goto("/repositories");
+  const rightEdge = async (button: Locator) => {
+    const box = (await button.boundingBox())!;
+    return box.x + box.width;
+  };
+  const repositoryDelete = page.locator(".repo-row").getByRole("button", { name: "Delete" });
+  const providerEdit = page.locator(".provider-card-header").getByRole("button", { name: "Edit" });
+  await expect(repositoryDelete).toBeVisible();
+
+  expect(await rightEdge(repositoryDelete)).toBeCloseTo(await rightEdge(providerEdit), 0);
+});
 
 test(
   "a repository's code can move to another provider and leave its issues behind",

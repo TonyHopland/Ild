@@ -16,7 +16,6 @@ namespace ILD.Core.Services.Implementations;
 /// </summary>
 public class WorkItemManager : IWorkItemManager
 {
-    private readonly IProviderStore _providerStore;
     private readonly ILoopRunStore _loopRunStore;
     private readonly IWorkItemNotifier _notifier;
     private readonly IWorkItemServerClient _server;
@@ -75,7 +74,6 @@ public class WorkItemManager : IWorkItemManager
         _requestEvents = requestEvents;
         _changeFeed = changeFeed;
         _agentAttachments = agentAttachments;
-        _providerStore = providerStore;
         _loopRunStore = loopRunStore;
         _server = server;
         _options = options;
@@ -98,7 +96,7 @@ public class WorkItemManager : IWorkItemManager
     // ──────────────────────────────────────────────────────────────────
 
     public Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId)
-        => CreateWorkItemAsync(actor, title, description, repositoryId, null, false);
+        => CreateWorkItemAsync(actor, title, description, repositoryId, null);
 
     public async Task<string> CreateWorkItemAsync(
         WorkItemActor actor,
@@ -106,7 +104,6 @@ public class WorkItemManager : IWorkItemManager
         string description,
         Guid? repositoryId,
         Guid? createdByLoopRunId,
-        bool forceBacklog,
         IEnumerable<string>? tags = null,
         Guid? createdByChatSessionId = null,
         string? branchNameOverride = null,
@@ -139,20 +136,6 @@ public class WorkItemManager : IWorkItemManager
             }
         }
 
-        RemoteWorkItemStatus? forceStatus = forceBacklog ? RemoteWorkItemStatus.Backlog : null;
-        if (!forceBacklog && repositoryId.HasValue)
-        {
-            var repo = await _providerStore.GetRepositoryByIdAsync(repositoryId.Value)
-                ?? throw new InvalidOperationException("Repository not found");
-            forceStatus = repo.DefaultIntakeStatus.ToRemote();
-        }
-        string? loopName = null;
-        if (forceStatus is RemoteWorkItemStatus.WorkQueue or RemoteWorkItemStatus.Ready)
-        {
-            (var canQueue, loopName) = await _naming.LoopToQueueWithAsync(tags?.ToList() ?? []);
-            if (!canQueue) forceStatus = RemoteWorkItemStatus.Backlog;
-        }
-
         var createdBy = createdByLoopRunId.HasValue ? $"Agent-{createdByLoopRunId.Value}"
             : createdByChatSessionId.HasValue ? $"Chat-{createdByChatSessionId.Value}"
             : createdByExternalGrantId.HasValue ? $"Grant-{createdByExternalGrantId.Value}"
@@ -163,7 +146,7 @@ public class WorkItemManager : IWorkItemManager
             Title = title,
             Description = description,
             CreatedBy = createdBy,
-            ForceStatus = forceStatus,
+            ForceStatus = RemoteWorkItemStatus.Backlog,
             Tags = tags?.ToList() ?? (IReadOnlyList<string>)Array.Empty<string>(),
             CreatedByLoopRunId = createdByLoopRunId,
             CreatedByChatSessionId = createdByChatSessionId,
@@ -177,7 +160,6 @@ public class WorkItemManager : IWorkItemManager
                 Version = RemoteIldBlock.CurrentVersion,
                 Permissions = permissions ?? await _permissions.DefaultPermissionsAsync(repositoryId),
                 RepositoryAddress = address,
-                LoopName = loopName,
             },
             IdempotencyKey = idempotencyKey,
         };

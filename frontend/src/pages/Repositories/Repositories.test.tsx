@@ -269,12 +269,9 @@ describe("Repositories page", () => {
     });
   });
 
-  test("renders repository list with name, clone URL, provider, and gating setting", async () => {
+  test("renders repository list with name, clone URL and provider", async () => {
     serve({
-      repos: [
-        storedRepo("repo-1", "my-repo", { defaultIntakeStatus: "Backlog" }),
-        storedRepo("repo-2", "other-repo", { defaultIntakeStatus: "WorkQueue" }),
-      ],
+      repos: [storedRepo("repo-1", "my-repo"), storedRepo("repo-2", "other-repo")],
     });
 
     renderPageOnly();
@@ -282,8 +279,6 @@ describe("Repositories page", () => {
     await waitFor(() => expect(screen.getByText("my-repo")).toBeTruthy());
     expect(screen.getByText("other-repo")).toBeTruthy();
     expect(screen.getByText("https://git.example.com/my-repo.git")).toBeTruthy();
-    expect(screen.getByText("New items start in: Backlog")).toBeTruthy();
-    expect(screen.getByText("New items start in: Work queue")).toBeTruthy();
   });
 
   test("create form renders the Custom .env field and submits its value", async () => {
@@ -495,7 +490,6 @@ function repo(id: string, name: string) {
     remoteProviderId: "prov-1",
     defaultBranch: "main",
     worktreesPath: null,
-    defaultIntakeStatus: "Backlog",
     createdAt: "2025-01-01T00:00:00Z",
     updatedAt: null,
   };

@@ -440,7 +440,6 @@ export default function EditPanel({
           saved = await workItemService.update(createdId, changes);
           setBase(sent);
         } else {
-          // The buttons alone decide where it goes, not the repository's "New items start in".
           saved = await workItemService.create({
             ...changes,
             title,
@@ -448,7 +447,6 @@ export default function EditPanel({
             tags,
             // Sent with it, so no run can start under other ones in between.
             ...(hasChangedPermissions ? { permissions: chosenPermissions } : {}),
-            startInBacklog: true,
           });
           setCreatedId(saved.id);
           setBase(sent);

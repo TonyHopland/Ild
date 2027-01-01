@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, spyOn, userEvent, within } from "storybook/test";
 import Repositories from "./index";
 import { packageFeedService, remoteProviderService, repositoryService } from "../../services/auth";
-import { WorkItemStatus, type RemoteProvider, type Repository } from "../../types";
+import type { RemoteProvider, Repository } from "../../types";
 
 const repository = (id: string, name: string, extra: Partial<Repository>): Repository => ({
   id,
@@ -12,7 +12,6 @@ const repository = (id: string, name: string, extra: Partial<Repository>): Repos
   address: `git.example.com/example/${name}`,
   defaultBranch: "main",
   worktreesPath: null,
-  defaultIntakeStatus: WorkItemStatus.Backlog,
   createdAt: "2026-01-01T00:00:00Z",
   ...extra,
 });

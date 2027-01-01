@@ -394,11 +394,14 @@ export const LongMessage: Story = {
     stage({
       items: Array.from({ length: 14 }, (_, i) => item(String(100 + i))),
       prompt: longText,
-      message: longText,
+      // The page hides a message the question repeats, and the question scrolls in its own box.
+      message: `My plan, in full.\n\n${longText}`,
     }),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByRole("region", { name: /Proposal 100/ });
+    const detail = await canvas.findByRole("region", { name: /Proposal 100/ });
+    await within(detail).findByText("My plan, in full.");
+    await within(detail).findByRole("button", { name: "Approve" });
     const detailScroll = canvasElement.querySelector<HTMLElement>(
       ".needs-you-detail .needs-you-scroll",
     )!;

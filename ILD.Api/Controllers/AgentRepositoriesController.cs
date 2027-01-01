@@ -37,10 +37,9 @@ public class AgentRepositoriesController : AgentControllerBase
                 name = r.Name,
                 cloneUrl = r.CloneUrl,
                 defaultBranch = r.DefaultBranch,
-                defaultIntakeStatus = r.DefaultIntakeStatus.ToString(),
             })
             .ToListAsync();
         // Stripped after the query: a clone URL may carry credentials an agent must not read.
-        return Ok(repos.Select(r => new { r.id, r.name, cloneUrl = RepositoryManager.WithoutUserInfo(r.cloneUrl), r.defaultBranch, r.defaultIntakeStatus }));
+        return Ok(repos.Select(r => new { r.id, r.name, cloneUrl = RepositoryManager.WithoutUserInfo(r.cloneUrl), r.defaultBranch }));
     }
 }

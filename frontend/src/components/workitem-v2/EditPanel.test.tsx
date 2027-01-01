@@ -27,7 +27,6 @@ function repo(id: string, name: string): Repository {
     cloneUrl: `https://example.com/o/${name}.git`,
     defaultBranch: "main",
     worktreesPath: null,
-    defaultIntakeStatus: WorkItemStatus.Backlog,
     createdAt: "2025-01-01T00:00:00Z",
   };
 }
@@ -633,29 +632,6 @@ describe("EditPanel permissions on a new item", () => {
     expect(create.mock.calls[0][0]).toMatchObject({
       permissions: { ...loose, createWorkItems: "ask" },
     });
-  });
-
-  test("a create asks for the backlog, whatever the repository's new items start in", async () => {
-    vi.spyOn(authServices.workItemService, "checkBranchName").mockResolvedValue({
-      error: null,
-      warning: null,
-      state: "new",
-      baseBranch: null,
-    });
-    const create = vi
-      .spyOn(authServices.workItemService, "create")
-      .mockResolvedValue(makeWorkItem());
-    render(
-      <EditPanel workItem={null} detail={detailWithDefaults()} onSave={vi.fn()} onDone={vi.fn()} />,
-    );
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "New" } });
-    fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "repo-a" } });
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save to backlog" }));
-    });
-
-    expect(create.mock.calls[0][0]).toHaveProperty("startInBacklog", true);
   });
 
   test("its values go in the create request", async () => {

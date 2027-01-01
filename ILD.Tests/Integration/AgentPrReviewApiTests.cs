@@ -186,7 +186,7 @@ public class AgentPrReviewApiTests(AgentPrReviewApiTests.Host host) : IClassFixt
                 db.Repositories.Add(new Repository
                 {
                     Id = Guid.NewGuid(), Name = "repo", CloneUrl = "https://example.invalid/repo.git",
-                    RemoteProviderId = provider.Id, DefaultIntakeStatus = WorkItemStatus.Backlog, CreatedAt = DateTime.UtcNow,
+                    RemoteProviderId = provider.Id, CreatedAt = DateTime.UtcNow,
                 });
                 await db.SaveChangesAsync();
             }

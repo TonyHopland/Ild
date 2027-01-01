@@ -5,7 +5,6 @@ using System.Text.Json;
 using ILD.Core.Documentation;
 using ILD.Data.Entities;
 using ILD.Tests.Fakes;
-using ILD.Data.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -38,7 +37,6 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
                 Name = "repo",
                 CloneUrl = "https://example.invalid/repo.git",
                 RemoteProviderId = provider.Id,
-                DefaultIntakeStatus = WorkItemStatus.Backlog,
                 CreatedAt = DateTime.UtcNow,
             };
             db.AddRange(provider, repository);

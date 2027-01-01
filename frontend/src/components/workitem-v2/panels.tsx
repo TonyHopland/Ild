@@ -1151,7 +1151,6 @@ function RepoEnvEditor({
           remoteProviderId: repository.remoteProviderId,
           defaultBranch: repository.defaultBranch,
           worktreesPath: repository.worktreesPath,
-          defaultIntakeStatus: repository.defaultIntakeStatus,
           ...env.pendingWrite,
         });
       }

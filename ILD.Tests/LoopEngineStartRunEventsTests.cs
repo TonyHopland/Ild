@@ -241,7 +241,7 @@ public class LoopEngineStartRunEventsTests
     {
         using var rig = new Rig();
         var manager = rig.UseRealManager();
-        var workItemId = await manager.CreateWorkItemAsync(TestActors.Human, "t", "d", rig.RepoId, null, false,
+        var workItemId = await manager.CreateWorkItemAsync(TestActors.Human, "t", "d", rig.RepoId, null,
             tags: new[] { "build" }, branchNameOverride: failure == PreRun.BranchTaken ? "feature/taken" : null);
         await manager.UpdateAsync(TestActors.Human, workItemId, tags: new[] { "build" });
 

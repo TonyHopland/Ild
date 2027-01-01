@@ -120,7 +120,6 @@ function makeRepo(overrides: Partial<Repository> = {}): Repository {
     cloneUrl: "https://example.com/repo.git",
     defaultBranch: "main",
     worktreesPath: null,
-    defaultIntakeStatus: WorkItemStatus.Backlog,
     createdAt: "2025-01-01T00:00:00Z",
     ...overrides,
   };

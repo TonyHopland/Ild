@@ -7,7 +7,6 @@ import {
   RepositoryInput,
   RemoteProvider,
   WorkItemPermissions,
-  WorkItemStatus,
 } from "../../types";
 import { packageFeedService, repositoryService, remoteProviderService } from "../../services/auth";
 import { useStoredPreviewEnv } from "../../hooks/useStoredPreviewEnv";
@@ -17,7 +16,6 @@ import ProviderDialog from "./ProviderDialog";
 import PreviewDataDelete from "../../components/PreviewDataDelete";
 import PermissionsPanel from "../../components/workitem-v2/PermissionsPanel";
 import { DEFAULT_WORK_ITEM_PERMISSIONS } from "../../utils/permissions";
-import { workItemStatusLabel } from "../../utils/labels";
 import "../../components/providerCards.css";
 
 export default function Repositories() {
@@ -35,9 +33,6 @@ export default function Repositories() {
   const [issueProject, setIssueProject] = useState("");
   const [defaultBranch, setDefaultBranch] = useState("main");
   const [worktreesPath, setWorktreesPath] = useState("");
-  const [defaultIntakeStatus, setDefaultIntakeStatus] = useState<WorkItemStatus>(
-    WorkItemStatus.Backlog,
-  );
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<{ id: string; message: string } | null>(null);
   // The setup checklist links here with ?new=provider to open the new-provider dialog at once.
@@ -127,7 +122,6 @@ export default function Repositories() {
     setIssueProject(repo.issueProject ?? "");
     setDefaultBranch(repo.defaultBranch || "main");
     setWorktreesPath(repo.worktreesPath || "");
-    setDefaultIntakeStatus(repo.defaultIntakeStatus);
     setSelectedFeeds(repo.packageFeeds?.map((f) => f.name) ?? []);
     setKeepPreviewData(repo.keepPreviewData ?? false);
     setParallelism(repo.parallelism ?? 0);
@@ -151,7 +145,6 @@ export default function Repositories() {
     setIssueProject("");
     setDefaultBranch("main");
     setWorktreesPath("");
-    setDefaultIntakeStatus(WorkItemStatus.Backlog);
     setSelectedFeeds([]);
     setKeepPreviewData(false);
     setParallelism(0);
@@ -193,7 +186,6 @@ export default function Repositories() {
       issueProject,
       defaultBranch,
       worktreesPath: worktreesPath || null,
-      defaultIntakeStatus,
       packageFeeds: selectedFeeds,
       keepPreviewData,
       parallelism,
@@ -307,9 +299,6 @@ export default function Repositories() {
                 </span>
               )}
             </div>
-            <span className={`repo-status-badge status-${repo.defaultIntakeStatus}`}>
-              New items start in: {workItemStatusLabel(repo.defaultIntakeStatus)}
-            </span>
             <div className="repo-actions">
               {button}
               <button className="btn btn-secondary btn-small" onClick={() => openEdit(repo)}>
@@ -698,21 +687,6 @@ export default function Repositories() {
                 </span>
               </div>
               <div className="form-group">
-                <label htmlFor="repoGating">New items start in</label>
-                <select
-                  id="repoGating"
-                  value={defaultIntakeStatus}
-                  onChange={(e) => setDefaultIntakeStatus(e.target.value as WorkItemStatus)}
-                >
-                  <option value={WorkItemStatus.Backlog}>Backlog</option>
-                  <option value={WorkItemStatus.WorkQueue}>Work queue</option>
-                </select>
-                <span className="repo-hint">
-                  For items created through the API. Items created by agents, and items no tag gives
-                  a loop, start in the Backlog.
-                </span>
-              </div>
-              <div className="form-group">
                 <span className="detail-label">Default permissions for new work items</span>
                 <PermissionsPanel
                   value={defaultPermissions}
@@ -789,23 +763,6 @@ export default function Repositories() {
           font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
           font-size: 0.8rem;
           resize: vertical;
-        }
-
-        .repo-status-badge {
-          padding: 0.125rem 0.5rem;
-          border-radius: 0.25rem;
-          font-size: 0.75rem;
-          font-weight: 600;
-        }
-
-        .status-Backlog {
-          background-color: var(--surface-hover);
-          color: var(--text-2);
-        }
-
-        .status-WorkQueue {
-          background-color: var(--success-soft);
-          color: var(--success-text);
         }
 
         .modal-body .form-group {

@@ -267,7 +267,6 @@ public class PackageFeedsApiTests
         cloneUrl = $"https://git.example.com/{repo}.git",
         defaultBranch = "main",
         remoteProviderId = providerId,
-        defaultIntakeStatus = "Backlog",
         packageFeeds,
     };
 

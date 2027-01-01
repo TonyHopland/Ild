@@ -1,6 +1,5 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using ILD.Data.Enums;
 
 namespace ILD.Data.Entities;
 
@@ -58,8 +57,6 @@ public class Repository : IHasUpdatedAt
     /// Max work items of this repository in progress at once. 0 means unlimited.
     /// </summary>
     public int Parallelism { get; set; }
-
-    public WorkItemStatus DefaultIntakeStatus { get; set; }
 
     /// <summary>
     /// The permissions a new work item of this repository starts with, and an item

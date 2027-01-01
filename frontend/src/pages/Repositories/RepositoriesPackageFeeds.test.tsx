@@ -41,7 +41,6 @@ function repo(packageFeeds?: { name: string; missing: boolean }[]) {
     remoteProviderId: "prov-1",
     defaultBranch: "main",
     worktreesPath: null,
-    defaultIntakeStatus: "Backlog",
     hasPreviewEnv: false,
     createdAt: "2025-01-01T00:00:00Z",
     ...(packageFeeds ? { packageFeeds } : {}),
