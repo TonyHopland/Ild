@@ -319,11 +319,11 @@ export function useNodeSettingsDraft(aiAgents: AiAgent[], fixedOutputs: FixedOut
       config.runInstall = startRunInstall;
     } else if (type === NodeType.Human) {
       config.inputLabel = humanInputLabel;
-      if (humanPrompt) config.prompt = humanPrompt;
+      config.prompt = humanPrompt;
     } else if (type === NodeType.Prompt) {
-      if (promptNodePrompt) config.prompt = promptNodePrompt;
+      config.prompt = promptNodePrompt;
     } else if (type === NodeType.PR) {
-      if (prDescriptionTemplate) config.prDescriptionTemplate = prDescriptionTemplate;
+      config.prDescriptionTemplate = prDescriptionTemplate;
       config.prCommentTemplate = undefined;
     } else if (type === NodeType.Condition) {
       // Persist the switch: each case keeps only the params its variant uses,

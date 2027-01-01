@@ -2,7 +2,7 @@ import type { Locator, Page } from "playwright/test";
 import { expect, test } from "./support/app";
 import { box } from "./support/geometry";
 import { chatSession } from "./support/data";
-import { EdgeType, type LoopTemplate } from "../src/types";
+import { EdgeType, NodeType, type LoopTemplate } from "../src/types";
 
 const node = (page: Page, label: string) => page.locator(".react-flow__node", { hasText: label });
 
@@ -498,6 +498,46 @@ test.describe("loop editor", () => {
       "e-pass",
       "e-fail",
     ]);
+  });
+
+  test("a text cleared in a node's settings is saved as empty", async ({ server, page }) => {
+    const fields = [
+      { type: NodeType.Human, key: "prompt", field: "Human Prompt" },
+      { type: NodeType.Prompt, key: "prompt", field: "Prompt" },
+      { type: NodeType.PR, key: "prDescriptionTemplate", field: "PR Description Template" },
+    ];
+    const loop = server.loops[1];
+    loop.nodes.push(
+      ...fields.map(({ type, key }, i) => ({
+        id: type,
+        type,
+        label: `${type} step`,
+        config: { [key]: "Old text", __pos: { x: 300, y: i * 160 } },
+      })),
+    );
+    const chain = ["start", ...fields.map(({ type }) => type), "cleanup"];
+    loop.edges = chain.slice(1).map((target, i) => ({
+      id: `e${i}`,
+      sourceNodeId: chain[i],
+      targetNodeId: target,
+      edgeType: EdgeType.OnSuccess,
+    }));
+    await page.goto("/loop-editor/tmpl-2");
+    for (const { type, field } of fields) {
+      await node(page, `${type} step`).click();
+      await page.getByRole("textbox", { name: field, exact: true }).fill("");
+      await page.locator(".node-settings-btn-save").click();
+    }
+    await save(page);
+
+    await expect
+      .poll(() => server.writes.map((w) => w.call))
+      .toContain("PUT /looptemplates/tmpl-2");
+    const { body } = server.writes.find((w) => w.call === "PUT /looptemplates/tmpl-2")!;
+    for (const { type, key } of fields) {
+      const saved = body.nodes.find((n: { id: string }) => n.id === type);
+      expect(saved.config[key], type).toBe("");
+    }
   });
 
   test("a node pushed aside is put back after save and reload", async ({ server, page }) => {
