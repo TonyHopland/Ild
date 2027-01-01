@@ -235,7 +235,7 @@ public class WorkItemManagerTests
         // The Taskboard's WorkItemStateChanged handler re-fetches the item, which
         // is what surfaces the new title/description without a page refresh. This
         // is the AI/MCP edit path the bug report was about.
-        notifier.Verify(n => n.WorkItemStateChangedAsync(id, RemoteWorkItemStatus.WorkQueue, RemoteWorkItemStatus.WorkQueue), Times.Once);
+        notifier.Verify(n => n.WorkItemStateChangedAsync(id, RemoteWorkItemStatus.Backlog, RemoteWorkItemStatus.Backlog), Times.Once);
     }
 
     [Fact]
