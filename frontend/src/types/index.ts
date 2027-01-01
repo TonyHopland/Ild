@@ -1350,8 +1350,18 @@ export interface RemoteProvider {
   apiKey: string;
   hasApiKey?: boolean;
   isDefault: boolean;
+  /** With `commitEmail`, what runs in this provider's repositories commit under. */
+  commitName?: string | null;
+  commitEmail?: string | null;
   createdAt: string;
   updatedAt?: string | null;
+}
+
+/** Settings' commit identity, empty when none is saved, and the one used instead. */
+export interface CommitIdentitySetting {
+  name: string;
+  email: string;
+  fallback: { name: string; email: string };
 }
 
 export type ConnectionTestOutcome =

@@ -12,6 +12,9 @@ public static class AppSettingKeys
     /// <summary>The name this ILD shows on every ILD of its board; unset or blank is the default (<see cref="IInstanceIdentity.Name"/>).</summary>
     public const string InstanceName = "instance.name";
 
+    /// <summary>What runs commit under unless their repository's remote provider says otherwise, as <c>Name &lt;email&gt;</c>; unset or empty is the environment's.</summary>
+    public const string CommitIdentity = "git.commitIdentity";
+
     /// <summary>
     /// Where the first-run "Set up ILD" checklist is: empty before it is first read, <c>started</c> once it has been shown,
     /// <c>completed</c> once a repository, an AI provider, a loop and a work item exist (at once on an install that had the

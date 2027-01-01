@@ -24,5 +24,10 @@ public class RemoteProviderDto
 
     public bool IsDefault { get; set; }
 
+    /// <summary>With <see cref="CommitEmail"/>: left out keeps the stored value, empty clears it.</summary>
+    public string? CommitName { get; set; }
+
+    public string? CommitEmail { get; set; }
+
     public DateTime CreatedAt { get; set; }
 }

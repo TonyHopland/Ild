@@ -7,6 +7,7 @@ The **Settings** page has one section per subject. These sections are documented
 **Settings → General** says how this ILD schedules work and how long it keeps things.
 
 - **This ILD**: the **Name** other ILDs on the same WorkItem Server see. Empty means `<username>'s ILD`. `ILD_INSTANCE_NAME` fixes it.
+- **Commit identity**: the **Commit name** and **Commit email** that agents' commits have as author and committer. Fill in both or neither. A [remote provider](#repositories) can set its own, which comes first. With both empty, ILD uses the identity shown in grey: [the `GIT_*` variables](configuration.md#environment-variables), else `ILD Developer <ild@localhost>`. A change applies to run containers and pods made from then on; those already running keep theirs. Chats use the `GIT_*` variables.
 - **Scheduler**: **Scheduler running** is the same switch as the scheduler chip in the header. Off, nothing new starts and schedules do not fire; runs already going continue. **Max concurrent running work items** defaults to 5.
 - **Autonomy**: **Max AI steps without a person answering** (default 25) stops a run to ask whether to carry on. **Poll PR state every** (default 60 seconds) is how often ILD reads CI, reviews and merge status of pull requests.
 - **Provider interruptions**: **Resume throttled runs automatically** (off by default) resumes a step the AI provider stopped, such as on a usage limit. Set **Wait between attempts** (default 60 minutes) and **Attempts before asking you** (default 6).
@@ -21,7 +22,7 @@ The **Settings** page has one section per subject. These sections are documented
 
 **Settings → Repositories** lists remote providers (GitHub, Forgejo or Azure DevOps) and the repositories under each.
 
-1. **+ New provider**: give it a name, type, base URL and API key. **Test** checks the connection.
+1. **+ New provider**: give it a name, type, base URL and API key. **Test** checks the connection. **Commit name** and **Commit email** are optional: what runs in this provider's repositories commit under, for a Git host that links commits to accounts by email. Empty means the [commit identity](#general) from Settings.
 2. **+ Add repository** under the provider: name, clone URL and default branch.
 
 A repository's form also sets:

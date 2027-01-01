@@ -21,6 +21,9 @@ public sealed record ExecRunHostServices
     /// <summary>What a person saved on Settings → Tools.</summary>
     public Func<CancellationToken, Task<SavedToolSettings>>? SavedToolSettings { get; init; }
 
+    /// <summary>The identity a person set for a run in a repository, read as its environment is made; null is the host's own.</summary>
+    public Func<Guid, CancellationToken, Task<CommitIdentity?>>? CommitIdentity { get; init; }
+
     /// <summary>Checks, from the first environment made, that the network leaves no way out but the proxy.</summary>
     public NetworkEnforcementProbe? Probe { get; init; }
 

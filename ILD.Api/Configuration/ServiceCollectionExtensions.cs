@@ -142,6 +142,7 @@ public static class ServiceCollectionExtensions
                     using var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateScope();
                     return await SavedToolSettings.ReadAsync(scope.ServiceProvider.GetRequiredService<IAppSettingStore>(), ct);
                 },
+                CommitIdentity = (repositoryId, ct) => SavedCommitIdentity.ForRepositoryAsync(sp.GetRequiredService<IServiceScopeFactory>(), repositoryId, ct),
             };
             return RunHostSelection.For(kind == RunHostKind.Kubernetes
                 ? KubernetesRunHostFactory.Create(local, name => config[name], runner, loggers, RetainedRuns(sp), credentials, services)

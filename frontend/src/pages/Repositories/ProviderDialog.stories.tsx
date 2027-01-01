@@ -41,6 +41,8 @@ export const Edit: Story = {
       apiKey: "***",
       hasApiKey: true,
       isDefault: false,
+      commitName: "Ada Lovelace",
+      commitEmail: "ada@example.test",
       createdAt: "2026-01-01T00:00:00Z",
     },
   },
@@ -48,5 +50,10 @@ export const Edit: Story = {
     const canvas = within(canvasElement);
     await canvas.findByRole("option", { name: "GitHub" });
     await expect(canvas.getByLabelText("API Key")).toHaveAttribute("placeholder", "(unchanged)");
+    await expect(canvas.getByLabelText("Commit name (optional)")).toHaveValue("Ada Lovelace");
+    const hint = canvas.getByText("Leave both empty to use the commit identity from Settings.");
+    await expect(parseFloat(getComputedStyle(hint).fontSize)).toBeLessThan(
+      parseFloat(getComputedStyle(canvas.getByLabelText("API Key")).fontSize),
+    );
   },
 };

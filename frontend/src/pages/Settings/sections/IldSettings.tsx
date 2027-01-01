@@ -8,6 +8,7 @@ import { NumericSettingField, SettingRow, Switch, ToggleSettingField } from "../
 import { useSchedulerState } from "../../../hooks/useSchedulerState";
 import ChatRetentionSettings from "./ChatRetentionSettings";
 import ChatTitlesSettings from "./ChatTitlesSettings";
+import CommitIdentitySettings from "./CommitIdentitySettings";
 import InstanceSettings from "./InstanceSettings";
 
 /**
@@ -84,6 +85,8 @@ export default function IldSettings() {
       )}
 
       <InstanceSettings />
+
+      <CommitIdentitySettings />
 
       <section className="settings-card">
         <div className="settings-card-header">

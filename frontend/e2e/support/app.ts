@@ -17,6 +17,7 @@ import {
   type NetworkLogPage,
   type NetworkStatus,
   type RunHostInfo,
+  type CommitIdentitySetting,
   type WorkItem,
   type WorkItemServerConfig,
   type WorktreeCommits,
@@ -125,6 +126,15 @@ export class FakeServer {
         }) satisfies AttachmentLimits,
     );
     this.get("/settings/run-host", () => ({ kind: "container" }) satisfies RunHostInfo);
+    this.get(
+      "/settings/commit-identity",
+      () =>
+        ({
+          name: "",
+          email: "",
+          fallback: { name: "ILD Developer", email: "ild@localhost" },
+        }) satisfies CommitIdentitySetting,
+    );
     this.get("/settings/*", ({ params: [key] }) => ({ key, value: "" }));
     this.get(
       "/network/status",

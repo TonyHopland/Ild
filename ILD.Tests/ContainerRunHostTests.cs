@@ -89,6 +89,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot,
             Time = time ?? TimeProvider.System,
             Forwards = services?.Forwards,
+            CommitIdentity = services?.CommitIdentity,
             Probe = services?.Probe,
             Refusals = services?.Refusals,
             PreviewData = services?.PreviewData,
@@ -2740,6 +2741,25 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         Assert.True(_api.Network(ChatContainer)!["Internal"]!.GetValue<bool>());
         Assert.Equal(AdaIdentity, container["Env"]!.AsArray().Select(e => e!.GetValue<string>()).Where(IsGitIdentity).Order(StringComparer.Ordinal));
         Assert.Contains("DO_NOT_TRACK=1", container["Env"]!.AsArray().Select(e => e!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task A_run_commits_as_its_repositorys_identity_and_the_chat_container_as_the_environments()
+    {
+        _host = NewHost(Options(), services: new ExecRunHostServices
+        {
+            CommitIdentity = (repository, _) => Task.FromResult(repository == Repo ? new CommitIdentity("Grace", "grace@example.test") : null),
+        });
+
+        await CreateRunAsync();
+        await _host.CreateChatFolderAsync(Guid.NewGuid(), "/unused", TestContext.Current.CancellationToken);
+
+        IEnumerable<string> IdentityOf(string container)
+            => _api.Container(container)!["Env"]!.AsArray().Select(e => e!.GetValue<string>()).Where(IsGitIdentity).Order(StringComparer.Ordinal);
+        Assert.Equal(
+            ["GIT_AUTHOR_EMAIL=grace@example.test", "GIT_AUTHOR_NAME=Grace", "GIT_COMMITTER_EMAIL=grace@example.test", "GIT_COMMITTER_NAME=Grace"],
+            IdentityOf(Name(_run)));
+        Assert.Equal(AdaIdentity, IdentityOf(ChatContainer));
     }
 
     [Fact]

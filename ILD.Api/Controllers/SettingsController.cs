@@ -188,6 +188,38 @@ public class SettingsController : ControllerBase
         warning = await _runHost.WarningAsync(ct),
     });
 
+    public sealed class CommitIdentityRequest
+    {
+        public string? Name { get; set; }
+
+        public string? Email { get; set; }
+    }
+
+    /// <summary>What runs commit under: the saved pair, empty when none is, and the one used instead.</summary>
+    [HttpGet("commit-identity")]
+    public async Task<IActionResult> GetCommitIdentity([FromServices] IConfiguration configuration, CancellationToken ct)
+        => Ok(CommitIdentityResponse(CommitIdentity.Parse((await _store.GetByKeyAsync(AppSettingKeys.CommitIdentity, ct))?.Value), configuration));
+
+    /// <summary>Saves the pair, or clears it when both are empty. Not one of <see cref="KnownKeys"/>, as the two are validated together.</summary>
+    [HttpPut("commit-identity")]
+    public async Task<IActionResult> PutCommitIdentity([FromBody] CommitIdentityRequest request, [FromServices] IConfiguration configuration, CancellationToken ct)
+    {
+        if (!CommitIdentity.TryRead(request.Name, request.Email, out var identity, out var error)) return BadRequest(new { error });
+        await _store.UpsertAsync(AppSettingKeys.CommitIdentity, identity?.ToString() ?? string.Empty, ct);
+        return Ok(CommitIdentityResponse(identity, configuration));
+    }
+
+    private static object CommitIdentityResponse(CommitIdentity? saved, IConfiguration configuration)
+    {
+        var fallback = GitIdentity.From(name => configuration[name]);
+        return new
+        {
+            name = saved?.Name ?? string.Empty,
+            email = saved?.Email ?? string.Empty,
+            fallback = new { name = fallback["GIT_AUTHOR_NAME"], email = fallback["GIT_AUTHOR_EMAIL"] },
+        };
+    }
+
     [HttpGet("{key}")]
     public async Task<IActionResult> Get(string key, CancellationToken ct)
     {
