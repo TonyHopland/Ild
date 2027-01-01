@@ -24,8 +24,9 @@ public sealed class SignedOutConnectionsTests(SignedOutConnectionsTests.Host fac
         var runId = await SeedRunAsync();
         using var hub = await HubAsync(leaving);
         using var terminal = await SocketAsync(leaving, $"api/v1/loopruns/{runId}/terminal");
-        using var kept = await HubAsync(staying);
+        // The accepted terminal still reads the database, and the tests share one SQLite connection: open nothing until it answers.
         await AnswersAsync(terminal);
+        using var kept = await HubAsync(staying);
         var hubClosed = ClosedAsync(hub);
         var terminalClosed = ClosedAsync(terminal);
         var keptClosed = ClosedAsync(kept);
