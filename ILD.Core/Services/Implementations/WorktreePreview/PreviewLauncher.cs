@@ -36,7 +36,7 @@ internal sealed class PreviewLauncher(
     private readonly PreviewTimings _timings = timings;
     private readonly ILogger _logger = logger;
 
-    /// <summary>How much of an install command's output is kept; the rest is read and dropped.</summary>
+    /// <summary>How much of a step's output is kept; the rest is read and dropped.</summary>
     private readonly RunReadLimits _outputLimits = RunReadLimits.FromEnvironment();
 
     /// <summary>
@@ -520,7 +520,7 @@ internal sealed class PreviewLauncher(
 
     /// <summary>
     /// The one place a preview child's process is
-    /// built — both spawn sites (install steps and long-running services) go
+    /// built — both spawn sites (steps and long-running services) go
     /// through it, so neither can drift from the other. Its environment is not
     /// built here: <see cref="PreparedCommand"/> hands the resolved step's to the host once, which merges it.
     ///
@@ -592,7 +592,7 @@ internal sealed class PreviewLauncher(
         try
         {
             await process.WaitForExitAsync(cancellationToken);
-            // What an install step of a throwaway copy left running would outlive the copy.
+            // What a step of a throwaway copy left running would outlive the copy.
             if (resolved.Copy is not null)
                 process.TryKill(out _);
         }
