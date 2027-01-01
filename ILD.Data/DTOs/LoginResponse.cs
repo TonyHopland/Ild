@@ -2,11 +2,12 @@ namespace ILD.Data.DTOs;
 
 public class LoginResponse
 {
-    public LoginResponse(string? token, string? username, DateTime? expiresAt)
+    public LoginResponse(string? token, string? username, DateTime? expiresAt, bool usesEnvironmentPassword)
     {
         Token = token ?? string.Empty;
         Username = username ?? string.Empty;
         ExpiresAt = expiresAt;
+        UsesEnvironmentPassword = usesEnvironmentPassword;
     }
 
     public string Token { get; }
@@ -17,4 +18,6 @@ public class LoginResponse
     /// absolute-expiry setting is disabled — idle expiry still applies.
     /// </summary>
     public DateTime? ExpiresAt { get; }
+
+    public bool UsesEnvironmentPassword { get; }
 }

@@ -12,6 +12,12 @@ public interface IAuthStore
     Task<User?> GetByUsernameAsync(string username);
     Task CreateUserAsync(User user);
 
+    /// <summary>
+    /// Stores a user's new password hash and, in the same save, clears <see cref="UserSession.UsesEnvironmentPassword"/> on
+    /// <paramref name="sessionId"/>.
+    /// </summary>
+    Task ChangePasswordAsync(Guid userId, string passwordHash, Guid sessionId);
+
     Task CreateSessionAsync(UserSession session);
 
     /// <summary>

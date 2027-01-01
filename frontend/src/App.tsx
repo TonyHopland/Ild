@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router";
 import { AuthContext, useProvideAuth, useAuth } from "./hooks/useAuth";
 import Header from "./components/Header";
+import { EnvironmentPasswordBanner } from "./components/EnvironmentPasswordWarning";
 import Footer from "./components/Footer";
 import MobileTabBar from "./components/MobileNav";
 import { useRequestNotifications } from "./hooks/useRequestNotifications";
@@ -71,6 +72,7 @@ function AppRoutes() {
       <div className="app">
         <RequestNotifications />
         <Header />
+        <EnvironmentPasswordBanner />
         <main className="app-main">
           <Routes>
             <Route path="/" element={<Navigate to="/taskboard" replace />} />

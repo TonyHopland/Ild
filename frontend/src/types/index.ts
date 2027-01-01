@@ -2,6 +2,8 @@ export interface User {
   id: string;
   username: string;
   createdAt: string;
+  /** The password is still the one the server's environment holds. */
+  usesEnvironmentPassword?: boolean;
 }
 
 export interface AuthState {
@@ -13,6 +15,8 @@ export interface AuthState {
   notAnswering?: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** Asks the server again who is signed in. */
+  refreshUser?: () => Promise<void>;
 }
 
 export enum WorkItemStatus {

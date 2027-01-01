@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Security;
@@ -22,6 +23,8 @@ namespace ILD.Core.Services.Implementations;
 /// </summary>
 public class AuthService : IAuthService
 {
+    public const int MinimumPasswordLength = 12;
+
     private const int Pbkdf2Iterations = 100_000;
 
     /// <summary>Test-only: replaces the production iteration count for passwords hashed afterwards. Verifying always uses the count stored in the hash.</summary>
@@ -76,6 +79,8 @@ public class AuthService : IAuthService
         if (user == null || !VerifyPassword(password, user.PasswordHash))
             return new AuthResult(false, null, null, "Invalid credentials");
 
+        var usesEnvironmentPassword = HasEnvironmentPassword && CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(password), Encoding.UTF8.GetBytes(_bootstrap.Password!));
         var now = DateTime.UtcNow;
         var maxDays = await ReadDaysAsync(AppSettingKeys.SessionMaxDays, AppSettingKeys.DefaultSessionMaxDays);
         var token = GenerateToken();
@@ -90,10 +95,11 @@ public class AuthService : IAuthService
             ExpiresAt = maxDays > 0 ? now.AddDays(maxDays) : null,
             UserAgent = Truncate(userAgent, 512),
             CreatedFromIp = Truncate(createdFromIp, 64),
+            UsesEnvironmentPassword = usesEnvironmentPassword,
         };
         await _authStore.CreateSessionAsync(session);
 
-        return new AuthResult(true, token, user.Username, null, session.ExpiresAt);
+        return new AuthResult(true, token, user.Username, null, session.ExpiresAt, usesEnvironmentPassword);
     }
 
     public async Task LogoutAsync(string sessionToken)
@@ -112,7 +118,8 @@ public class AuthService : IAuthService
         if (now - session.LastSeenAt >= LastSeenWriteInterval)
             await _authStore.TouchSessionAsync(session.Id, now);
 
-        return new SessionIdentity(session.Id, session.User?.Username);
+        // The variable is read again here, so removing it also ends the warning for sessions already signed in.
+        return new SessionIdentity(session.Id, session.User?.Username, session.UsesEnvironmentPassword && HasEnvironmentPassword);
     }
 
     public async Task<IReadOnlyList<UserSessionInfo>> GetSessionsAsync(string sessionToken)
@@ -154,6 +161,21 @@ public class AuthService : IAuthService
             _connections.Close(sessionId);
         return revoked.Count;
     }
+
+    public async Task<ChangePasswordResult> ChangePasswordAsync(string sessionToken, string currentPassword, string newPassword)
+    {
+        var current = await GetLiveSessionAsync(sessionToken);
+        if (current?.User is not { } user) return ChangePasswordResult.NotSignedIn;
+        if (!VerifyPassword(currentPassword, user.PasswordHash)) return ChangePasswordResult.WrongCurrentPassword;
+        if (newPassword.Length < MinimumPasswordLength) return ChangePasswordResult.TooShort;
+        if (newPassword == currentPassword) return ChangePasswordResult.SameAsCurrent;
+
+        await _authStore.ChangePasswordAsync(user.Id, HashPassword(newPassword), current.Id);
+        await RevokeOtherSessionsAsync(sessionToken);
+        return ChangePasswordResult.Changed;
+    }
+
+    private bool HasEnvironmentPassword => !string.IsNullOrWhiteSpace(_bootstrap.Password);
 
     private async Task<bool> RevokeAsync(Guid userId, Guid sessionId)
     {

@@ -14,6 +14,8 @@ import {
   usePreferencesLoaded,
 } from "../../../utils/userPreferences";
 import FoldedList from "../../../components/FoldedList";
+import EnvironmentPasswordWarning from "../../../components/EnvironmentPasswordWarning";
+import { errorMessage } from "../../../utils/errorMessage";
 import { NumericSettingField, SettingRow, Switch } from "../controls";
 import AppearanceSettings from "./AppearanceSettings";
 
@@ -42,6 +44,90 @@ export function describeDevice(userAgent: string | null | undefined): string {
 
   if (browser && platform) return `${browser} on ${platform}`;
   return browser ?? platform ?? userAgent.slice(0, 40);
+}
+
+const emptyPasswords = { current: "", next: "", confirm: "" };
+
+const passwordFields = [
+  { key: "current", label: "Current password", autoComplete: "current-password" },
+  { key: "next", label: "New password", autoComplete: "new-password" },
+  { key: "confirm", label: "Confirm new password", autoComplete: "new-password" },
+] as const;
+
+function ChangePasswordCard({ onChanged }: { onChanged: () => Promise<void> }) {
+  const { user, refreshUser } = useAuth();
+  const [passwords, setPasswords] = useState(emptyPasswords);
+  const [error, setError] = useState<string | null>(null);
+  const [changed, setChanged] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setChanged(false);
+    if (passwords.next !== passwords.confirm) {
+      setError("The new passwords do not match.");
+      return;
+    }
+    setError(null);
+    setSaving(true);
+    try {
+      await authService.changePassword(passwords.current, passwords.next);
+      setPasswords(emptyPasswords);
+      setChanged(true);
+      await Promise.all([refreshUser?.(), onChanged()]);
+    } catch (err) {
+      setError(errorMessage(err, "Failed to change the password."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="settings-card">
+      <div className="settings-card-header">
+        <h3 className="settings-card-title">Change password</h3>
+      </div>
+      {user?.usesEnvironmentPassword && (
+        <EnvironmentPasswordWarning className="settings-password-warning" />
+      )}
+      <form onSubmit={(event) => void submit(event)}>
+        {/* Tells a password manager which account the new password belongs to. */}
+        <input type="text" autoComplete="username" value={user?.username ?? ""} readOnly hidden />
+        {passwordFields.map(({ key, label, autoComplete }) => (
+          <SettingRow key={key} label={label} htmlFor={`password-${key}`}>
+            <input
+              id={`password-${key}`}
+              type="password"
+              className="settings-input"
+              autoComplete={autoComplete}
+              required
+              value={passwords[key]}
+              onChange={(e) => setPasswords({ ...passwords, [key]: e.target.value })}
+            />
+          </SettingRow>
+        ))}
+        <div className="settings-password-footer">
+          <button type="submit" className="btn btn-sm btn-primary" disabled={saving}>
+            Change password
+          </button>
+          {error && (
+            <span className="settings-error" role="alert">
+              {error}
+            </span>
+          )}
+          {changed && (
+            <span className="settings-success" role="status">
+              Password changed. Your other sessions were signed out.
+            </span>
+          )}
+        </div>
+      </form>
+      <p className="settings-row-help">
+        At least 12 characters. After you change it here, <code>ILD_INITIAL_PASSWORD</code> in the
+        environment is no longer used for this user.
+      </p>
+    </section>
+  );
 }
 
 /** Who you are signed in as, on what, and the preferences that follow you around. */
@@ -197,6 +283,8 @@ export default function UserSettings() {
         </FoldedList>
       </section>
 
+      <ChangePasswordCard onChanged={refreshSessions} />
+
       <section className="settings-card">
         <div className="settings-card-header">
           <h3 className="settings-card-title">Sign-in expiry</h3>
@@ -237,6 +325,8 @@ export default function UserSettings() {
         }
         .settings-session:first-child { border-top: none; padding-top: 0; }
         .settings-session .settings-badge { margin-left: 0.5rem; }
+        .settings-password-warning { margin-bottom: 0.75rem; }
+        .settings-password-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
       `}</style>
     </>
   );

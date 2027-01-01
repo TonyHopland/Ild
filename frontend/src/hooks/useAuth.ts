@@ -76,6 +76,15 @@ export function useProvideAuth(): AuthState {
     }
   }, [clear]);
 
+  // A failed read leaves the user as it was; whoever asked has already done its work.
+  const refreshUser = useCallback(async () => {
+    try {
+      setUser(await authService.getMe());
+    } catch (error) {
+      console.error("Could not read the signed-in user", error);
+    }
+  }, []);
+
   return {
     user,
     token,
@@ -84,6 +93,7 @@ export function useProvideAuth(): AuthState {
     notAnswering,
     login,
     logout,
+    refreshUser,
   };
 }
 

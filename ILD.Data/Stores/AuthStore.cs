@@ -22,6 +22,15 @@ public class AuthStore : IAuthStore
         await _db.SaveChangesAsync();
     }
 
+    public async Task ChangePasswordAsync(Guid userId, string passwordHash, Guid sessionId)
+    {
+        var user = await _db.Users.SingleAsync(u => u.Id == userId);
+        var session = await _db.UserSessions.SingleAsync(s => s.Id == sessionId);
+        user.PasswordHash = passwordHash;
+        session.UsesEnvironmentPassword = false;
+        await _db.SaveChangesAsync();
+    }
+
     public async Task CreateSessionAsync(UserSession session)
     {
         _db.UserSessions.Add(session);

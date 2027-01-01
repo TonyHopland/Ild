@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
+using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
@@ -76,7 +77,7 @@ public sealed class IldAuthenticationHandler : AuthenticationHandler<Authenticat
 
         // A session with no resolvable username stays authenticated but nameless,
         // which is what the endpoints that need a user identity check for.
-        return Ticket(IldAuthentication.UserRole, name: session.Username, userSessionId: session.SessionId);
+        return Ticket(IldAuthentication.UserRole, name: session.Username, userSession: session);
     }
 
     /// <summary>
@@ -111,13 +112,17 @@ public sealed class IldAuthenticationHandler : AuthenticationHandler<Authenticat
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));
     }
 
-    private AuthenticateResult Ticket(string role, string? name, AgentTokenIdentity? agent = null, Guid? userSessionId = null)
+    private AuthenticateResult Ticket(string role, string? name, AgentTokenIdentity? agent = null, SessionIdentity? userSession = null)
     {
         var claims = new List<Claim> { new(ClaimTypes.Role, role) };
         if (!string.IsNullOrEmpty(name))
             claims.Add(new Claim(ClaimTypes.Name, name));
-        if (userSessionId is { } sessionId)
-            claims.Add(new Claim(IldAuthentication.UserSessionIdClaim, sessionId.ToString()));
+        if (userSession is not null)
+        {
+            claims.Add(new Claim(IldAuthentication.UserSessionIdClaim, userSession.SessionId.ToString()));
+            if (userSession.UsesEnvironmentPassword)
+                claims.Add(new Claim(IldAuthentication.UsesEnvironmentPasswordClaim, bool.TrueString));
+        }
         if (agent is not null)
         {
             claims.Add(new Claim(IldAuthentication.SessionSourceClaim, agent.Source.ToString().ToLowerInvariant()));

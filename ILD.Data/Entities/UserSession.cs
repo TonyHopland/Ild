@@ -60,4 +60,7 @@ public class UserSession
     public string? CreatedFromIp { get; set; }
 
     public DateTime? RevokedAt { get; set; }
+
+    /// <summary>The password typed at this sign-in was the one in the environment, and has not been changed in this session since.</summary>
+    public bool UsesEnvironmentPassword { get; set; }
 }

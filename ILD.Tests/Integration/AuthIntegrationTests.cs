@@ -142,6 +142,29 @@ public class AuthIntegrationTests(SharedApiFactory factory) : IClassFixture<Shar
     }
 
     [Fact]
+    public async Task Changing_the_password_ends_the_warning_and_signs_the_other_device_out()
+    {
+        // Own host: it changes the admin's password.
+        await using var ownHost = new ApiFactory();
+        var cancel = TestContext.Current.CancellationToken;
+        var phone = await ownHost.CreateAuthenticatedClientAsync();
+        var desktop = await ownHost.CreateAuthenticatedClientAsync();
+        async Task<bool> WarnedAsync() => (await phone.GetFromJsonAsync<MeBody>("/api/v1/auth/me", CaseInsensitive, cancel))!.UsesEnvironmentPassword;
+        Task<HttpResponseMessage> ChangeAsync(string current) => phone.PostAsJsonAsync(
+            "/api/v1/auth/change-password", new { currentPassword = current, newPassword = "a-much-longer-password" }, cancel);
+        Assert.True(await WarnedAsync());
+
+        var refused = await ChangeAsync("definitely-wrong");
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("current password is wrong", await refused.Content.ReadAsStringAsync(cancel));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await ChangeAsync(ownHost.AdminPassword)).StatusCode);
+
+        Assert.False(await WarnedAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await desktop.GetAsync("/api/v1/auth/me", cancel)).StatusCode);
+    }
+
+    [Fact]
     public async Task An_authenticated_request_reads_its_session_once_and_keeps_its_name()
     {
         var sql = new SqlCapture();
@@ -167,5 +190,5 @@ public class AuthIntegrationTests(SharedApiFactory factory) : IClassFixture<Shar
 
     private sealed record RevokedBody(int Revoked);
 
-    private sealed record MeBody(string Username);
+    private sealed record MeBody(string Username, bool UsesEnvironmentPassword);
 }
