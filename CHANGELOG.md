@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Change your password in Settings → User, which signs your other devices out.**
+- **ILD warns you while your password is still the one in the server's environment.**
 - **The Files tab's Code view highlights changed lines, and the editor now shows line numbers.**
 - **Set how ILD updates tools and agents, and when it cleans up, in Settings → Tools, without a restart.**
 - **Settings → Tools has clearer sections and says when ILD will remove each version.**
@@ -174,6 +176,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **`ILD_PASSWORD` and `ILD_WORKITEM_SERVER_URL`/`_API_KEY` are now `ILD_INITIAL_…`; the old names are not read.** An installation already in use keeps working without them; a new one needs the new names.
+- **Change your password in Settings → User, then remove `ILD_PASSWORD` from `.env`.** It may still be the password in use.
 - **A repository that used Worktrees Path is cloned again into ILD's data folder; its old folder is left alone.** Keep that folder until the runs started before the upgrade have ended.
 - **A script that sets the log level now needs a signed-in user's token.**
 - **Webhooks are gone, so delete any that point to ILD in your git host's settings.**

@@ -6,7 +6,7 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 
 | Variable                                     | Purpose                                                                                                                                                                                                                                                                                                                                                   |
 | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ILD_PASSWORD`                               | Bootstrap password: the bootstrap user is created with it on first login, so a fresh install needs it                                                                                                                                                                                                                                                     |
+| `ILD_INITIAL_PASSWORD`                       | Bootstrap password, first sign-in only: it creates the user, so a fresh install needs it. Change it in Settings → User                                                                                                                                                                                                                                    |
 | `ILD_USERNAME`                               | Bootstrap username (defaults to `admin`); used to seed and authenticate the first user                                                                                                                                                                                                                                                                    |
 | `ILD_DB_CONNECTION_STRING`                   | PostgreSQL connection string for ILD local state; pool capped by default ([pools](#database-connection-pools))                                                                                                                                                                                                                                            |
 | `WORKITEM_DB_CONNECTION_STRING`              | PostgreSQL connection string for the WorkItem Server; pool capped by default ([pools](#database-connection-pools))                                                                                                                                                                                                                                        |
@@ -20,8 +20,8 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 | `ILD_LOG_LEVEL`                              | Starting Serilog level (`Verbose`, `Debug`, `Information` (default), `Warning`, `Error`, `Fatal`)                                                                                                                                                                                                                                                         |
 | `ILD_SECRET_KEY`                             | Optional [encryption-at-rest key](#secret-encryption-at-rest) for stored credentials and settings                                                                                                                                                                                                                                                         |
 | `ILD_SESSION_TOKEN_PEPPER`                   | Key of the stored [session-token hashes](#session-token-pepper); required under compose                                                                                                                                                                                                                                                                   |
-| `ILD_WORKITEM_SERVER_URL`                    | With the key below, seeds the WorkItem Server connection at startup while no URL is saved                                                                                                                                                                                                                                                                 |
-| `ILD_WORKITEM_SERVER_API_KEY`                | The key seeded with that URL; unset, the first key in `WORKITEM_API_KEYS`                                                                                                                                                                                                                                                                                              |
+| `ILD_INITIAL_WORKITEM_SERVER_URL`            | First start only: with the key below, seeds the connection while no URL is saved. Change it in Settings → WorkItem Server                                                                                                                                                                                                                                 |
+| `ILD_INITIAL_WORKITEM_SERVER_API_KEY`        | First start only: the key seeded with that URL (unset: the first key in `WORKITEM_API_KEYS`). Change it in Settings → WorkItem Server                                                                                                                                                                                                                     |
 | `ILD_API_URL`                                | Base URL agents and the MCP server use to call back into the ILD API; from ILD's image, the address runs reach ILD at                                                                                                                                                                                                                                     |
 | `ILD_ALLOWED_ORIGINS`                        | Comma-separated CORS origins allowed to call the ILD API (default `http://localhost:3000` and `http://localhost:5173`)                                                                                                                                                                                                                                    |
 | `ILD_PUBLIC_URL`                             | The address people and AI sessions outside ILD reach it at, e.g. `https://ild.example.com`. `GET /api/v1/agent/_about` names it; unset, it reads the request's own address, or the `X-Forwarded-Proto`/`X-Forwarded-Host` of a request from an `ILD_TRUSTED_PROXIES` proxy. Other ILDs on the same board link to it from the items this one has claimed   |
@@ -339,7 +339,7 @@ Either accepts `0` to disable that limit, and both are capped at 3650. The defau
 
 The two behave differently when changed. `session.idleDays` is re-evaluated on every request, so lowering it signs idle devices out at once. `session.maxDays` is stamped onto a session when it is created, so a change applies only to sign-ins made afterwards — existing devices keep the deadline they were given.
 
-The credentials themselves stay environment variables (`ILD_PASSWORD`, `ILD_USERNAME`) because they are secrets.
+The bootstrap credentials come from the environment. `ILD_USERNAME` is read at every start, and a new name creates a second account at its first sign-in. `ILD_INITIAL_PASSWORD` only creates the account: change the password in **Settings → User**, which also signs the other devices out. While you are signed in with the environment's value ILD shows a warning, until you change the password or remove the variable and restart ILD. Once it is removed, the account cannot be created again automatically if its row is deleted.
 
 ## Where a repository's issues are
 
@@ -427,7 +427,7 @@ left as it is), the chat container or pod and any sign-in one are removed; see
 the halt path, against the same agent session, with the prompt `"Continue where
 you left off."` — the node is not re-run cold and its session context is not
 discarded. Three paths look for these runs: startup recovery, the remote
-work-item startup reconciler (the live path when `ILD_WORKITEM_SERVER_URL` is
+work-item startup reconciler (the live path when `ILD_INITIAL_WORKITEM_SERVER_URL` is
 set), and the stuck-run watchdog as a backstop for when the work-item server is
 unreachable at startup — which is what happens when one deploy rolls both
 containers.
@@ -701,10 +701,10 @@ The repository's own `ild.config.json` defines an `app` profile that boots three
             "port": "backend",
             "suggestedPort": 5100,
             "env": {
-              "ILD_PASSWORD": "letmein",
+              "ILD_INITIAL_PASSWORD": "letmein",
               "ILD_DATA_PATH": "${STATE_DIR}/data",
               "ILD_WORKTREES_PATH": "${STATE_DIR}/worktrees",
-              "ILD_WORKITEM_SERVER_URL": "http://127.0.0.1:${PORT:workitem-server}",
+              "ILD_INITIAL_WORKITEM_SERVER_URL": "http://127.0.0.1:${PORT:workitem-server}",
               "ASPNETCORE_URLS": "http://${HOST}:${PORT}"
             },
             "healthUrl": "http://127.0.0.1:${PORT}/api/v1/health"
@@ -753,7 +753,7 @@ Three things follow that are worth knowing when you write a profile:
   [Troubleshooting](troubleshooting.md)).
 
 - **Your commands do not see ILD's own secrets**: both of its database connection
-  strings, `ILD_SECRET_KEY`, `ILD_SESSION_TOKEN_PEPPER`, `ILD_PASSWORD`,
+  strings, `ILD_SECRET_KEY`, `ILD_SESSION_TOKEN_PEPPER`, `ILD_INITIAL_PASSWORD`,
   `ILD_USERNAME`, the API tokens it uses to reach itself and the WorkItem Server,
   and anything you have named in `ILD_AGENT_ENV_DENYLIST`. This matters even if
   your app reads none of those names, because your _shell command_ would still
@@ -1009,7 +1009,7 @@ A run does not have everything a developer machine has:
 ### What an agent's environment holds
 
 ILD's own secrets — the DB connection strings, `ILD_SECRET_KEY`,
-`ILD_SESSION_TOKEN_PEPPER`, `ILD_PASSWORD`, and the API tokens/keys it uses to
+`ILD_SESSION_TOKEN_PEPPER`, `ILD_INITIAL_PASSWORD`, and the API tokens/keys it uses to
 reach itself and the WorkItem server — never reach an agent's environment. If
 you introduce additional secret environment variables that ILD reads but the
 agent must not, list their names (comma-separated) in `ILD_AGENT_ENV_DENYLIST`

@@ -23,8 +23,8 @@ ILD runs every loop run, chat and provider sign-in in a container on that engine
 from its own. [Which socket](#which-socket) lists the paths, and
 [Container run host](#container-run-host) says what ILD does with it.
 
-`ILD_PASSWORD` is deliberately not one of them. It seeds the bootstrap user on first
-login and is never read again once that account exists, so requiring it would stop every
+`ILD_INITIAL_PASSWORD` is deliberately not one of them. It seeds the bootstrap user on first
+login and is never its password again once that account exists, so requiring it would stop every
 already-seeded stack that has since dropped it from starting at all. Set it for a fresh
 install: unset, the account is never created and every login is rejected.
 
@@ -37,7 +37,7 @@ The compose stack starts these services:
   the same engine (several minutes the first time). Its container, `ild-runner-build`,
   exits at once and stays listed as exited.
 
-Open <http://localhost:8080> and log in with the configured username (`admin` by default, or `ILD_USERNAME`) and the `ILD_PASSWORD` value you supplied.
+Open <http://localhost:8080> and log in with the configured username (`admin` by default, or `ILD_USERNAME`) and the `ILD_INITIAL_PASSWORD` value you supplied. That value is used at the first sign-in only: change the password in Settings → User, and ILD warns you until you do.
 
 Only `8080` and `8081` are published. PostgreSQL is not: both services reach it on the
 compose network, and nothing outside needs to. Uncomment the `ports` line on the
@@ -63,6 +63,7 @@ Also after 0.32.0:
 - ILD no longer reads your `.gitconfig`; set the commit identity [in `.env`](#volumes).
 - AI provider settings are converted, and an older ILD cannot read them. Keep `ILD_SECRET_KEY`.
 - Top-level `tools` and `permissions` in a provider's Custom OpenCode config are now ignored, so a tool switched off there is available to agents again.
+- The variables for the password and for the WorkItem Server's URL and API key are now `ILD_INITIAL_PASSWORD`, `ILD_INITIAL_WORKITEM_SERVER_URL` and `ILD_INITIAL_WORKITEM_SERVER_API_KEY`, and the names without `INITIAL_` are not read. An installation that has been started and signed in to keeps working without them; a new one needs the new names. `ILD_PASSWORD` may still be the password in use: change it in **Settings → User**, then remove it from `.env`.
 
 The database passwords are written into the `ild_core` and `ild_workitems` roles the
 first time the `postgres-data` volume is initialised, so a stack created before these
@@ -594,7 +595,7 @@ docker compose up -d --build
 
 You get the data as it was at step 2. Anything written on 19 since then is not in it. Run `git checkout main` before you try the upgrade again.
 
-**Without a shell on the host**, the **Backup and restore** page above can do steps 4 and 6 instead. On 17, back up the work items and the ILD data. Finish or cancel every run that has not ended: ILD starts on an empty database and removes the containers and volumes of runs it does not find there. Make sure `.env` sets `ILD_PASSWORD`, to sign in to it. Then remove the volume and start every service on 19 (`docker compose up -d --build`). Then restore the work items, then the ILD data. It is slower, there are no counts to compare, and the browser holds each file in memory, so use the commands when you can.
+**Without a shell on the host**, the **Backup and restore** page above can do steps 4 and 6 instead. On 17, back up the work items and the ILD data. Finish or cancel every run that has not ended: ILD starts on an empty database and removes the containers and volumes of runs it does not find there. Make sure `.env` sets `ILD_INITIAL_PASSWORD`, to sign in to it. Then remove the volume and start every service on 19 (`docker compose up -d --build`). Then restore the work items, then the ILD data. It is slower, there are no counts to compare, and the browser holds each file in memory, so use the commands when you can.
 
 ## Images
 
@@ -695,7 +696,7 @@ then delete the `ILD_K8S_TOOLS_CLAIM` claim if you made one.
 On first successful ILD startup:
 
 1. EF Core migrations are applied when a database connection string is configured.
-2. The bootstrap user is created on first login from `ILD_USERNAME` (default `admin`) and `ILD_PASSWORD`.
+2. The bootstrap user is created on first login from `ILD_USERNAME` (default `admin`) and `ILD_INITIAL_PASSWORD`. The password is changed in **Settings → User** afterwards; ILD warns a user who signs in with the environment's value until they change it, or until the variable is removed and ILD restarted. Without the variable the account cannot be created again automatically if its row is deleted.
 3. Seed loop templates are created: `Develop`, `Prototype`, `Ask`, and `Review`.
-4. The global WorkItem Server connection is auto-seeded when `ILD_WORKITEM_SERVER_URL` and `ILD_WORKITEM_SERVER_API_KEY` (or, without it, `WORKITEM_API_KEYS`, whose first key is used) are present and no URL is configured yet.
+4. The global WorkItem Server connection is auto-seeded when `ILD_INITIAL_WORKITEM_SERVER_URL` and `ILD_INITIAL_WORKITEM_SERVER_API_KEY` (or, without it, `WORKITEM_API_KEYS`, whose first key is used) are present and no URL is configured yet.
 5. Recoverable runs are inspected and recovery is attempted according to each run's policy. Two shapes count as recoverable: a run left `Running` by a crash, which is re-driven from its current node, and a run the shutdown drain parked on the way out, which is resumed against the agent session it was parked on rather than re-run cold (see [Shutdown and run draining](#shutdown-and-run-draining)). A halt a **human** pressed is neither, and is left exactly where they left it.
