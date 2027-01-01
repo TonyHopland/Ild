@@ -37,7 +37,8 @@ const repository = await send("POST", "/repositories", {
 });
 
 // A person's step between Start and Cleanup: something to edit, and nothing that runs a command or an agent.
-for (const name of ["Implement", "Review", "Investigate"]) {
+// Their names differ from those of the loops ILD ships with.
+for (const name of ["Implement", "Proofread", "Investigate"]) {
   await send("POST", "/looptemplates", {
     name,
     description: `The ${name.toLowerCase()} loop of the seeded instance.`,
@@ -101,7 +102,7 @@ const writer = await workItem("Write the exporter", {
   status: "WorkQueue",
 });
 await workItem("Offer the export as a download", {
-  tags: ["Review", "ui"],
+  tags: ["Proofread", "ui"],
   dependsOn: [writer],
   status: "WorkQueue",
 });
