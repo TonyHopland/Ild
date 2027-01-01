@@ -31,7 +31,7 @@ test.describe("dates", () => {
     server,
     page,
   }) => {
-    server.networkLog = [host, host, "x.test", "x.test"].map((name, i) => ({
+    server.networkLog = [host, host, "x.test", "x.test", "registry.npmjs.org"].map((name, i) => ({
       id: `line-${i}`,
       host: name,
       port: 443,
@@ -50,6 +50,9 @@ test.describe("dates", () => {
     await expectOneLine(first);
     await expectInside(first, when);
     expect((await box(row.getByRole("cell").nth(1))).width).toBeGreaterThanOrEqual(170);
+    // A port broken over two lines reads as another port.
+    const plain = table.getByRole("row").filter({ hasText: "registry.npmjs.org" });
+    await expectOneLine(plain.getByText(":443"));
     // A repeat count stays beside its host, on the same line.
     const short = table.getByRole("row").filter({ hasText: "x.test" }).getByRole("cell").nth(1);
     const port = await box(short.getByText(":443"));

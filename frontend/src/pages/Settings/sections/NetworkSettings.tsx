@@ -1110,7 +1110,7 @@ export default function NetworkSettings() {
         .net-row-idle { opacity: 0.55; }
         .net-idle-note { font-size: 0.7rem; color: var(--text-3); margin-left: 0.4rem; }
         .net-host { font-family: monospace; color: var(--text); }
-        .net-port { color: var(--text-3); }
+        .net-port { white-space: nowrap; color: var(--text-3); }
         .net-sub { display: block; font-size: 0.72rem; color: var(--text-3); }
         td.net-sub { display: table-cell; }
         .net-sub .net-host { font-size: 0.72rem; }
