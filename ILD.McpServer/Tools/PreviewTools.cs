@@ -41,7 +41,7 @@ public sealed class PreviewTools
 
     [McpServerTool(Name = "start_preview")]
     [ToolPermission(ToolPermissions.Manage)]
-    [Description("Start the worktree preview for a work item — runs the profile's install steps (unless skipInstall) and starts every service. By default it waits until every service has settled and returns the updated preview status (open a service at its agentUrl, the address that works from where you run; localUrl is http://127.0.0.1:<port>); with wait=false it returns once the start has begun, and the start is followed with get_preview. If a start is already in progress this call follows that one, with its profile and options, instead of starting another.")]
+    [Description("Start the worktree preview for a work item — runs the profile's install steps (unless skipInstall), starts every service and, once all are healthy, runs the profile's afterStart steps (e.g. seeding data); a failing one fails the start. By default it waits until every service has settled and returns the updated preview status (open a service at its agentUrl, the address that works from where you run; localUrl is http://127.0.0.1:<port>); with wait=false it returns once the start has begun, and the start is followed with get_preview. If a start is already in progress this call follows that one, with its profile and options, instead of starting another.")]
     public Task<string> StartPreview(
         [Description("Optional profile name; defaults to the config's default profile.")] string? profileName = null,
         [Description("Skip the install steps (default false).")] bool skipInstall = false,
@@ -93,9 +93,9 @@ public sealed class PreviewTools
             new { config });
 
     [McpServerTool(Name = "get_preview_logs")]
-    [Description("Read the tail of a preview service's captured stdout/stderr log — useful to see why a service failed to start. Returns null content when the preview was never started.")]
+    [Description("Read the tail of a preview service's captured stdout/stderr log — useful to see why a service failed to start. The names 'install' and 'after-start' read the output of the profile's install and afterStart steps. Returns null content when the preview was never started.")]
     public Task<string> GetPreviewLogs(
-        [Description("Service name as declared in ild.config.json.")] string service,
+        [Description("Service name as declared in ild.config.json, or 'install' or 'after-start'.")] string service,
         [Description("Work item id. Defaults to this run's work item.")] string? workItemId = null)
         => _ild.GetRawAsync($"api/v1/agent/workitems/{Wi(workItemId)}/preview/logs?service={Uri.EscapeDataString(service)}");
 }

@@ -332,13 +332,14 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
     /// <item><description><see cref="StartPlan.ReplacesRuntime"/>: a whole profile starts on a fresh runtime, retiring the one it finds; a single service joins the running one.</description></item>
     /// <item><description><see cref="StartPlan.HealthTogether"/>: a whole profile launches every service and then waits for all of them at once, each failing on its own; a single service is waited for before the next launches, since the next may point at it, and the first failure ends the start.</description></item>
     /// <item><description><see cref="StartPlan.RegistersBeforeHealth"/>: a whole profile's runtime becomes reachable only once every service is healthy; a single service's is registered as it is created, so the service shows as running while it is waited for.</description></item>
+    /// <item><description><see cref="StartPlan.RunsAfterStart"/>: only a whole profile runs its <c>afterStart</c> steps, which may expect every service.</description></item>
     /// <item><description><see cref="StartPlan.TearsDownOnFailure"/>: a failed whole profile takes everything it launched down; a failed single service stays, so its log and exit code stay readable, and only a runtime left with nothing running is dropped.</description></item>
     /// </list>
     /// </summary>
     private static StartPlan PlanFor(PreviewStartScope scope)
         => scope.IsWhole
-            ? new StartPlan(ReplacesRuntime: true, HealthTogether: true, RegistersBeforeHealth: false, TearsDownOnFailure: true)
-            : new StartPlan(ReplacesRuntime: false, HealthTogether: false, RegistersBeforeHealth: true, TearsDownOnFailure: false);
+            ? new StartPlan(ReplacesRuntime: true, HealthTogether: true, RegistersBeforeHealth: false, RunsAfterStart: true, TearsDownOnFailure: true)
+            : new StartPlan(ReplacesRuntime: false, HealthTogether: false, RegistersBeforeHealth: true, RunsAfterStart: false, TearsDownOnFailure: false);
 
     /// <summary>
     /// The services a single-service start launches, dependencies first. Past here the call really does launch the
@@ -451,6 +452,8 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
             try
             {
                 failure = await LaunchAndAwaitHealthAsync(plan, order, profile, runtime, mode, options, progress, cancellationToken);
+                if (failure == null && plan.RunsAfterStart)
+                    await _ctx.Launcher.RunAfterStartStepsAsync(profile.Config.AfterStart ?? [], runtime, mode, cancellationToken);
             }
             catch
             {
@@ -762,5 +765,5 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
 
     private sealed record PendingStart(PreviewProfile Profile, PreviewStartScope Scope, WorktreePreviewStartOptions Options, StartProgress Progress, bool Owned);
 
-    private sealed record StartPlan(bool ReplacesRuntime, bool HealthTogether, bool RegistersBeforeHealth, bool TearsDownOnFailure);
+    private sealed record StartPlan(bool ReplacesRuntime, bool HealthTogether, bool RegistersBeforeHealth, bool RunsAfterStart, bool TearsDownOnFailure);
 }
