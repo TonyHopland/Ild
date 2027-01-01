@@ -68,9 +68,12 @@ public static class AgentIsolation
         "WORKITEM_DB_CONNECTION_STRING",
         "ILD_SECRET_KEY",
         "ILD_SESSION_TOKEN_PEPPER",
+        "ILD_INITIAL_PASSWORD",
+        // No longer read, but an environment that still sets it may hold a password that works.
         "ILD_PASSWORD",
         "ILD_USERNAME",
         "WORKITEM_API_KEYS",
+        "ILD_INITIAL_WORKITEM_SERVER_API_KEY",
         "ILD_WORKITEM_SERVER_API_KEY",
         "ILD_API_TOKEN",
         "ILD_AGENT_TOKEN",

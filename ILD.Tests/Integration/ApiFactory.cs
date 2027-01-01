@@ -49,7 +49,7 @@ public class ApiFactory : WebApplicationFactory<Program>
     /// </param>
     /// <param name="environment">
     /// The deployment variables this host reads in place of the process ones: the
-    /// bootstrap credentials (<c>ILD_USERNAME</c>/<c>ILD_PASSWORD</c>, by default
+    /// bootstrap credentials (<c>ILD_USERNAME</c>/<c>ILD_INITIAL_PASSWORD</c>, by default
     /// <see cref="AdminUsername"/>/<see cref="AdminPassword"/>) and the attachment
     /// limits, which reach the fake WorkItem server too. A name not given reads as
     /// unset, whatever the test process has.

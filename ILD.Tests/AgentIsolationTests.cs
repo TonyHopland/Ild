@@ -94,7 +94,7 @@ public class AgentIsolationTests
         var defaults = AgentIsolation.ResolveSecretEnvironmentKeys(null);
         Assert.Contains("ILD_DB_CONNECTION_STRING", defaults);
         Assert.Contains("ILD_SECRET_KEY", defaults);
-        Assert.Contains("ILD_PASSWORD", defaults);
+        Assert.Contains("ILD_INITIAL_PASSWORD", defaults);
         Assert.Contains("WORKITEM_API_KEYS", defaults);
         Assert.Contains("ILD_API_TOKEN", defaults);
         // The agent's own provider key must never be in the strip set.
@@ -184,7 +184,7 @@ public class AgentIsolationTests
     }
 
     [Fact]
-    public void StripOrchestratorEnvironment_covers_the_ten_orchestrator_secrets()
+    public void StripOrchestratorEnvironment_covers_the_twelve_orchestrator_secrets()
     {
         // Pinned by name: a new orchestrator secret added to the app without being
         // added here is the regression this guards.
@@ -193,6 +193,8 @@ public class AgentIsolationTests
             "ILD_AGENT_TOKEN",
             "ILD_API_TOKEN",
             "ILD_DB_CONNECTION_STRING",
+            "ILD_INITIAL_PASSWORD",
+            "ILD_INITIAL_WORKITEM_SERVER_API_KEY",
             "ILD_PASSWORD",
             "ILD_SECRET_KEY",
             "ILD_SESSION_TOKEN_PEPPER",

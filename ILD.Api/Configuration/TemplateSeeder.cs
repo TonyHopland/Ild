@@ -128,8 +128,8 @@ public static class TemplateSeeder
     public static async Task SeedWorkItemServerAsync(IAppSettingStore settingStore, IProcessEnvironment? environment = null)
     {
         environment ??= ProcessEnvironment.Current;
-        var serverUrl = environment.Get("ILD_WORKITEM_SERVER_URL");
-        var apiKey = environment.Get("ILD_WORKITEM_SERVER_API_KEY");
+        var serverUrl = environment.Get("ILD_INITIAL_WORKITEM_SERVER_URL");
+        var apiKey = environment.Get("ILD_INITIAL_WORKITEM_SERVER_API_KEY");
         // WORKITEM_API_KEYS is the server's list, split as ApiKeyOptions.ParseKeys splits it; ILD needs one of them.
         if (string.IsNullOrEmpty(apiKey))
             apiKey = environment.Get("WORKITEM_API_KEYS")?

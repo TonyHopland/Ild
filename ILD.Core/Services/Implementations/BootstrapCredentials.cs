@@ -8,7 +8,7 @@ namespace ILD.Core.Services.Implementations;
 public sealed record BootstrapCredentials(string Username, string? Password)
 {
     public const string UsernameVariable = "ILD_USERNAME";
-    public const string PasswordVariable = "ILD_PASSWORD";
+    public const string PasswordVariable = "ILD_INITIAL_PASSWORD";
     public const string DefaultUsername = "admin";
 
     /// <summary>
