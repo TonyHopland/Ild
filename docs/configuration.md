@@ -237,7 +237,7 @@ Exit **200** to say nothing is newer than the installed version, so that a large
 
 **Clean-up.** Each installed version is a zone of its own (volume `ild-tools-user-<id>`; claim `subPath` `user-tools/<id>`). A version this ILD installed goes within about two hours of being replaced or its entry removed (as does the result of an install an edit overtook), once no container or pod mounts it: ILD looks when it starts and every 30 minutes, leaving one let go in the last hour, which a run or chat being made may still be about to mount. That needs no installer on Docker and Podman, and none on Kubernetes unless there is something to remove. It happens also with automatic clean-up off. Several ILDs can share a store with different lists: a zone another ILD made goes only once nothing mounts it and nothing has asked for it for the unused days. While an older version is still in the store, the tool's row says so, with its disk space when known.
 
-**Agents.** In the next section, every coding-agent CLI ILD can manage has an entry with its installed version and what happens to it next, and the buttons to install, update or roll it back ([AI provider updates](#ai-provider-updates)); this works with the store off too. Under each, the page shows what the store holds of it, and the agents' Node (**Node (runs the agents)**) is listed after them.
+**Agents.** In the next section, every coding-agent CLI ILD can manage has an entry with its installed version and what happens to it next, and the buttons to install, update or roll it back ([AI provider updates](#ai-provider-updates)). That works under `dotnet run` too; in containers and pods with the store off, the entries only say that the agents come from the runner image. Under each, the page shows what the store holds of it, and the agents' Node (**Node (runs the agents)**) is listed after them.
 
 **Languages, Repository tools and Disk space.** The next sections show what else the store holds: the languages and the repositories' own tools (with the repository that asked for them), and the store's total. With the store off the page says so once and leaves them out. Each row, and each agent's version in the store, has its disk space and when it was last used. A row that something has replaced, or that was not used in the last 2 days, also says from when ILD removes it by itself and, when that is sooner, from when **Clean up now** can:
 
@@ -1036,7 +1036,8 @@ has installed it and `<agent> --version` answers there; when the install fails
 or the CLI does not start, the version selected before stays and Settings says
 why. With `ILD_RUN_TOOLCHAINS=off` there is no installer: runs, chats and
 sign-ins use the agents in the runner image, and Settings offers no install,
-update or rollback. Either way agents are updated without rebuilding the image.
+update or rollback; the agents then change with that image. Otherwise agents
+are updated without rebuilding an image.
 The
 agent a configured AI provider needs is
 **installed automatically** — at startup for any provider that already exists,

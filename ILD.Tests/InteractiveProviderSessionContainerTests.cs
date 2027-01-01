@@ -29,11 +29,17 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
     {
         _api = FakeDockerApi.Start();
         InstallClaude();
-        _container = new ContainerRunHost(
+        _container = NewContainerHost("on");
+        return ValueTask.CompletedTask;
+    }
+
+    private ContainerRunHost NewContainerHost(string toolchains)
+        => new(
             ContainerRunHostOptions.From(name => name switch
             {
                 "ILD_API_URL" => "http://ild.example:8080",
                 "ILD_CONTAINER_SOCKET" => _api.SocketPath,
+                "ILD_RUN_TOOLCHAINS" => toolchains,
                 "ILD_CONTAINER_RUNNER_IMAGE" => "registry.example/ild-runner:1",
                 _ => null,
             }) with { ReadyTimeout = TestLimits.Wait },
@@ -44,8 +50,6 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
             ExitStatusTimeout = TestLimits.Wait,
             Agents = () => [],
         };
-        return ValueTask.CompletedTask;
-    }
 
     public async ValueTask DisposeAsync()
     {
@@ -181,6 +185,18 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
         await Record.ExceptionAsync(() => Service().RunAsync(server, Claude(), 80, 24, TestContext.Current.CancellationToken));
 
         Assert.DoesNotContain(_api.Containers(), c => c.StartsWith("ild-signin-", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task With_agents_from_the_runner_image_a_sign_in_needs_no_version_of_ILDs()
+    {
+        ManagedAgentVersions.Change(DataRoot, ManagedAgentCatalog.ClaudeCode, _ => new ManagedAgentVersions());
+        using var container = NewContainerHost("off");
+        AnswerClaude();
+
+        await RunToCloseAsync(Service(host: new RoutingRunHost(new FakeRunHost(), container)), Claude());
+
+        Assert.Contains(_api.Created, c => c.StartsWith("containers/ild-signin-", StringComparison.Ordinal));
     }
 
     [Fact]

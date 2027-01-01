@@ -96,7 +96,18 @@ public sealed partial class ManagedAgentService : IManagedAgentService
         // Read before the version and the failure after it, so an install ending in between is not reported as
         // neither under way, done nor failed.
         var installing = _installs?.IsInstalling(agent.Key) ?? false;
-        var installed = await _versions.SelectedAsync(agent, ct);
+        string? installed, heldBack, previous;
+        try
+        {
+            installed = await _versions.SelectedAsync(agent, ct);
+            heldBack = _versions.Held(agent);
+            previous = _versions.Previous(agent);
+        }
+        // What is selected is not known, so nothing is offered.
+        catch (InvalidOperationException ex)
+        {
+            return new ManagedAgentStatus(agent.Key, agent.DisplayName, agent.NpmPackage, null, null, false, ex.Message);
+        }
         var (latest, error) = await GetLatestVersionAsync(agent, ct);
 
         // Actionable whenever the latest version is known and either nothing is
@@ -106,7 +117,7 @@ public sealed partial class ManagedAgentService : IManagedAgentService
         var updateAvailable = latest is not null && (installed is null || IsNewer(latest, installed));
 
         // A hold left behind an installed version that has since moved past it no longer holds anything.
-        var held = _versions.Held(agent) is { } h && (installed is null || !IsNewer(installed, h)) ? h : null;
+        var held = heldBack is { } h && (installed is null || !IsNewer(installed, h)) ? h : null;
         var forecast = installed is not null ? _forecast?.Get(agent.Key) : null;
         // Nothing is promised that the installed version already has or that a hold rules out.
         if (forecast is { } due && (!IsNewer(due.Version, installed!) || (held is not null && !IsNewer(due.Version, held)))) forecast = null;
@@ -118,7 +129,7 @@ public sealed partial class ManagedAgentService : IManagedAgentService
             latest,
             updateAvailable,
             error,
-            _versions.Previous(agent),
+            previous,
             held,
             forecast?.Version,
             forecast?.After,
@@ -168,6 +179,7 @@ public sealed partial class ManagedAgentService : IManagedAgentService
                     $"{agent.DisplayName} would now roll back to {previous}, not {expectedPreviousVersion}; reload and try again.");
 
             await _versions.RollbackAsync(agent, ct);
+            _installs?.ClearFailure(agent.Key);
             _logger?.LogInformation("Rolled managed agent {Agent} back to {Version}", agent.Key, previous);
             return await GetStatusAsync(agent, ct);
         }

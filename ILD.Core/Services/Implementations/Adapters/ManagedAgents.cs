@@ -39,8 +39,8 @@ public sealed record AgentRelease(string ManifestUrl, string ArchiveEntry, strin
 /// The set of coding agents ILD manages. Pi, OpenCode, Claude Code, GitHub Copilot and
 /// Codex are each installed from an npm package; the Antigravity CLI is a binary downloaded
 /// from its release manifest. They are not baked
-/// into the image: installs land on <c>/data</c> and are launched from there, so
-/// a fresh deployment installs them once from Settings → Tools.
+/// into the image: under <c>dotnet run</c> ILD installs them on <c>/data</c> and launches them from there, and in
+/// containers and pods the toolchain store installs the versions ILD selects.
 /// </summary>
 public static class ManagedAgentCatalog
 {
@@ -121,26 +121,44 @@ public static class ManagedAgentInstall
             ? Path.Combine(versionDir, "node_modules", ".bin", agent.BinaryName)
             : Path.Combine(versionDir, "bin", agent.BinaryName);
 
-    /// <summary>The file a release install records its version and archive in, which the run toolchain store installs from.</summary>
+    /// <summary>The file ILD's own release install records its version and manifest address in.</summary>
     public static string ReleaseRecordIn(string versionDir) => Path.Combine(versionDir, "release.json");
 
     /// <summary>
     /// The version the install at <paramref name="versionDir"/> says it is, read from the package's own manifest (or a
-    /// release install's record), so it needs no process; null when it does not say.
+    /// release install's record), so it needs no process; null when it does not say. Throws when that cannot be read.
     /// </summary>
     public static string? VersionRecordedIn(string versionDir, ManagedAgent agent)
     {
+        var manifest = agent.NpmPackage is { } package
+            ? Path.Combine(versionDir, "node_modules", package, "package.json")
+            : ReleaseRecordIn(versionDir);
+        return ReadIfThere(manifest) is { } json ? Text(json, "version") : null;
+    }
+
+    /// <summary>The file's text, or null only when there is no such file: one that cannot be read throws.</summary>
+    internal static string? ReadIfThere(string path)
+    {
         try
         {
-            var manifest = agent.NpmPackage is { } package
-                ? Path.Combine(versionDir, "node_modules", package, "package.json")
-                : ReleaseRecordIn(versionDir);
-            return File.Exists(manifest) ? Text(File.ReadAllText(manifest), "version") : null;
+            return File.ReadAllText(path);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Replaces <paramref name="path"/> through a temp file and a single rename, so a reader
+    /// never sees a half-written file.
+    /// </summary>
+    internal static void WriteFileAtomically(string path, string contents)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var tmp = Path.Combine(Path.GetDirectoryName(path)!, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
+        File.WriteAllText(tmp, contents);
+        File.Move(tmp, path, overwrite: true);
     }
 
     /// <summary>The string property <paramref name="name"/> of a JSON object, or null when there is none or it is not JSON.</summary>

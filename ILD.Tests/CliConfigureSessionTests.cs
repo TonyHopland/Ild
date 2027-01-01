@@ -84,6 +84,42 @@ public sealed class CliConfigureSessionTests : IDisposable
         Assert.DoesNotContain(log.Entries, e => e.Text.Contains(secret, StringComparison.Ordinal) || e.Exception?.ToString().Contains(secret, StringComparison.Ordinal) == true);
     }
 
+    [Theory]
+    [InlineData(true, "isn't installed")]
+    [InlineData(false, "stopped after the check")]
+    public async Task Configuring_in_a_container_needs_a_version_of_ILDs_only_when_the_store_installs_it(bool fromStore, string refusal)
+    {
+        var adapter = new Mock<IAgentAdapter>();
+        adapter.Setup(a => a.NotSignedInMessageAsync(It.IsAny<AiProvider>(), It.IsAny<CancellationToken>())).ReturnsAsync("stopped after the check");
+        var registry = new Mock<IAgentAdapterRegistry>();
+        registry.Setup(r => r.ResolveForProvider(It.IsAny<AiProvider>())).Returns(() => adapter.Object);
+        var signIn = new Mock<ISignInTerminalHost>();
+        signIn.SetupGet(s => s.AgentsFromStore).Returns(fromStore);
+        var host = new LocalRunHost();
+        var service = new CliConfigureService(
+            new RecordingLogger<CliConfigureService>(), registry.Object, new CliReviewStore(), host,
+            new RunHostSelection(host, host, null, signIn.Object, null), new Mock<IModelGatewayRegistry>().Object, new Mock<IHttpClientFactory>().Object);
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "Copilot", Type = "copilot", Config = "{}" };
+        var (server, client) = WebSocketPair.Create();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TestLimits.Wait);
+
+        var running = service.RunAsync(server, new CliTarget(false, provider.Id), provider, 80, 24, limit.Token);
+        var text = new System.Text.StringBuilder();
+        var buffer = new byte[4096];
+        WebSocketReceiveResult received;
+        do
+        {
+            received = await client.ReceiveAsync(new ArraySegment<byte>(buffer), limit.Token);
+            text.Append(System.Text.Encoding.UTF8.GetString(buffer, 0, received.Count));
+        }
+        while (received.MessageType != WebSocketMessageType.Close);
+        await client.CloseAsync(WebSocketCloseStatus.NormalClosure, null, limit.Token);
+        await running;
+
+        Assert.Contains(refusal, text.ToString() + received.CloseStatusDescription);
+    }
+
     [Fact]
     public async Task A_last_read_that_takes_too_long_keeps_the_one_before_it()
     {

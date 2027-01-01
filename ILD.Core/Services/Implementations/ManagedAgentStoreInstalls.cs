@@ -19,12 +19,7 @@ public sealed partial class ManagedAgentService
         private void Change(ManagedAgent agent, Func<ManagedAgentVersions, ManagedAgentVersions> change)
             => ManagedAgentVersions.Change(owner._dataRoot, agent, change);
 
-        public Task<string?> SelectedAsync(ManagedAgent agent, CancellationToken ct)
-        {
-            var version = Read(agent).Selected;
-            // Below the oldest launchable version counts as not installed, so it gets replaced.
-            return Task.FromResult(version is not null && agent.MinimumVersion is { } minimum && IsNewer(minimum, version) ? null : version);
-        }
+        public Task<string?> SelectedAsync(ManagedAgent agent, CancellationToken ct) => Task.FromResult(Read(agent).Launchable(agent));
 
         public string? Previous(ManagedAgent agent) => Read(agent).Previous;
 
@@ -34,6 +29,8 @@ public sealed partial class ManagedAgentService
 
         public async Task InstallAsync(ManagedAgent agent, string version, CancellationToken ct)
         {
+            // Nothing is installed over a record that cannot be read.
+            Read(agent);
             var wanted = version;
             if (version == "latest")
             {

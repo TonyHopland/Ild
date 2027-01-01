@@ -416,7 +416,8 @@ internal sealed class ToolchainStore(
 
         // Not under _toolsGate: a download must not hold up a run that waits for its toolchains.
         var zone = new RunToolMount(RunToolZone.Agents);
-        var scope = InstallerScope(zone);
+        // A scope of its own, so that installs running side by side each name the hosts refused to them.
+        var scope = $"agent-{agent.Agent.Key}";
         await engine.PrepareZoneAsync(zone, ct);
         var arguments = RunToolStore.Arguments([], [agent]);
         var installer = new ToolInstaller(zone, null,
@@ -461,7 +462,7 @@ internal sealed class ToolchainStore(
         {
             IReadOnlyList<RunAgent> agents = settings.Enabled ? installed() : [];
             if (agents.Count == 0) return;
-            IReadOnlyList<string> arguments = [.. RunToolStore.Arguments([], agents), .. RunToolStore.KeptArguments(KeptAgents())];
+            IReadOnlyList<string> arguments = [.. RunToolStore.Arguments([], agents), .. KeptArguments() ?? []];
             var wanted = string.Join('\n', arguments);
             if (wanted == _agentsNotWarmed) return;
             try
@@ -481,13 +482,28 @@ internal sealed class ToolchainStore(
         }
     }
 
+    // Null when which versions ILD keeps cannot be read.
+    private IReadOnlyList<string>? KeptArguments()
+    {
+        try
+        {
+            return RunToolStore.KeptArguments(KeptAgents());
+        }
+        catch (InvalidOperationException ex)
+        {
+            logger?.LogWarning(ex, "Could not read which agent versions ILD keeps");
+            return null;
+        }
+    }
+
     private Task<RunToolEnvironment> AgentsZoneAsync(string label, IReadOnlyList<string> arguments, CancellationToken ct)
         => ZoneAsync(label, new RunToolMount(RunToolZone.Agents), RunToolStore.Root, arguments, true, null, ct);
 
     private async Task<RunToolEnvironment> ZoneAsync(
         string label, RunToolMount zone, string root, IReadOnlyList<string> arguments, bool ignoreScripts, RunToolEnvironment? toolchains, CancellationToken ct)
     {
-        var key = string.Join('\n', [zone.Zone.ToString(), zone.Id.ToString("N"), root, .. arguments]);
+        // The versions to keep change nothing a zone gives, so a run reuses what a warm-up got.
+        var key = string.Join('\n', [zone.Zone.ToString(), zone.Id.ToString("N"), root, .. arguments.Where(a => !RunToolStore.IsKeptArgument(a))]);
         if (Known(key, out var known)) return known;
 
         await _toolsGate.WaitAsync(ct);
@@ -667,17 +683,11 @@ internal sealed class ToolchainStore(
             }
         }
 
-        IReadOnlyList<string> kept;
-        try
-        {
-            kept = RunToolStore.KeptArguments(KeptAgents());
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            logger?.LogWarning(ex, "Could not read which agent versions ILD keeps");
-            kept = [];
-        }
-        await TryPruneAsync(new RunToolMount(RunToolZone.Agents), RunToolStore.Root, [.. RunToolStore.PruneArguments("", days), .. kept]);
+        // Without knowing what to keep, a prune could take the version a rollback returns to.
+        if (KeptArguments() is { } kept)
+            await TryPruneAsync(new RunToolMount(RunToolZone.Agents), RunToolStore.Root, [.. RunToolStore.PruneArguments("", days), .. kept]);
+        else
+            problems.Add("Could not read which agent versions ILD keeps, so the agents in the toolchain store were not cleaned up");
         await TryPruneAsync(new RunToolMount(RunToolZone.Toolchains), RunToolStore.ToolchainsRoot, RunToolStore.PruneArguments("", days));
 
         // A repository ILD has, a listed tool's installed version, or a zone a container or pod mounts, is never an orphan; where

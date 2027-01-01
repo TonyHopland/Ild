@@ -84,9 +84,11 @@ public sealed class ManagedAgentStoreTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => _service.RollbackAsync(_agent.Key, ct: _ct));
         Assert.Equal(new ManagedAgentVersions("2.0.0", "1.0.0"), Record());
 
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.UpdateAsync(_agent.Key, _ct));
         _store.Failure = null;
         var status = await _service.RollbackAsync(_agent.Key, ct: _ct);
 
+        Assert.Null(status.InstallError);
         Assert.Equal(("1.0.0", true), _store.Asked[^1]);
         Assert.Equal(("1.0.0", null, "2.0.0"), (status.InstalledVersion, status.PreviousVersion, status.HeldVersion));
         Assert.Equal(AutoUpdateResult.HeldBack, await _service.AutoUpdateAsync(_agent.Key, "2.0.0", _ct));
@@ -130,6 +132,42 @@ public sealed class ManagedAgentStoreTests : IDisposable
         var status = await Service().GetStatusAsync(_agent, _ct);
         Assert.Equal(("1.1.0", "1.0.0", "1.2.0"), (status.InstalledVersion, status.PreviousVersion, status.HeldVersion));
         Assert.Empty(_store.Asked);
+    }
+
+    // A folder where a file should be cannot be read, whoever the tests run as.
+    [Theory]
+    [InlineData("old install")]
+    [InlineData("record")]
+    [InlineData("corrupt record")]
+    public async Task Versions_that_cannot_be_read_are_not_taken_for_none_nothing_is_installed_and_nothing_removed(string unreadable)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var versionDir = ManagedAgentInstall.VersionDir(_dataRoot, _agent, id);
+        Directory.CreateDirectory(Path.Combine(versionDir, "node_modules", _agent.NpmPackage!, "package.json"));
+        File.WriteAllText(ManagedAgentInstall.PointerFile(_dataRoot, _agent), id);
+        if (unreadable == "record") Directory.CreateDirectory(ManagedAgentVersions.FileOf(_dataRoot, _agent));
+        if (unreadable == "corrupt record") File.WriteAllText(ManagedAgentVersions.FileOf(_dataRoot, _agent), "{");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.EnsureInstalledAsync(_agent.Key, _ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.UpdateAsync(_agent.Key, _ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.RemoveOldVersionsWhenIdleAsync(_agent.Key, _ct));
+
+        Assert.Contains("cannot read", (await _service.GetStatusAsync(_agent, _ct)).Error);
+        Assert.Empty(_store.Asked);
+        Assert.True(Directory.Exists(versionDir));
+    }
+
+    [Fact]
+    public async Task An_old_install_that_does_not_say_its_version_is_kept()
+    {
+        var id = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(ManagedAgentInstall.VersionDir(_dataRoot, _agent, id));
+        File.WriteAllText(ManagedAgentInstall.PointerFile(_dataRoot, _agent), id);
+
+        await _service.RemoveOldVersionsWhenIdleAsync(_agent.Key, _ct);
+
+        Assert.True(Directory.Exists(ManagedAgentInstall.VersionDir(_dataRoot, _agent, id)));
+        Assert.False(File.Exists(ManagedAgentVersions.FileOf(_dataRoot, _agent)));
     }
 
     [Fact]

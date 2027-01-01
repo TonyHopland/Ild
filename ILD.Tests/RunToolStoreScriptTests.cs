@@ -234,11 +234,11 @@ public sealed class RunToolStoreScriptTests : IDisposable
     }
 
     [Theory]
-    [InlineData("update", "1.5.16", false)]
-    [InlineData("exact", "1.5.16", false)]
-    [InlineData("update", "1.6.0", true)]
-    [InlineData("exact", "1.6.0", false)]
-    public void An_update_or_rollback_does_not_settle_for_another_release(string install, string offered, bool succeeds)
+    [InlineData("update", "1.5.16", "the agy release manifest for linux_amd64 is incomplete")]
+    [InlineData("exact", "1.5.16", "the agy release manifest for linux_amd64 is incomplete")]
+    [InlineData("update", "1.6.0", null)]
+    [InlineData("exact", "1.6.0", "agy 1.5.16 cannot be installed: the release server offers only 1.6.0")]
+    public void An_update_or_rollback_does_not_settle_for_another_release(string install, string offered, string? refusal)
     {
         var archive = ReleaseArchive("antigravity", ManagedAgentReleaseTests.AgentScript);
         ServeRelease(archive, "1.5.0");
@@ -250,7 +250,16 @@ public sealed class RunToolStoreScriptTests : IDisposable
 
         var result = Run("release=" + Release("1.5.16"));
 
-        Assert.True(succeeds == (result.ExitCode == 0), result.StdErr);
+        if (refusal is null)
+        {
+            Assert.True(result.ExitCode == 0, result.StdErr);
+            Assert.Equal("1.6.0", JsonNode.Parse(result.StdOut.Trim())!["version"]!.GetValue<string>());
+        }
+        else
+        {
+            Assert.NotEqual(0, result.ExitCode);
+            Assert.Contains(refusal, result.StdErr);
+        }
     }
 
     // -- A release agent: the run host reads the manifest for its own platform --------------------------------------------

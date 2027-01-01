@@ -30,7 +30,7 @@ public sealed partial class ManagedAgentService
             // left for the next swap's cleanup rather than deleted under it.
             var currentId = ManagedAgentInstall.CurrentVersionId(owner._dataRoot, agent);
             if (currentId is not null && InstalledVersionIn(agent, currentId) is { } rolledBackFrom)
-                WriteFileAtomically(ManagedAgentInstall.HeldFile(owner._dataRoot, agent), JsonSerializer.Serialize(new HeldMarker(rolledBackFrom)));
+                ManagedAgentInstall.WriteFileAtomically(ManagedAgentInstall.HeldFile(owner._dataRoot, agent), JsonSerializer.Serialize(new HeldMarker(rolledBackFrom)));
 
             SwapActiveVersion(agent, previous.VersionId);
             TryDeleteFile(ManagedAgentInstall.PreviousFile(owner._dataRoot, agent));
@@ -88,7 +88,16 @@ public sealed partial class ManagedAgentService
                 : null;
 
         private string? InstalledVersionIn(ManagedAgent agent, string versionId)
-            => ParseVersion(ManagedAgentInstall.VersionRecordedIn(ManagedAgentInstall.VersionDir(owner._dataRoot, agent, versionId), agent));
+        {
+            try
+            {
+                return ParseVersion(ManagedAgentInstall.VersionRecordedIn(ManagedAgentInstall.VersionDir(owner._dataRoot, agent, versionId), agent));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
 
         /// <summary>
         /// Names the install that was active before a swap as the one a rollback returns to (and the
@@ -106,7 +115,7 @@ public sealed partial class ManagedAgentService
                 return;
             }
 
-            WriteFileAtomically(markerPath, JsonSerializer.Serialize(new PreviousMarker(previousVersionId)));
+            ManagedAgentInstall.WriteFileAtomically(markerPath, JsonSerializer.Serialize(new PreviousMarker(previousVersionId)));
         }
 
         /// <summary>
@@ -226,19 +235,7 @@ public sealed partial class ManagedAgentService
         /// not at all, so a reader never sees a half-written pointer.
         /// </summary>
         private void SwapActiveVersion(ManagedAgent agent, string versionId)
-            => WriteFileAtomically(ManagedAgentInstall.PointerFile(owner._dataRoot, agent), versionId);
-
-        /// <summary>
-        /// Replaces <paramref name="path"/> through a temp file and a single rename, so a reader
-        /// never sees a half-written file.
-        /// </summary>
-        private static void WriteFileAtomically(string path, string contents)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var tmp = Path.Combine(Path.GetDirectoryName(path)!, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}.tmp");
-            File.WriteAllText(tmp, contents);
-            File.Move(tmp, path, overwrite: true);
-        }
+            => ManagedAgentInstall.WriteFileAtomically(ManagedAgentInstall.PointerFile(owner._dataRoot, agent), versionId);
 
         /// <summary>
         /// Deletes every install but the active one and the one a rollback would return to, while no

@@ -254,6 +254,9 @@ public static class RunToolStore
     public static IReadOnlyList<string> KeptArguments(IReadOnlyList<(string Key, string Version)> agents)
         => [.. agents.Select(a => $"used={a.Key}|{a.Version}")];
 
+    /// <summary>Whether <paramref name="argument"/> is one of <see cref="KeptArguments"/>.</summary>
+    public static bool IsKeptArgument(string argument) => argument.StartsWith("used=", StringComparison.Ordinal);
+
     /// <summary>What a prune said: what it removed, the repositories' zones it left (the <c>zones</c> mode), and what it noted about itself.</summary>
     public sealed record PruneOutput(IReadOnlyList<Pruned> Removed, IReadOnlyList<Guid> Present, IReadOnlyList<string> Notes, IReadOnlySet<Guid>? Listed = null);
 
@@ -675,7 +678,7 @@ public static class RunToolStore
         # --version with a version. The first call that fails says why.
         check_agent() {
           local wrap="$1" out status=0
-          out="$(cd /tmp && timeout -k 5 "${ILD_AGENT_CHECK_SECONDS:-60}" "$wrap" --version 2>&1 9>&-)" || status=$?
+          out="$(cd /tmp && timeout -k 5 60 "$wrap" --version 2>&1 9>&-)" || status=$?
           if [ "$status" -eq 0 ] && [[ "$out" =~ [0-9]+\.[0-9]+\.[0-9]+ ]]; then return 0; fi
           echo "ild: '${wrap##*/} --version' does not start (exit $status): $(printf '%s' "$out" | tail -n 5)" >&2
           return 1

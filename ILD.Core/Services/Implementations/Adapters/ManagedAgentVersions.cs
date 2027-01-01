@@ -22,23 +22,19 @@ public sealed partial record ManagedAgentVersions(string? Selected = null, strin
     /// <summary>Whether <paramref name="version"/> is a version number, which is all a record may name: it becomes a folder in the store.</summary>
     public static bool IsVersion(string? version) => version is not null && Exact().IsMatch(version);
 
-    /// <summary>The record of <paramref name="agent"/>; empty when there is none or it cannot be read just now.</summary>
+    /// <summary><see cref="Selected"/>, unless it is older than ILD can launch: that one counts as not installed, so it gets replaced.</summary>
+    public string? Launchable(ManagedAgent agent)
+        => Selected is not null && agent.MinimumVersion is { } minimum && ManagedAgentService.IsNewer(minimum, Selected) ? null : Selected;
+
+    /// <summary>The record of <paramref name="agent"/>; empty when there is none.</summary>
+    /// <exception cref="InvalidOperationException">It cannot be read, which is not the same as there being none.</exception>
     public static ManagedAgentVersions Read(string dataRoot, ManagedAgent agent)
     {
-        lock (Gate)
-        {
-            try
-            {
-                return Load(dataRoot, agent);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return new();
-            }
-        }
+        lock (Gate) return Load(dataRoot, agent);
     }
 
     /// <summary>Replaces the record with what <paramref name="change"/> makes of it.</summary>
+    /// <exception cref="InvalidOperationException">The record cannot be read, so it is left as it is.</exception>
     public static void Change(string dataRoot, ManagedAgent agent, Func<ManagedAgentVersions, ManagedAgentVersions> change)
     {
         lock (Gate)
@@ -52,15 +48,15 @@ public sealed partial record ManagedAgentVersions(string? Selected = null, strin
     private static ManagedAgentVersions Load(string dataRoot, ManagedAgent agent)
     {
         var file = FileOf(dataRoot, agent);
-        if (!File.Exists(file)) return TakeOver(dataRoot, agent);
         try
         {
-            var saved = JsonSerializer.Deserialize<ManagedAgentVersions>(File.ReadAllText(file)) ?? new();
+            if (ManagedAgentInstall.ReadIfThere(file) is not { } json) return TakeOver(dataRoot, agent);
+            var saved = JsonSerializer.Deserialize<ManagedAgentVersions>(json) ?? new();
             return new(Valid(saved.Selected), Valid(saved.Previous), Valid(saved.Held), saved.ManifestUrl);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return new();
+            throw new InvalidOperationException($"ILD cannot read which versions of {agent.DisplayName} it selected ({file}): {ex.Message}", ex);
         }
     }
 
@@ -69,25 +65,27 @@ public sealed partial record ManagedAgentVersions(string? Selected = null, strin
     // From the installs ILD made itself: the active one, the one a rollback returned to and the held version.
     private static ManagedAgentVersions TakeOver(string dataRoot, ManagedAgent agent)
     {
-        var pointer = ManagedAgentInstall.PointerFile(dataRoot, agent);
-        var heldFile = ManagedAgentInstall.HeldFile(dataRoot, agent);
-        if (!File.Exists(pointer) && !File.Exists(heldFile)) return new();
+        var pointer = ManagedAgentInstall.ReadIfThere(ManagedAgentInstall.PointerFile(dataRoot, agent))?.Trim();
+        var heldMarker = ManagedAgentInstall.ReadIfThere(ManagedAgentInstall.HeldFile(dataRoot, agent));
+        if (pointer is null && heldMarker is null) return new();
 
         // The ids are checked as plain folder names before they become paths.
         string? Folder(string? id) => id is { Length: > 0 } && id is not "." and not ".." && Path.GetFileName(id) == id
             ? ManagedAgentInstall.VersionDir(dataRoot, agent, id)
             : null;
-        var current = Folder(File.Exists(pointer) ? File.ReadAllText(pointer).Trim() : null);
-        var previousMarker = ManagedAgentInstall.PreviousFile(dataRoot, agent);
-        var previous = Folder(File.Exists(previousMarker) ? ManagedAgentInstall.Text(File.ReadAllText(previousMarker), "VersionId") : null);
+        var current = Folder(pointer);
+        var previousMarker = ManagedAgentInstall.ReadIfThere(ManagedAgentInstall.PreviousFile(dataRoot, agent));
+        var previous = Folder(previousMarker is null ? null : ManagedAgentInstall.Text(previousMarker, "VersionId"));
 
         var selected = current is null ? null : Valid(ManagedAgentInstall.VersionRecordedIn(current, agent));
         var before = previous is null ? null : Valid(ManagedAgentInstall.VersionRecordedIn(previous, agent));
-        var held = File.Exists(heldFile) ? Valid(ManagedAgentInstall.Text(File.ReadAllText(heldFile), "Version")) : null;
-        var manifestUrl = current is not null && agent.Release is not null && File.Exists(ManagedAgentInstall.ReleaseRecordIn(current))
-            ? ManagedAgentInstall.Text(File.ReadAllText(ManagedAgentInstall.ReleaseRecordIn(current)), "manifestUrl")
+        var held = heldMarker is null ? null : Valid(ManagedAgentInstall.Text(heldMarker, "Version"));
+        var manifestUrl = current is not null && agent.Release is not null && ManagedAgentInstall.ReadIfThere(ManagedAgentInstall.ReleaseRecordIn(current)) is { } release
+            ? ManagedAgentInstall.Text(release, "manifestUrl")
             : null;
         var record = new ManagedAgentVersions(selected, before == selected ? null : before, held, manifestUrl);
+        // An install that does not say its version is kept: a saved record has ILD's old installs deleted.
+        if (!string.IsNullOrEmpty(pointer) && selected is null) return record;
         try
         {
             Write(dataRoot, agent, record);
@@ -98,13 +96,7 @@ public sealed partial record ManagedAgentVersions(string? Selected = null, strin
     }
 
     private static void Write(string dataRoot, ManagedAgent agent, ManagedAgentVersions record)
-    {
-        var file = FileOf(dataRoot, agent);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        var temporary = $"{file}.{Guid.NewGuid():N}.tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(record));
-        File.Move(temporary, file, overwrite: true);
-    }
+        => ManagedAgentInstall.WriteFileAtomically(FileOf(dataRoot, agent), JsonSerializer.Serialize(record));
 
     [GeneratedRegex(@"^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$")]
     private static partial Regex Exact();

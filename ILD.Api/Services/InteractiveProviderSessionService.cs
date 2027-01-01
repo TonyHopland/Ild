@@ -7,6 +7,7 @@ using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Stores.Interfaces;
 using ILD.Core.Services.RunHosts;
+using ILD.Core.Services.RunHosts.Tools;
 using ILD.Core.Services.RunHosts.Local;
 using Porta.Pty;
 
@@ -168,7 +169,7 @@ public sealed class InteractiveProviderSessionService
 
         var managed = ManagedAgentCatalog.Find(provider.Type);
         if (managed is not null && signIn.AgentsFromStore
-            && ManagedAgentVersions.Read(DataRoot, managed).Selected is null)
+            && RunAgent.Installed(DataRoot).All(a => a.Agent.Key != managed.Key))
         {
             await PtyWebSocketBridge.SendErrorAndCloseAsync(socket, BuildUnavailableMessage(provider, binaryPath), cancellationToken);
             return;

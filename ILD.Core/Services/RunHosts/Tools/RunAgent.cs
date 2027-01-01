@@ -20,9 +20,11 @@ public sealed record RunAgent(ManagedAgent Agent, string Version, string? Releas
         var agents = new List<RunAgent>();
         foreach (var agent in ManagedAgentCatalog.All)
         {
-            var record = ManagedAgentVersions.Read(dataRoot, agent);
-            if (record.Selected is not { } version) continue;
-            if (agent.MinimumVersion is { } minimum && ManagedAgentService.IsNewer(minimum, version)) continue;
+            ManagedAgentVersions record;
+            // One agent's unreadable record does not keep the others from runs; Settings → Tools shows why.
+            try { record = ManagedAgentVersions.Read(dataRoot, agent); }
+            catch (InvalidOperationException) { continue; }
+            if (record.Launchable(agent) is not { } version) continue;
             if (agent.NpmPackage is not null)
                 agents.Add(new RunAgent(agent, version));
             else if (record.ManifestUrl is { } url && url.StartsWith("https://", StringComparison.Ordinal))
@@ -54,6 +56,6 @@ public sealed record RunAgent(ManagedAgent Agent, string Version, string? Releas
             ManagedAgentVersions.Change(dataRoot, agent.Agent, record => record.Selected == agent.Version ? record with { Selected = version } : record);
         }
         // The run has its agent; the next install reports the version again.
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { }
     }
 }

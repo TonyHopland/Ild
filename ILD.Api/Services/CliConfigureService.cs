@@ -10,6 +10,7 @@ using ILD.Core.Services.Implementations.ModelGateway;
 using ILD.Core.Services.Implementations.Network;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
+using ILD.Core.Services.RunHosts.Tools;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -84,7 +85,7 @@ public sealed class CliConfigureService(
         }
         else if (config.BinaryPath is not null)
             throw new AgentTerminalRefusedException(LaunchRefusal.CustomCliPath(provider.Name));
-        else if (managed is not null && signIn.AgentsFromStore && ManagedAgentVersions.Read(ManagedAgentInstall.ResolveDataRoot(), managed).Selected is null)
+        else if (managed is not null && signIn.AgentsFromStore && RunAgent.Installed(ManagedAgentInstall.ResolveDataRoot()).All(a => a.Agent.Key != managed.Key))
             throw new AgentTerminalRefusedException(InteractiveProviderSessionService.BuildUnavailableMessage(provider, binary));
 
         var (extraArgs, argsError) = ExtraCliArgs.Tokenize(config.ExtraArgs);
