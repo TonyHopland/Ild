@@ -8,7 +8,7 @@ import { WorkItem, WorkItemStatus } from "../../types";
 import * as signalRHook from "../../hooks/useSignalR";
 import * as authServices from "../../services/auth";
 import { requestService } from "../../services/requests";
-import { stageParkedNode } from "../../test-support.parkedNode";
+import { parkedRun, stageParkedNode } from "../../test-support.parkedNode";
 import { WorkItemHubProvider } from "../../hooks/useWorkItemHub";
 
 beforeEach(stubRunChecks);
@@ -89,20 +89,16 @@ function mockServices() {
 }
 
 async function renderDialog(props: Partial<React.ComponentProps<typeof WorkItemModalV2>> = {}) {
-  render(
+  const dialog = (workItem: WorkItem) => (
     <MemoryRouter>
-      <WorkItemModalV2
-        workItem={makeParkedWorkItem()}
-        onClose={vi.fn()}
-        onSave={vi.fn()}
-        {...props}
-      />
-    </MemoryRouter>,
-    { wrapper: WorkItemHubProvider },
+      <WorkItemModalV2 workItem={workItem} onClose={vi.fn()} onSave={vi.fn()} {...props} />
+    </MemoryRouter>
   );
+  const view = render(dialog(makeParkedWorkItem()), { wrapper: WorkItemHubProvider });
   await act(async () => {
     await Promise.resolve();
   });
+  return { show: (workItem: WorkItem) => view.rerender(dialog(workItem)) };
 }
 
 const feedback = () => document.querySelector(".wiv2-feedback") as HTMLElement;
@@ -136,7 +132,7 @@ describe("an answer that has been submitted", () => {
     // still showing a run that is waiting for input.
     const refreshed = deferred<WorkItem>();
     vi.spyOn(authServices.workItemService, "getById").mockReturnValue(refreshed.promise);
-    await renderDialog();
+    const { show } = await renderDialog();
     await dialogReady();
 
     const approve = screen.getByRole("button", { name: "Approve" });
@@ -173,7 +169,20 @@ describe("an answer that has been submitted", () => {
       refreshed.resolve(makeParkedWorkItem());
       await Promise.resolve();
     });
-    await waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(false));
+    // The run still reads as waiting at the visit just answered.
+    expect((approve as HTMLButtonElement).disabled).toBe(true);
+
+    vi.mocked(authServices.loopRunService.getById).mockResolvedValue(
+      parkedRun("n-parked", { waitingRunNodeId: "exec-again" }),
+    );
+    await act(async () => {
+      show(makeParkedWorkItem());
+    });
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
     expect(answer).toHaveBeenCalledTimes(1);
   });
 });

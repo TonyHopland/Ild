@@ -595,7 +595,7 @@ export function FeedbackBanner({
   const isPr = feedback.reason === FEEDBACK_REASON.PrAwaitingMerge;
   const answering = feedback.runId;
   const asked = run?.waitingRunNodeId ?? undefined;
-  const reply = detail.replyFor(answering);
+  const reply = detail.replyFor(answering, asked);
   const busy = reply.loading || held || (isPr && detail.mergeLoading);
   // Answers are offered once the run has been read to be waiting for one, and
   // the parked node's outputs are known.

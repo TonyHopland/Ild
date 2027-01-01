@@ -135,7 +135,10 @@ function ParkedDetail({
   const prompt = useFeedbackPrompt(item);
   // The item with its run, outputs and prompt as they stood when its read last settled. They stay on
   // screen while the item is read again, so the text box is replaced only when the run turns out to ask something else.
-  const read = detail.feedbackOutputs.status !== "loading" && (view.run !== null || !runId);
+  const read =
+    detail.feedbackOutputs.status !== "loading" &&
+    detail.outputsAreCurrent &&
+    (view.run !== null || !runId);
   // The run on screen may be older than the item: the answers are held until it is read again, or
   // text typed would go to the question before. A refresh that leaves the run where it was holds nothing.
   const asOf = JSON.stringify([item.currentLoopRunId, item.updatedAt, item.statusReasonAt]);

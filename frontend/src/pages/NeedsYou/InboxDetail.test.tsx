@@ -8,6 +8,7 @@ import { WorkItemStatus, type WorkItem } from "../../types";
 // The detail's own hooks read the server: stood in for, with what they have read set by each test.
 const server = vi.hoisted(() => ({
   outputs: "ready" as "loading" | "ready" | "error",
+  current: true,
   run: null as object | null,
   reads: 0,
 }));
@@ -22,6 +23,7 @@ vi.mock("../../components/workitem-v2/useWorkItemDetail", async () => {
         templates: [],
         runLock: { settledOf: () => 0 },
         feedbackOutputs: { status: server.outputs },
+        outputsAreCurrent: server.current,
       };
     },
   };
@@ -70,6 +72,7 @@ const detailOf = (shown: WorkItem) => (
 
 beforeEach(() => {
   server.outputs = "ready";
+  server.current = true;
   server.run = RUN;
   server.reads = 0;
   vi.useFakeTimers();
@@ -122,6 +125,15 @@ describe("the parked detail's answers", () => {
     view.rerender(detailOf(moved));
     expect(field()).toBe(typed);
     expect(typed.dataset.held).toBe("false");
+  });
+
+  test("are held while only the item's time moved, though its outputs are still offered", () => {
+    const view = render(detailOf(item));
+
+    server.current = false;
+    view.rerender(detailOf({ ...item, updatedAt: "2026-10-01T08:04:00Z" }));
+
+    expect(field()!.dataset.held).toBe("true");
   });
 
   test("get a new box when the run turns out to ask another question", () => {

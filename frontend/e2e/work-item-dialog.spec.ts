@@ -1,8 +1,9 @@
 import { graph, visits, runOf, workItem } from "../src/test-fixtures/runs";
 import { makeRequest } from "../src/test-support.requests";
 import { EdgeType, LoopRunNodeStatus, LoopRunStatus, NodeType, WorkItemStatus } from "../src/types";
-import type { Locator } from "playwright/test";
-import { expect, test } from "./support/app";
+import type { Locator, Page } from "playwright/test";
+import { expect, test, type FakeServer } from "./support/app";
+import { ask } from "./support/ask";
 import {
   box,
   expectClearOfChat,
@@ -181,6 +182,96 @@ test.describe("work item dialog, Overview", () => {
       await expectNoSidewaysScroll(page, dialog);
     },
   );
+});
+
+test.describe("work item dialog, answers while the item is read again", () => {
+  const claimSeenAt = (minute: number) => ({
+    isMine: true,
+    lapsed: null,
+    holder: {
+      name: "Example ILD",
+      url: null,
+      lastSeenAt: `2026-06-01T10:0${minute}:00Z`,
+      expiresAt: `2026-06-01T10:1${minute}:00Z`,
+    },
+  });
+  const frames = (page: Page) =>
+    page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+
+  /** Opens the dialog and notes, on every frame from then on, how many answers it shows and holds. */
+  async function watchAnswers(server: FakeServer, page: Page) {
+    ask(
+      server,
+      workItem({
+        status: WorkItemStatus.HumanFeedback,
+        humanFeedbackReason: "Human Input Needed",
+        claim: claimSeenAt(0),
+      }),
+    );
+    await page.goto("/taskboard/wi-1");
+    const dialog = page.getByRole("dialog", { name: "Work item details" });
+    const answers = dialog.getByRole("button", { name: /^(Approve|Reject)$/ });
+    await expect(answers).toHaveCount(2);
+    const seen = await dialog.evaluateHandle((root) => {
+      const seen: string[] = [];
+      const note = () => {
+        const buttons = [...root.querySelectorAll<HTMLButtonElement>(".wiv2-feedback button")];
+        seen.push(`${buttons.length} shown, ${buttons.filter((b) => b.disabled).length} held`);
+        requestAnimationFrame(note);
+      };
+      note();
+      return seen;
+    });
+    return { answers, seen: async () => [...new Set(await seen.jsonValue())] };
+  }
+
+  /** Holds back the next reads of the run: resolves once one is asked for, and lets them go. */
+  function holdRunRead(server: FakeServer) {
+    let asked!: () => void;
+    let release!: () => void;
+    const wanted = new Promise<void>((resolve) => (asked = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    server.on("GET", "/loopruns/*", async () => {
+      asked();
+      await released;
+      return server.runs[0];
+    });
+    return { wanted, release };
+  }
+
+  test("they stay while only the claim's times have changed", async ({ server, page }) => {
+    const { seen } = await watchAnswers(server, page);
+    const read = holdRunRead(server);
+
+    server.items[0] = { ...server.items[0], claim: claimSeenAt(1) };
+    server.push("work-item", "WorkItemRunProgressed", { workItemId: "wi-1" });
+    await read.wanted;
+    await frames(page);
+    read.release();
+    await frames(page);
+
+    expect(await seen()).toEqual(["2 shown, 0 held"]);
+  });
+
+  test("a pressed one stays held until the run asks again", async ({ server, page }) => {
+    const { answers, seen } = await watchAnswers(server, page);
+    const read = holdRunRead(server);
+
+    await answers.filter({ hasText: "Approve" }).click();
+    await read.wanted;
+    await frames(page);
+    read.release();
+    await frames(page);
+
+    for (const answer of await answers.all()) await expect(answer).toBeDisabled();
+    expect(await seen()).toEqual(["2 shown, 0 held", "2 shown, 2 held"]);
+
+    server.runs[0] = { ...server.runs[0], waitingRunNodeId: "exec-review-2" };
+    server.push("work-item", "WorkItemRunProgressed", { workItemId: "wi-1" });
+    for (const answer of await answers.all()) await expect(answer).toBeEnabled();
+  });
 });
 
 test(
