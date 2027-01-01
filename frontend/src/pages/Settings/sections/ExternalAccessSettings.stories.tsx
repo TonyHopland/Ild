@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, userEvent, within } from "storybook/test";
+import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
 import ExternalAccessSettings from "./ExternalAccessSettings";
 import "../Settings.css";
 import { externalGrantService } from "../../../services/externalGrants";
@@ -84,5 +84,20 @@ export const OnAPhone: Story = {
       badge.getBoundingClientRect().bottom,
     );
     await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  },
+};
+
+/** Why an action failed stays above the page until dismissed. */
+export const ActionFailed: Story = {
+  beforeEach: () => {
+    spyOn(externalGrantService, "revokeAll").mockRejectedValue(new Error("The server said no."));
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const revokeAll = await canvas.findByRole("button", { name: "Revoke all" });
+    await waitFor(() => expect(revokeAll).toBeEnabled());
+    await userEvent.click(revokeAll);
+    await expect(await canvas.findByRole("alert")).toHaveTextContent("The server said no.");
+    await expect(canvas.getByRole("button", { name: "Dismiss" })).toBeVisible();
   },
 };

@@ -168,8 +168,10 @@ public static class ServiceCollectionExtensions
             var selection = sp.GetRequiredService<RunHostSelection>();
             return new InteractiveProviderSessionService(
                 sp.GetRequiredService<ILogger<InteractiveProviderSessionService>>(), sp.GetService<IEgressPolicy>(), sp.GetService<IManagedAgentUsage>(), sp.GetService<IServiceScopeFactory>(),
-                selection.Host, selection.SignIn, selection.LocalTerminalCommands);
+                selection.Host, selection.SignIn, selection.LocalTerminalCommands,
+                sp.GetRequiredService<SignInTerminalHolds>(), sp.GetRequiredService<IMaintenanceState>());
         });
+        services.AddSingleton<SignInTerminalHolds>();
         services.AddSingleton<CliReviewStore>(_ => new CliReviewStore());
         services.AddSingleton<CliConfigureService>();
         // Before GracefulRunDrainService, so it stops after the drain has parked the runs.

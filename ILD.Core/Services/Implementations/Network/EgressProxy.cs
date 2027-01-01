@@ -256,7 +256,7 @@ public sealed class EgressProxy : BackgroundService
                         return;
                     }
                     var handOff = ParseRequest(head.Value, request.Host)! with { Port = webPort };
-                    await RelayAsync(stream, handOff, [IPAddress.Loopback], head.Value, null, stoppingToken).ConfigureAwait(false);
+                    await RelayAsync(stream, handOff, [IPAddress.Loopback], head.Value, null, stoppingToken, underPolicy: false).ConfigureAwait(false);
                     return;
                 }
 
@@ -315,7 +315,7 @@ public sealed class EgressProxy : BackgroundService
         }
     }
 
-    private async Task RelayAsync(NetworkStream client, ProxyRequest request, IPAddress[] addresses, ArraySegment<byte> head, ConnectTunnelInspector? inspector, CancellationToken stoppingToken)
+    private async Task RelayAsync(NetworkStream client, ProxyRequest request, IPAddress[] addresses, ArraySegment<byte> head, ConnectTunnelInspector? inspector, CancellationToken stoppingToken, bool underPolicy = true)
     {
         TcpClient upstream;
         try
@@ -338,7 +338,8 @@ public sealed class EgressProxy : BackgroundService
                 exchange is null ? null : exchange.CopyResponseAsync,
                 request.Installer,
                 owner: request.Owner,
-                handle: inspector?.Tunnel).ConfigureAwait(false);
+                handle: inspector?.Tunnel,
+                underPolicy: underPolicy).ConfigureAwait(false);
         }
         finally
         {

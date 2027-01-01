@@ -117,6 +117,21 @@ public sealed class ManagedAgentRollbackTests : IDisposable
     }
 
     [Fact]
+    public async Task An_auto_update_planned_before_a_rollback_does_not_install_the_version_rolled_back_from()
+    {
+        await InstallAsync("1.0.0", "2.0.0");
+        await _service.RollbackAsync(_agent.Key, ct: _ct);
+        var active = Active();
+
+        Assert.Equal(AutoUpdateResult.HeldBack, await _service.AutoUpdateAsync(_agent.Key, "2.0.0", _ct));
+
+        Assert.Equal(active, Active());
+        Assert.Equal("2.0.0", (await StatusAsync()).HeldVersion);
+
+        await InstallAsync("2.0.1");
+    }
+
+    [Fact]
     public async Task Rollback_for_a_version_that_is_no_longer_the_previous_one_is_refused_and_changes_nothing()
     {
         await InstallAsync("1.0.0", "2.0.0");

@@ -27,6 +27,8 @@ public sealed class InteractiveProviderSessionService
     private readonly IRunShells _host;
     private readonly ISignInTerminalHost? _signIn;
     private readonly ILocalTerminalCommands _terminalCommands;
+    private readonly SignInTerminalHolds _holds;
+    private readonly IMaintenanceState _maintenance;
 
     public InteractiveProviderSessionService(
         ILogger<InteractiveProviderSessionService> logger,
@@ -35,8 +37,12 @@ public sealed class InteractiveProviderSessionService
         IServiceScopeFactory? scopes = null,
         IRunShells? host = null,
         ISignInTerminalHost? signIn = null,
-        ILocalTerminalCommands? terminalCommands = null)
+        ILocalTerminalCommands? terminalCommands = null,
+        SignInTerminalHolds? holds = null,
+        IMaintenanceState? maintenance = null)
     {
+        _holds = holds ?? new SignInTerminalHolds();
+        _maintenance = maintenance ?? MaintenanceState.Never;
         _host = host ?? LocalRunHost.Shared;
         _signIn = signIn;
         _terminalCommands = terminalCommands ?? LocalRunHost.Shared;
@@ -59,6 +65,14 @@ public sealed class InteractiveProviderSessionService
         int initialRows,
         CancellationToken cancellationToken)
     {
+        // Held until the logins are kept. A restore raises its flag first and then looks for open terminals.
+        using var hold = _holds.Open();
+        if (_maintenance.IsActive)
+        {
+            await PtyWebSocketBridge.RefuseAsync(socket, "ILD is under maintenance. Try again later.", cancellationToken);
+            return;
+        }
+
         // Taken before the launch command is resolved, so an update cannot swap the
         // install between resolving the path and starting the process.
         using var lease = _usage?.Acquire(provider.Type);

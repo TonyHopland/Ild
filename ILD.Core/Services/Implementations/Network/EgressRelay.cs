@@ -47,6 +47,9 @@ public sealed class EgressRelay
     /// The pair is registered against <paramref name="host"/> before
     /// <paramref name="onOpen"/> tells either side anything, so a host blacklisted
     /// from here on is re-judged rather than keeping a live relay nothing can see.
+    /// It is judged once more as soon as it is registered, for a block saved while the
+    /// caller was resolving and dialling; <paramref name="underPolicy"/> is false for a
+    /// destination no network policy applies to.
     /// <paramref name="onOpen"/> runs on the relay's own token so that a reset in
     /// that window closes the connection rather than completing a handshake the
     /// policy has already withdrawn.
@@ -74,7 +77,8 @@ public sealed class EgressRelay
         Func<NetworkStream, NetworkStream, CancellationToken, Action, Task>? copyResponse = null,
         string? installer = null,
         LogOwner owner = default,
-        TunnelHandle? handle = null)
+        TunnelHandle? handle = null,
+        bool underPolicy = true)
     {
         var id = Interlocked.Increment(ref _nextTunnelId);
         using var tunnel = new Tunnel(host, port, aiProviderId, installer, owner, _idleTimeout, _time, stoppingToken);
@@ -82,6 +86,13 @@ public sealed class EgressRelay
         handle?.Bind(name => { tunnel.Named = name; _ = ResetIfBlockedAsync(tunnel); }, tunnel.Reset);
         try
         {
+            if (underPolicy)
+            {
+                ResetIfBlocked(await _policy.GetAsync(tunnel.Token).ConfigureAwait(false), tunnel);
+                if (tunnel.Token.IsCancellationRequested)
+                    return;
+            }
+
             if (onOpen is not null)
                 await onOpen(tunnel.Token).ConfigureAwait(false);
 

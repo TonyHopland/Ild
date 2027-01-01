@@ -183,23 +183,39 @@ describe("Share access with an AI", () => {
       token: "ildg_list",
     });
     vi.spyOn(externalGrantService, "setPermissions").mockRejectedValue(new Error("list refused"));
-    renderPage();
+    const list = vi.spyOn(externalGrantService, "list").mockResolvedValue([]);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderPage();
 
-    fireEvent.click(within(group("Scope")).getByLabelText("Selected"));
-    fireEvent.change(screen.getByLabelText("Search work items to add"), {
-      target: { value: "login" },
-    });
-    fireEvent.click(await screen.findByRole("option", { name: /WI-7/ }));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lister" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create access" }));
+      fireEvent.click(within(group("Scope")).getByLabelText("Selected"));
+      fireEvent.change(screen.getByLabelText("Search work items to add"), {
+        target: { value: "login" },
+      });
+      fireEvent.click(await screen.findByRole("option", { name: /WI-7/ }));
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Lister" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create access" }));
 
-    await screen.findByText("Access for Lister");
-    expect(
-      await screen.findByText(
-        "The access was created, but its selected list was not saved (list refused). Add the items in the grant's details.",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Remove WI-7 from the list" })).toBeNull();
+      await screen.findByText("Access for Lister");
+      expect(
+        await screen.findByText(
+          "The access was created, but its selected list was not saved (list refused). Add the items in the grant's details.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Remove WI-7 from the list" })).toBeNull();
+
+      const polls = list.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(list.mock.calls.length).toBeGreaterThan(polls);
+      expect(screen.getByText(/list refused/)).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByText(/list refused/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("says in a few words what a grant may do on its row", async () => {

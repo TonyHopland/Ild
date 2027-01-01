@@ -78,6 +78,7 @@ public sealed class BackupService(
     IWorktreePreviewService previews,
     IChatTurnRunner chats,
     AgentTerminalHolds terminals,
+    SignInTerminalHolds signIns,
     ILogger<BackupService> log,
     IDatabaseArchive? core = null)
 {
@@ -223,6 +224,9 @@ public sealed class BackupService(
         // It saves its sessions and revokes its token in the data a restore replaces.
         if (terminals.AnyOpen)
             throw new BackupException(BackupFailure.Conflict, "An agent terminal is open. Close it and restore again.");
+        // It saves the login made in it when it closes.
+        if (signIns.AnyOpen)
+            throw new BackupException(BackupFailure.Conflict, "A provider sign-in terminal is open. Close it and restore again.");
     }
 
     private static async Task<Stream> OpenAsync(Stream upload, string passphrase, string database, CancellationToken ct)

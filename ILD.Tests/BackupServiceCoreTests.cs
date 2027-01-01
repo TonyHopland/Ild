@@ -1,5 +1,8 @@
+using ILD.Api.Services;
 using ILD.Core.Services.Implementations;
+using ILD.Data.Entities;
 using System.Buffers.Binary;
+using System.Net.WebSockets;
 using System.Text.Json;
 using ILD.Core.Services.Backup;
 using ILD.Core.Services.Interfaces;
@@ -71,6 +74,7 @@ public sealed class BackupServiceCoreTests : IDisposable
     }
 
     private readonly AgentTerminalHolds _terminals = new();
+    private readonly SignInTerminalHolds _signIns = new();
 
     private BackupService Service()
     {
@@ -86,7 +90,7 @@ public sealed class BackupServiceCoreTests : IDisposable
             services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), NullLogger<DatabaseCatalog>.Instance);
         return new BackupService(
             client, resolver, _directory, _maintenance,
-            new BackupOperationLock(), catalog, engine.Object, Mock.Of<IWorktreePreviewService>(), Mock.Of<IChatTurnRunner>(), _terminals,
+            new BackupOperationLock(), catalog, engine.Object, Mock.Of<IWorktreePreviewService>(), Mock.Of<IChatTurnRunner>(), _terminals, _signIns,
             NullLogger<BackupService>.Instance, _archive);
     }
 
@@ -147,6 +151,35 @@ public sealed class BackupServiceCoreTests : IDisposable
 
         Assert.Equal(BackupFailure.Conflict, refused.Failure);
         Assert.Equal(0, _archive.Imports);
+    }
+
+    [Fact]
+    public async Task A_restore_is_refused_while_a_provider_sign_in_terminal_is_open()
+    {
+        if (OperatingSystem.IsWindows()) Assert.Skip("PTY backend on Windows requires conhost");
+
+        var backup = await BackupAsync(null);
+        var (server, client) = WebSocketPair.Create();
+        var signIn = new InteractiveProviderSessionService(NullLogger<InteractiveProviderSessionService>.Instance, holds: _signIns)
+        {
+            StoreHome = Directory.CreateDirectory(Path.Combine(_dataRoot, "home")).FullName,
+        };
+        var provider = new AiProvider { Id = Guid.NewGuid(), Name = "test", Type = "pi", BaseUrl = "", Model = "", Config = "{\"binaryPath\":\"/bin/cat\"}" };
+        using var cts = new CancellationTokenSource(TestLimits.Test);
+        var session = signIn.RunAsync(server, provider, 80, 24, cts.Token);
+        await client.SendAsync("x\n"u8.ToArray(), WebSocketMessageType.Binary, true, cts.Token);
+        await client.ReceiveAsync(new byte[4096], cts.Token);
+
+        var refused = await Assert.ThrowsAsync<BackupException>(() => RestoreAsync(backup, null));
+
+        Assert.Equal(BackupFailure.Conflict, refused.Failure);
+        Assert.Contains("sign-in terminal", refused.Message);
+        Assert.Equal(0, _archive.Imports);
+
+        await client.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", cts.Token);
+        await session;
+        await RestoreAsync(backup, null);
+        Assert.Equal(1, _archive.Imports);
     }
 
     [Fact]

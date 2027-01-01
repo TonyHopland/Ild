@@ -593,7 +593,10 @@ export default function ExternalAccessSettings() {
   const [revoking, setRevoking] = useState<ExternalAgentGrant | null>(null);
   const [grants, setGrants] = useState<ExternalAgentGrant[]>([]);
   const [issued, setIssued] = useState<IssuedExternalAgentGrant | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Why loading failed: the poll clears it when a load succeeds.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Why an action failed: kept until the next action or until dismissed.
+  const [actionError, setActionError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [renewing, setRenewing] = useState<ExternalAgentGrant | null>(null);
   const [renewBusy, setRenewBusy] = useState(false);
@@ -603,9 +606,9 @@ export default function ExternalAccessSettings() {
   const refresh = useCallback(async () => {
     try {
       setGrants(await externalGrantService.list());
-      setError(null);
+      setLoadError(null);
     } catch (err) {
-      setError(errorMessage(err, "Failed to load the access grants."));
+      setLoadError(errorMessage(err, "Failed to load the access grants."));
     }
   }, []);
 
@@ -620,11 +623,11 @@ export default function ExternalAccessSettings() {
 
   const create = async () => {
     setCreating(true);
+    setActionError(null);
     try {
       const created = await externalGrantService.create(name.trim(), lifetime, permissions);
       setIssued(created);
       setName("");
-      setError(null);
       await refresh();
       if (permissions.scope === "selected" && selectedItems.length > 0) {
         try {
@@ -634,7 +637,7 @@ export default function ExternalAccessSettings() {
             selectedItems.map((i) => i.workItemId),
           );
         } catch (err) {
-          setError(
+          setActionError(
             `The access was created, but its selected list was not saved (${errorMessage(err, "unknown error")}). Add the items in the grant's details.`,
           );
         }
@@ -642,7 +645,7 @@ export default function ExternalAccessSettings() {
       setPermissions(GRANT_PERMISSIONS);
       setSelectedItems([]);
     } catch (err) {
-      setError(errorMessage(err, "Failed to create the access."));
+      setActionError(errorMessage(err, "Failed to create the access."));
     } finally {
       setCreating(false);
     }
@@ -651,6 +654,7 @@ export default function ExternalAccessSettings() {
   const renew = async (lifetimeMinutes: number, newPermissions: ActorPermissions) => {
     if (!renewing) return;
     setRenewBusy(true);
+    setActionError(null);
     try {
       setIssued(
         await externalGrantService.renew(renewing.id, {
@@ -661,11 +665,10 @@ export default function ExternalAccessSettings() {
         }),
       );
       setRenewing(null);
-      setError(null);
       await refresh();
     } catch (err) {
       setRenewing(null);
-      setError(errorMessage(err, "Failed to renew the access."));
+      setActionError(errorMessage(err, "Failed to renew the access."));
     } finally {
       setRenewBusy(false);
     }
@@ -673,20 +676,22 @@ export default function ExternalAccessSettings() {
 
   const revoke = async (grant: ExternalAgentGrant) => {
     setRevoking(null);
+    setActionError(null);
     try {
       await externalGrantService.revoke(grant.id);
       await refresh();
     } catch (err) {
-      setError(errorMessage(err, "Failed to revoke the access."));
+      setActionError(errorMessage(err, "Failed to revoke the access."));
     }
   };
 
   const revokeAll = async () => {
+    setActionError(null);
     try {
       await externalGrantService.revokeAll();
       await refresh();
     } catch (err) {
-      setError(errorMessage(err, "Failed to revoke the access."));
+      setActionError(errorMessage(err, "Failed to revoke the access."));
     }
   };
 
@@ -703,7 +708,19 @@ export default function ExternalAccessSettings() {
         </p>
       </div>
 
-      {error && <div className="settings-error">{error}</div>}
+      {loadError && <div className="settings-error">{loadError}</div>}
+      {actionError && (
+        <div className="settings-error" role="alert">
+          {actionError}{" "}
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => setActionError(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {issued && <IssuedAccess issued={issued} baseUrl={baseUrl} onDone={() => setIssued(null)} />}
 
