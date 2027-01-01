@@ -248,6 +248,8 @@ describe("Repositories page — providers", () => {
       type: "GitHub",
       baseUrl: "https://github.com",
       apiKey: "",
+      commitName: "",
+      commitEmail: "",
     });
 
     await waitFor(() => expect(card("GitHub")).toBeTruthy());
@@ -280,6 +282,38 @@ describe("Repositories page — providers", () => {
       expect.objectContaining({ method: "PUT" }),
     );
     await waitFor(() => expect(card("Forgejo Updated")).toBeTruthy());
+  });
+
+  test("the edit form saves a commit identity, and sends it empty to clear it", async () => {
+    const fetchMock = routedFetch({
+      providers: [
+        provider("prov-1", "Forgejo", { commitName: "Ada", commitEmail: "ada@example.test" }),
+      ],
+      repos: [],
+    });
+    renderPage(fetchMock);
+    await screen.findByRole("region", { name: "Forgejo" });
+
+    for (const [commitName, commitEmail] of [
+      ["Grace", "grace@example.test"],
+      ["", ""],
+    ]) {
+      fireEvent.click(within(card("Forgejo")).getByRole("button", { name: "Edit" }));
+      await screen.findByText("Edit Provider");
+      fireEvent.change(screen.getByLabelText("Commit name (optional)"), {
+        target: { value: commitName },
+      });
+      fireEvent.change(screen.getByLabelText("Commit email (optional)"), {
+        target: { value: commitEmail },
+      });
+      fireEvent.click(screen.getByText("Update"));
+      await waitFor(() => expect(screen.queryByText("Edit Provider")).toBeNull());
+
+      const [, init] = fetchMock.mock.calls
+        .filter(([, init]) => init?.method === "PUT")
+        .slice(-1)[0];
+      expect(JSON.parse(init!.body as string)).toMatchObject({ commitName, commitEmail });
+    }
   });
 
   test("lists that fail to load say so instead of asking for a first provider, and Retry loads them", async () => {

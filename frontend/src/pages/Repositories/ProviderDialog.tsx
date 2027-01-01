@@ -18,6 +18,8 @@ export default function ProviderDialog({ provider, onClose, onSaved }: ProviderD
   const [type, setType] = useState(provider?.type ?? "");
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? "");
   const [apiKey, setApiKey] = useState("");
+  const [commitName, setCommitName] = useState(provider?.commitName ?? "");
+  const [commitEmail, setCommitEmail] = useState(provider?.commitEmail ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,6 +55,8 @@ export default function ProviderDialog({ provider, onClose, onSaved }: ProviderD
       name,
       type: selectedType,
       baseUrl,
+      commitName,
+      commitEmail,
     };
 
     setSaving(true);
@@ -169,6 +173,29 @@ export default function ProviderDialog({ provider, onClose, onSaved }: ProviderD
                   onChange={(e) => setApiKey(e.target.value)}
                 />
               </div>
+            </div>
+            <div className="form-group">
+              <label htmlFor="rpCommitName">Commit name (optional)</label>
+              <input
+                id="rpCommitName"
+                type="text"
+                value={commitName}
+                onChange={(e) => setCommitName(e.target.value)}
+                aria-describedby="rpCommitHint"
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="rpCommitEmail">Commit email (optional)</label>
+              <input
+                id="rpCommitEmail"
+                type="text"
+                value={commitEmail}
+                onChange={(e) => setCommitEmail(e.target.value)}
+                aria-describedby="rpCommitHint"
+              />
+              <span id="rpCommitHint" className="repo-hint">
+                Leave both empty to use the commit identity from Settings.
+              </span>
             </div>
             {error && (
               <span className="repo-hint repo-hint-error" role="alert">

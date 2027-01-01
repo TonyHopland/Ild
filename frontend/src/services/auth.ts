@@ -30,6 +30,7 @@ import {
   LoopTemplateProposal,
   LoopTemplateProposalStatus,
   RemoteProvider,
+  CommitIdentitySetting,
   RemoteProviderTypeOption,
   ConnectionTestResult,
   CliReview,
@@ -1588,6 +1589,12 @@ export const settingsService = {
   },
   getRunHost: async (): Promise<RunHostInfo> => {
     return api.get<RunHostInfo>("/settings/run-host");
+  },
+  getCommitIdentity: async (): Promise<CommitIdentitySetting> => {
+    return api.get<CommitIdentitySetting>("/settings/commit-identity");
+  },
+  saveCommitIdentity: async (name: string, email: string): Promise<CommitIdentitySetting> => {
+    return api.put<CommitIdentitySetting>("/settings/commit-identity", { name, email });
   },
 };
 
