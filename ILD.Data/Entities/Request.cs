@@ -138,6 +138,9 @@ public static class RequestKinds
 
     public const string WorkItemEdit = "workItemEdit";
 
+    /// <summary>The deletion of a work item; never made without a person unless the asking session created the item.</summary>
+    public const string WorkItemDelete = "workItemDelete";
+
     /// <summary>A work item an actor with <c>createWorkItems = ask</c> wants made; approving creates it, stamped as the actor's own.</summary>
     public const string CreateWorkItem = "createWorkItem";
 
@@ -189,6 +192,8 @@ public static class RequestTargets
     public static string LoopTemplate(Guid templateId) => $"{RequestKinds.LoopTemplate}:{templateId}";
 
     public static string WorkItemEdit(string workItemId) => $"{RequestKinds.WorkItemEdit}:{workItemId}";
+
+    public static string WorkItemDelete(string workItemId) => $"{RequestKinds.WorkItemDelete}:{workItemId}";
 
     /// <summary>One per call, so the work items one actor asks to create do not replace each other.</summary>
     public static string CreateWorkItem(Guid requestKey) => $"{RequestKinds.CreateWorkItem}:{requestKey}";

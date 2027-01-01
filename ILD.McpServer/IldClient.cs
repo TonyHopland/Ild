@@ -156,6 +156,10 @@ public sealed class IldClient
     public Task<string> DeleteAsync(string path, CancellationToken ct = default)
         => SendAsync("DELETE", path, () => _http.DeleteAsync(path, ct), ReadTextAsync, ct);
 
+    public Task<string> DeleteJsonAsync(string path, object body, CancellationToken ct = default)
+        => SendAsync("DELETE", path, () => _http.SendAsync(
+            new HttpRequestMessage(HttpMethod.Delete, path) { Content = JsonContent.Create(body, options: JsonOptions) }, ct), ReadTextAsync, ct);
+
     private static async Task<string> ReadTextAsync(HttpResponseMessage resp, CancellationToken ct)
         => await resp.Content.ReadAsStringAsync(ct);
 

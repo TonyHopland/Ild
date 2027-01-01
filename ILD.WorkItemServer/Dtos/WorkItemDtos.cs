@@ -383,7 +383,7 @@ public sealed class AddDependencyRequest
 }
 
 /// <summary>The little of an item a list of requests needs to name it and place it: its title and repository, by id and by the address its Ild block holds.</summary>
-public sealed record WorkItemBriefDto(string Id, string Title, Guid? RepositoryId, string? RepositoryAddress);
+public sealed record WorkItemBriefDto(string Id, string Title, Guid? RepositoryId, string? RepositoryAddress, WorkItemStatus Status);
 
 public sealed record WorkItemDependentDto(string Id, string Title);
 

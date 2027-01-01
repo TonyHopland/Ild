@@ -11,7 +11,8 @@ namespace ILD.Api.Services;
 
 /// <summary>
 /// Shows requests to a person with what they are read against (ADR-0048): where each came from while that still exists, and what
-/// the kind needs beside its payload: a loop template request's changes against the base version, an edit's dependency titles.
+/// the kind needs beside its payload: a loop template request's changes against the base version, an edit's dependency titles, a deletion's
+/// current status.
 /// </summary>
 public sealed class RequestViewer
 {
@@ -81,6 +82,7 @@ public sealed class RequestViewer
         {
             RequestKinds.LoopTemplate => await LoopTemplateDetailsAsync(request, templates),
             RequestKinds.WorkItemEdit => EditDetails(request, briefs),
+            RequestKinds.WorkItemDelete => DeleteDetails(request, briefs),
             _ => null,
         };
 
@@ -101,6 +103,9 @@ public sealed class RequestViewer
             editedBeforeSave = edited,
         };
     }
+
+    private static object DeleteDetails(Request request, IReadOnlyDictionary<string, WorkItemBrief> briefs)
+        => new { status = request.WorkItemId is { } id ? briefs.GetValueOrDefault(id)?.Status?.ToString() : null };
 
     private static object EditDetails(Request request, IReadOnlyDictionary<string, WorkItemBrief> briefs)
     {

@@ -33,7 +33,7 @@ public sealed class WorkItemServerContractRuleTests
         [typeof(RecordPullRequestOutcome)] = "Recorded InvalidRequest NotFound Conflict",
         [typeof(WorkItemAttachmentDto)] = "Id FileName ContentType SizeBytes CreatedAt",
         [typeof(AddDependencyRequest)] = "DependencyId",
-        [typeof(WorkItemBriefDto)] = "Id Title RepositoryId RepositoryAddress",
+        [typeof(WorkItemBriefDto)] = "Id Title RepositoryId RepositoryAddress Status",
         [typeof(WorkItemDependentDto)] = "Id Title",
         [typeof(PollResponse)] = "ActiveItems ReadyItems",
         [typeof(ExpectedWorkItemDto)] = "Title Description Tags BranchNameOverride BaseBranchOverride LinkedIssueUrl Dependencies",

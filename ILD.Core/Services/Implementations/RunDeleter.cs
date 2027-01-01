@@ -35,12 +35,12 @@ public sealed class RunDeleter : IRunDeleter
         return await DeleteRowAsync(run.Id) ? RunDeletion.Deleted : RunDeletion.NotFound;
     }
 
-    // Nothing would ever decide a deleted run's edit requests. One decided in the meantime is left as it is.
+    // Nothing would ever decide a deleted run's edit and deletion requests. One decided in the meantime is left as it is.
     private async Task WithdrawPendingRequestsAsync(Guid runId, CancellationToken ct)
     {
         var pending = await _requests.ListAsync(
-            new RequestQuery(null, RequesterKinds.Run, runId, RequestStates.Pending, RequestKinds.WorkItemEdit, OfEveryServer: true), ct);
-        foreach (var request in pending)
+            new RequestQuery(null, RequesterKinds.Run, runId, RequestStates.Pending, OfEveryServer: true), ct);
+        foreach (var request in pending.Where(r => r.Kind is RequestKinds.WorkItemEdit or RequestKinds.WorkItemDelete))
         {
             if (await _requests.WithdrawAsync(request.Id, RequesterKinds.Run, runId, ct) > 0)
                 await _requestEvents.DecidedAsync((await _requests.GetAsync(request.Id, ct))!);

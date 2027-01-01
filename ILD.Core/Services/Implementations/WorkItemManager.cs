@@ -431,6 +431,18 @@ public class WorkItemManager : IWorkItemManager
     public Task<PullRequestHeadRead?> ReadPullRequestHeadAsync(string workItemId)
         => _merges.ReadPullRequestHeadAsync(workItemId);
 
+    public async Task<WorkItemDeletion> DeleteUnlessNeededAsync(WorkItemActor actor, string workItemId, bool unlessRunning = false)
+    {
+        if (await _reader.GetWorkItemAsync(workItemId) is null)
+            return new(WorkItemDeletionOutcome.NotFound);
+        var dependents = await _dependencies.GetDependentsAsync(workItemId);
+        if (dependents.Count > 0)
+            return new(WorkItemDeletionOutcome.HasDependents, dependents.Select(d => d.Title).ToList());
+        if (unlessRunning && await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is not null)
+            return new(WorkItemDeletionOutcome.RunNotEnded);
+        return new(await DeleteAsync(actor, workItemId) ? WorkItemDeletionOutcome.Deleted : WorkItemDeletionOutcome.NotFound);
+    }
+
     public async Task<bool> DeleteAsync(WorkItemActor actor, string workItemId)
     {
         var wi = await _reader.GetWorkItemAsync(workItemId);
@@ -451,7 +463,7 @@ public class WorkItemManager : IWorkItemManager
         await _loopRunStore.ClearWorkItemStatusReasonAsync(workItemId);
         await _agentAttachments.ForgetWorkItemAsync(workItemId);
         await _issueLinks.StaleCommentRequestsAsync(workItemId, null);
-        foreach (var kind in new[] { RequestKinds.WorkItemEdit, RequestKinds.AnswerRun, RequestKinds.PrComment, RequestKinds.Merge })
+        foreach (var kind in new[] { RequestKinds.WorkItemEdit, RequestKinds.WorkItemDelete, RequestKinds.AnswerRun, RequestKinds.PrComment, RequestKinds.Merge })
             await _requestEvents.StaleAsync(kind, workItemId, _ => true, "The work item was deleted.");
 
         // Delete all LoopRuns for this work item. A run whose files could not be removed

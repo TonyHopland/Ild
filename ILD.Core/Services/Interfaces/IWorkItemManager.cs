@@ -4,7 +4,12 @@ using ILD.Data.Entities;
 namespace ILD.Core.Services.Interfaces;
 
 /// <summary>An item's title and repository, without the rest of it.</summary>
-public sealed record WorkItemBrief(string Title, Guid? RepositoryId, Guid? UnconfirmedRepositoryId = null);
+public sealed record WorkItemBrief(string Title, Guid? RepositoryId, Guid? UnconfirmedRepositoryId = null, RemoteWorkItemStatus? Status = null);
+
+public enum WorkItemDeletionOutcome { Deleted, NotFound, HasDependents, RunNotEnded }
+
+/// <param name="Dependents">The titles of the items that depend on it, when that is why it was not deleted.</param>
+public sealed record WorkItemDeletion(WorkItemDeletionOutcome Outcome, IReadOnlyList<string>? Dependents = null);
 
 public interface IWorkItemManager
 {
@@ -286,6 +291,12 @@ public interface IWorkItemManager
     /// </summary>
     Task<MergePullRequestResult?> MergeGreenPullRequestAsync(WorkItemActor mergedBy, string workItemId, bool deleteBranch);
     Task<bool> DeleteAsync(WorkItemActor actor, string workItemId);
+
+    /// <summary>
+    /// A deletion a person decides: <see cref="DeleteAsync"/>, unless other items depend on this one, or, with
+    /// <paramref name="unlessRunning"/>, it has a run that has not ended.
+    /// </summary>
+    Task<WorkItemDeletion> DeleteUnlessNeededAsync(WorkItemActor actor, string workItemId, bool unlessRunning = false);
 
     /// <summary>
     /// The files attached to a work item, metadata only. Null when there is no

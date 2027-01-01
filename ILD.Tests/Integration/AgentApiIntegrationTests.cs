@@ -369,7 +369,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     }
 
     [Fact]
-    public async Task DeleteWorkItem_is_forbidden_for_item_created_by_a_different_run()
+    public async Task DeleteWorkItem_only_asks_for_an_item_created_by_a_different_run()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
         var repoId = await SeedRepositoryAsync(factory);
@@ -381,7 +381,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
         var del = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/agent/workitems/{itemId}");
         del.ActAsRun(factory.Services, otherRun);
         var resp = await client.SendAsync(del, TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Forbidden, resp.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, resp.StatusCode);
 
         // Still there.
         var detail = await client.GetAsync($"/api/v1/agent/workitems/{itemId}", TestContext.Current.CancellationToken);

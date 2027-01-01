@@ -75,10 +75,12 @@ public sealed class WorkItemTools
 
     [McpServerTool(Name = "delete_workitem")]
     [ToolPermission(ToolPermissions.Edit)]
-    [Description("Delete a work item THIS session created. In a loop run that means an item whose createdByLoopRunId matches the current run (the ILD_LOOP_RUN_ID env var); in a chat session it means an item whose createdByChatSessionId matches the current chat session (the ILD_CHAT_SESSION_ID env var). You CANNOT delete pre-existing items or items created by other runs or sessions; the server rejects those with 403.")]
+    [Description("Delete a work item. One THIS session created (in a loop run createdByLoopRunId matches the current run, in a chat createdByChatSessionId the current chat) is deleted at once, unless an edit of it would ask a person. For any other item the call deletes nothing: the answer says `request created` with the request id and a person decides, also when you may edit it at once. Asking again for the same item replaces your earlier request. Refused when editing it is off.")]
     public Task<string> DeleteWorkItem(
-        [Description("Work item id. Must have been created by this session.")] string id)
-        => _ild.DeleteAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}");
+        [Description("Work item id.")] string id,
+        [Description("Optional short reason for the deletion (up to 2000 chars), shown to the person deciding when the call becomes a request.")]
+        string? rationale = null)
+        => _ild.DeleteJsonAsync($"api/v1/agent/workitems/{Uri.EscapeDataString(id)}", new { rationale });
 
     [McpServerTool(Name = "add_workitem_dependency")]
     [ToolPermission(ToolPermissions.Edit)]

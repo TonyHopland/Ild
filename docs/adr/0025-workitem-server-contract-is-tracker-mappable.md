@@ -46,3 +46,7 @@ A work item's linked issue is stored with the work item on the WorkItem Server (
 ## Amendment: the claim ([ADR-0059](./0059-a-claim-on-a-work-item-belongs-to-one-ild.md))
 
 The claim that instances coordinate with has a holder, a number and a time of the last heartbeat, and the contract says who the instances are and which items changed since an instance last asked. It also carries why an item waits for a person, since that has to be readable on every instance. An adapter keeps these in its side table and checks them inside each write.
+
+## Amendment: the brief carries the status
+
+The brief of a work item (`GET /workitems/brief`) answers its `status` too, so that a list of requests can show where an item stands now without reading each one. It is the state both trackers keep natively, already part of the item.

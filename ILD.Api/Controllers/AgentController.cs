@@ -40,7 +40,7 @@ public class AgentController : AgentControllerBase
                 {
                     "GET workitems, GET workitems/{id}, GET workitems/summary",
                     "GET workitems/changes?ids=745,746&since=<cursor>&waitSeconds=<n> (waits for a change instead of polling; grants only)",
-                    "POST workitems (creates into the Backlog), PUT workitems/{id} (edits an item; with the edit work items permission allowed and the item inside your scope the edit is made, otherwise it becomes a request a person decides) and DELETE workitems/{id} (only items this grant created)",
+                    "POST workitems (creates into the Backlog), PUT workitems/{id} (edits an item; with the edit work items permission allowed and the item inside your scope the edit is made, otherwise it becomes a request a person decides) and DELETE workitems/{id} (deletes an item this grant created; for any other item it becomes a request a person decides, also with edit work items allowed; optional body {rationale})",
                     "POST workitems/{id}/dependencies, DELETE workitems/{id}/dependencies/{dependsOnId} (the same as an edit: made at once or a request a person decides)",
                     "GET permissions[?workItemId=] (what you may do: your permissions and, for an item, what each action comes to for you now), GET requests?kind=, GET requests/{requestId}, POST requests/{requestId}/withdraw (what became of your own requests, and taking one back)",
                     "GET repositories, GET loop-templates, GET loop-runs, GET global-variables",

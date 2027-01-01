@@ -460,7 +460,7 @@ public sealed class RemoteReorderWorkItemResponse
 /// The title and repository of a work item, as the WorkItem server gives them without the rest of the item.
 /// <paramref name="RepositoryId"/> is this ILD's own, found by the address, as on <see cref="RemoteWorkItem"/>.
 /// </summary>
-public sealed record RemoteWorkItemBrief(string Id, string Title, Guid? RepositoryId, string? RepositoryAddress = null, Guid? UnconfirmedRepositoryId = null);
+public sealed record RemoteWorkItemBrief(string Id, string Title, Guid? RepositoryId, string? RepositoryAddress = null, Guid? UnconfirmedRepositoryId = null, RemoteWorkItemStatus? Status = null);
 
 public sealed record RemoteWorkItemDependent(string Id, string Title);
 

@@ -2,6 +2,14 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ILD.Data.DTOs;
 
+/// <summary>The optional body of <c>DELETE /api/v1/agent/workitems/{id}</c>.</summary>
+public class AgentWorkItemDeleteRequest
+{
+    /// <summary>Why the agent asks for it, shown to the human deciding.</summary>
+    [StringLength(2000)]
+    public string? Rationale { get; set; }
+}
+
 /// <summary>
 /// What an actor asks to change on a work item: every field is optional and only the ones sent are a change (a field left
 /// out, or null, is not one, and an empty branch override clears it). It is what a call that becomes a request holds, and what

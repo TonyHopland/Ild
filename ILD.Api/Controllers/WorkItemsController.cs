@@ -1080,20 +1080,17 @@ public class WorkItemsController : ControllerBase
     {
         if (SignedInUser is not { } user)
             return Unauthorized();
-        var dependents = await _workItemManager.GetDependentsAsync(id);
-        var dependentList = dependents.ToList();
-        if (dependentList.Count > 0)
+        var deletion = await _workItemManager.DeleteUnlessNeededAsync(user, id);
+        return deletion.Outcome switch
         {
-            var titles = dependentList.Select(d => d.Title).ToList();
-            return Conflict(new
+            WorkItemDeletionOutcome.Deleted => Ok(),
+            WorkItemDeletionOutcome.HasDependents => Conflict(new
             {
                 error = "Cannot delete work item that has dependents",
-                dependents = titles,
-            });
-        }
-
-        var ok = await _workItemManager.DeleteAsync(user, id);
-        return ok ? Ok() : NotFound();
+                dependents = deletion.Dependents,
+            }),
+            _ => NotFound(),
+        };
     }
 }
 
