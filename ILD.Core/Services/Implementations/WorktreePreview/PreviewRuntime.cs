@@ -51,6 +51,14 @@ internal sealed class PreviewRuntime
     /// <summary>Shared with the agent — see <c>BuildStateDirectory</c>.</summary>
     public string StateDirectory { get; }
 
+    /// <summary>The worktree's state directory, whose npm cache every preview of it shares; <see cref="StateDirectory"/> unless the profile has one of its own.</summary>
+    public required string SharedStateDirectory { get; init; }
+
+    public bool SelfContained { get; init; }
+
+    /// <summary>Set for a throwaway copy: its commands are its run's and marked, so stopping ends all they started. Null for a worktree's own preview.</summary>
+    public PreviewCopyPlace? Copy { get; init; }
+
     /// <summary>Orchestrator-private — see <c>BuildLogDirectory</c>.</summary>
     public string LogDirectory { get; }
 

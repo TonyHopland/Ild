@@ -335,6 +335,9 @@ try
                          .OfType<ILD.Core.Services.Implementations.ChatFollowRecorder>())
                 recorder.Attach();
 
+            // Before any run is resumed, here or by the scheduler's reconciler, so no check of this process is taken for a left one.
+            await ActivatorUtilities.CreateInstance<ILD.Core.Services.Implementations.Checks.CheckExecutionRecovery>(scope.ServiceProvider).RunAsync();
+
             if (!schedulerOpts.Enabled || string.IsNullOrWhiteSpace(schedulerOpts.BaseUrl))
             {
                 var recovery = scope.ServiceProvider.GetRequiredService<ILD.Core.Services.Interfaces.IRecoveryManager>();

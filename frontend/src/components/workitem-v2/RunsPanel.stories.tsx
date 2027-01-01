@@ -319,3 +319,47 @@ export const NamedSessions: Story = {
     }
   },
 };
+
+/** A check that runs only when named says so beside its state. */
+export const OnDemandCheck: Story = {
+  args: Running.args,
+  beforeEach: () => {
+    spyOn(loopRunService, "getChecks").mockResolvedValue({
+      executions: [
+        {
+          id: "exec-1",
+          check: "explore",
+          treeHash: "0123456789abcdef",
+          attempt: 1,
+          state: "passed",
+          error: null,
+          supersededById: null,
+          startedAt: "2026-06-01T10:00:00Z",
+          endedAt: "2026-06-01T10:02:00Z",
+          durationSeconds: 120,
+          exitCode: 0,
+          reportError: null,
+          testCounts: null,
+          failedTests: [],
+          attempts: "passed 1/1",
+          attemptCount: 1,
+          flakyTests: [],
+          warnings: [],
+          lineCount: null,
+          lastLine: null,
+        },
+      ],
+      requests: [],
+      currentError: null,
+      onDemand: ["explore"],
+      warnings: [],
+      definitionWarnings: [],
+    });
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole("button", { name: /Checks \(1 run\)/ }),
+    );
+    await expect(within(canvasElement).getByText("on demand")).toBeVisible();
+  },
+};

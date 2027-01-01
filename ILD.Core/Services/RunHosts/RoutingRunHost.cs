@@ -121,6 +121,12 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
     public async Task<int> KillAllAsync(Guid ownerId, CancellationToken ct = default)
         => await local.KillAllAsync(ownerId, ct) + await isolated.KillAllAsync(ownerId, ct);
 
+    public async Task KillPreviewCopyAsync(Guid runId, Guid executionId, CancellationToken ct = default)
+    {
+        await local.KillPreviewCopyAsync(runId, executionId, ct);
+        await isolated.KillPreviewCopyAsync(runId, executionId, ct);
+    }
+
     public Task<int> KillUnownedAsync(Guid runIn, CancellationToken ct = default)
         => isolated.KillUnownedAsync(runIn, ct);
 

@@ -497,7 +497,7 @@ ILD reads `run` from its checkout of the repository's base branch when a run sta
 
 ### Checks
 
-`checks` names the repository's test suites, so that a run asks ILD to run them instead of running the commands itself. Each check is `{ "command", "cwd"?, "paths"?, "aliases"?, "report"? }`: `command` runs in the run's worktree (in `cwd`, relative to it); `paths` limits the files that decide whether a result is still valid (globs; without them the whole worktree counts); `report` (`{ "format": "junit" | "trx", "path" }`; only the last segment of the path may hold `*` or `?`) names the test report the command writes, which ILD reads into per-test results. `paths` and `report.path` are relative to the worktree root, not to `cwd`: with `"cwd": "frontend"`, write `frontend/src/**` and `frontend/test-results.xml`.
+`checks` names the repository's test suites, so that a run asks ILD to run them instead of running the commands itself. Each check is `{ "command", "cwd"?, "paths"?, "aliases"?, "report"?, "preview"?, "onDemand"? }`: `command` runs in the run's worktree (in `cwd`, relative to it); `paths` limits the files that decide whether a result is still valid (globs; without them the whole worktree counts); `report` (`{ "format": "junit" | "trx", "path" }`; only the last segment of the path may hold `*` or `?`) names the test report the command writes, which ILD reads into per-test results. `paths` and `report.path` are relative to the worktree root, not to `cwd`: with `"cwd": "frontend"`, write `frontend/src/**` and `frontend/test-results.xml`.
 
 ```json
 {
@@ -514,16 +514,48 @@ The command must write the report itself. Under Microsoft.Testing.Platform (`"te
 
 ILD keeps each result by the exact contents of the run's worktree (uncommitted changes included) and the check's definition, so asking again for an unchanged tree answers from the store and runs nothing, and two requests for a check that is already running share that execution. The results belong to the run and are not shared with other runs.
 
-A run agent uses the MCP tools `run_checks`, `wait_for_checks`, `get_check_log`, `search_check_log`, `compare_checks` and `list_tested_checks`, which are served to runs only. `run_checks` starts or joins a check (all of them by default) and waits up to `waitSeconds` (default 240, at most 300); `repeat` runs more attempts at the same tree to expose a flaky test, and needs the checks to repeat named (`checks: ["frontend"]`); the repeats stop when the worktree moves to another tree. A wait that ends before the check does answers its progress and a cursor, and the agent calls `wait_for_checks` again with the cursor and `waitSeconds` up to 300, as many times as it takes, rather than sleeping or running the tests itself. `compare_checks` takes a tree hash, `current` or `base`; `base` is the tree of `origin/<base branch>` and only matches when the run has already run the check at that tree, since ILD does not check the base branch out itself.
+#### A check that needs the app running
+
+`preview` names a preview profile that is `"selfContained": true`. ILD then starts a throwaway copy of it, runs the check and removes the copy. `${PORT:name}` in the check's `command` expands to the copy's port of that name; every other `${…}` is left to the shell.
+
+```json
+{
+  "preview": {
+    "profiles": {
+      "seeded": {
+        "selfContained": true,
+        "services": [
+          { "name": "app", "port": "app", "command": "./serve.sh --host ${HOST} --port ${PORT}", "healthUrl": "http://127.0.0.1:${PORT}/health" }
+        ]
+      }
+    }
+  },
+  "checks": {
+    "explore": { "command": "./explore.sh http://127.0.0.1:${PORT:app}", "preview": "seeded", "onDemand": true }
+  }
+}
+```
+
+- **It must work from the repository alone**, so the profile must be self-contained: it gets no preview `.env` and brings everything it needs, its database included. A check naming another profile, an unknown one, or a port the profile lacks is a config error, the same on every ILD ([ADR-0060](./adr/0060-a-checks-preview-is-self-contained.md)).
+- **A stored result is answered as usual**, and then nothing starts. A result also depends on the profile's definition, so a changed profile runs the check again, whatever `paths` says.
+- **The copy is built from the worktree as it is**, uncommitted changes included, in a checkout of its own. Files git ignores, such as `node_modules`, are not in it, so the profile's `install` steps build from scratch, every time.
+- **It is apart from the run's preview**: its own ports (`suggestedPort` is not used), `${STATE_DIR}`, volumes and logs, no `hostname` and no preview address. Both can run at once, also from the same profile.
+- **It is stopped however the check ends**, passed, failed, cancelled, the tree moved or ILD restarted. One copy runs per run at a time; other checks still run beside it.
+- **A copy that does not start** leaves the check with no result (`error`), and the check's log holds the log of its services or else of its install steps.
+
+`onDemand: true` keeps a check out of "all checks": `run_checks` without `checks`, a Check node that lists none and `{{Checks.Status}}` and `{{Checks.Summary}}` leave it out. It runs when it is named, by `run_checks` with `checks`, by a Check node that lists it, or by a command that equals one of its `aliases`.
+
+A run agent uses the MCP tools `run_checks`, `wait_for_checks`, `get_check_log`, `search_check_log`, `compare_checks` and `list_tested_checks`, which are served to runs only. `run_checks` starts or joins a check (by default all that are not `onDemand`) and waits up to `waitSeconds` (default 240, at most 300); `repeat` runs more attempts at the same tree to expose a flaky test, and needs the checks to repeat named (`checks: ["frontend"]`); the repeats stop when the worktree moves to another tree. A wait that ends before the check does answers its progress and a cursor, and the agent calls `wait_for_checks` again with the cursor and `waitSeconds` up to 300, as many times as it takes, rather than sleeping or running the tests itself. `compare_checks` takes a tree hash, `current` or `base`; `base` is the tree of `origin/<base branch>` and only matches when the run has already run the check at that tree, since ILD does not check the base branch out itself.
 
 `aliases` lists the command lines an agent types out of habit that stand for the check, such as `["dotnet test", "vp test --run"]`. A run's agent finds a small `ild-check` wrapper ahead of each program named first in an alias on its `PATH`: when the command line equals an alias word for word, in the check's `cwd`, the wrapper asks ILD for the check instead, prints its log as it arrives and exits with its exit code, so a tree that already has a result answers at once; any other command line (`--filter`, watch mode, a single file, another subcommand) runs the real program: the repository's own `node_modules/.bin/<program>`, nearest first from the current directory up to the worktree's root, else the one on the `PATH`, and where the run has none the wrapper says in one line that it is not installed and to declare it in `run.tools`, and exits 127. The wrappers are made when the agent launches, from the aliases then in the worktree's `ild.config.json`; a program that is written by a path (`/usr/bin/dotnet`) is not caught, nor is an alias that names a shell or interpreter (`node`, `bash`, `python`, …), which gets no wrapper because one ahead of the agent on `PATH` would switch the shim off for everything it runs; the template analytics count those commands (from the first 120 characters of each, so a lower bound). See [ADR-0045](./adr/0045-test-commands-an-agent-types-go-through-the-check-cache.md).
 
-A loop runs checks with a **Check** node: it starts the named checks, or every check, at the current tree, waits until each has passed, failed or could not be run there, and routes `on_success` when all passed. It first kills a check still running at an older tree and cancels repeats an agent queued; attempts that already finished at the current tree count. On `on_failure` its output lists only the checks that failed, each with the end of its log. When the same checks fail again at the same tree as at its last visit, it stops the run for a person instead of sending it round again. A check running when the worktree moves to another tree is killed once two readings, 10 seconds apart, show the same change, rather than run to the end (stopping a check, for that or because it is cancelled, also ends the servers and other processes it started, including those in process groups of their own, except that a process which cleared its environment is not found, stays in the run's container and can still change the worktree); a check that keeps changing the tree is given up on with the files named, and the Check node stops the run for a person without starting it again. Its output and `{{Checks.*}}` in later prompts report the results at the current tree, with two warnings that never fail the node: flaky tests, and **definition changed in this branch** when a check's definition differs from the one in `ild.config.json` on `origin/<base>` (a check the base lacks counts as changed). People see both warnings on the run's Checks section and at a Human or PR approval.
+A loop runs checks with a **Check** node: it starts the named checks, or every check that is not `onDemand`, at the current tree, waits until each has passed, failed or could not be run there, and routes `on_success` when all passed. It first kills a check still running at an older tree and cancels repeats an agent queued; attempts that already finished at the current tree count. On `on_failure` its output lists only the checks that failed, each with the end of its log. When the same checks fail again at the same tree as at its last visit, it stops the run for a person instead of sending it round again. A check running when the worktree moves to another tree is killed once two readings, 10 seconds apart, show the same change, rather than run to the end (stopping a check, for that or because it is cancelled, also ends the servers and other processes it started, including those in process groups of their own, except that a process which cleared its environment is not found, stays in the run's container and can still change the worktree); a check that keeps changing the tree is given up on with the files named, and the Check node stops the run for a person without starting it again. Its output and `{{Checks.*}}` in later prompts report the results at the current tree, with two warnings that never fail the node: flaky tests, and **definition changed in this branch** when a check's definition differs from the one in `ild.config.json` on `origin/<base>` (a check the base lacks counts as changed). People see both warnings on the run's Checks section and at a Human or PR approval.
 
 ### Profile fields
 
 | Field      | Type  | Description                                                                                             |
 | ---------- | ----- | ------------------------------------------------------------------------------------------------------- |
+| `selfContained` | boolean | The profile brings all it needs. It never gets the preview `.env`, whoever starts it, nor the data of **Keep preview data between runs**; [package feed](#package-feeds) credentials still apply. Its `${STATE_DIR}` is its own and, like its volumes, empty at every full start. Only such a profile can be a [check's preview](#a-check-that-needs-the-app-running) |
 | `install`  | array | Ordered list of one-time setup commands run before services start (idempotent)                          |
 | `services` | array | Ordered list of long-running services to start; each must become healthy                                |
 | `volumes`  | array | Names of the profile's data folders, used as `${VOLUME:name}` — see [Preview volumes](#preview-volumes) |
@@ -545,7 +577,7 @@ A loop runs checks with a **Check** node: it starts the named checks, or every c
 | `port`                 | string  | Logical port name assigned to this service (resolved to a free port at runtime)                                                                                                                                                                                                                                                                                                                          |
 | `suggestedPort`        | integer | Preferred port number; ILD uses it if free, otherwise picks another                                                                                                                                                                                                                                                                                                                                      |
 | `env`                  | object  | Environment variables injected into the service process (values may use token syntax — see below; the repository's preview `.env` overrides any name set here)                                                                                                                                                                                                                                           |
-| `healthUrl`            | string  | URL polled after startup; the service is considered ready once it returns HTTP 2xx. The host must be the service's own loopback (`127.0.0.1`, `localhost`, `[::1]` or `0.0.0.0`); anything else is refused. Redirects are not followed                                                                                                                                                                   |
+| `healthUrl`            | string  | URL polled after startup; the service is considered ready once it returns HTTP 2xx, or, for `tcp://127.0.0.1:${PORT}` (a database, say), once it accepts a TCP connection. Bind such a service to `${HOST}`. The host must be the service's own loopback (`127.0.0.1`, `localhost`, `[::1]` or `0.0.0.0`); anything else is refused. Redirects are not followed                                                                                                                                                                   |
 | `healthTimeoutSeconds` | integer | How long to wait for `healthUrl` to respond, 1–3600 seconds (default 300). A timeout fails with "did not become healthy … within Ns"; a service that exits first fails at once with its exit code. For slow cold builds (e.g. `dotnet run`) compile in an install step and start with `--no-build` rather than raising this                                                                              |
 | `public`               | boolean | When `true`, this service's port is exposed as the primary preview URL in the UI                                                                                                                                                                                                                                                                                                                         |
 | `publicUrl`            | string  | Overrides the advertised URL outright; may use `${PUBLIC_HOST}` and `${PORT}`                                                                                                                                                                                                                                                                                                                            |
@@ -665,7 +697,7 @@ repository is running, and neither is available to an agent.
 
 Every run of the repository gets a copy of this data, so
 treat it like a worktree: no secrets. ILD does not provide a database
-either; a preview that needs one brings its own through the `.env`.
+either; a preview that needs one brings its own through the `.env`, or runs one as a service of a `selfContained` profile. Such a profile never reads this data nor puts any back.
 
 ### Example
 
@@ -762,7 +794,8 @@ Three things follow that are worth knowing when you write a profile:
   them out.
 
 - **`${STATE_DIR}` is per-worktree**, survives preview restarts, and is deleted
-  together with the worktree when the run is cleaned up. Your service's **log
+  together with the worktree when the run is cleaned up; a `selfContained`
+  profile has a folder of its own, emptied at every full start. Your service's **log
   file is not** in it: ILD opens, appends to and serves those itself, so they stay
   in a directory only ILD can reach. Read them through the Preview tab or
   `get_preview_logs` rather than by path — if your service wants a log file of its
@@ -777,6 +810,8 @@ an API key, a bucket name — you supply, in the repository's preview
 [encrypted at rest](#secret-encryption-at-rest), never written into the worktree, and never returned through the agent
 API, so it does not end up committed to your repository or readable straight out
 of ILD.
+
+A profile with `"selfContained": true` never gets the `.env`.
 
 **When both set the same name, the `.env` wins**, though [package feed](#package-feeds) credentials go over both. The order a preview process's
 environment is built in is: ILD's base defaults, then the service's `env` block,

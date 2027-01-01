@@ -107,7 +107,7 @@ internal static class NodeConfig
         public List<Assignment>? Assignments { get; init; }
     }
 
-    /// <summary>A Check node runs the named checks, or every check the repository defines when none are named.</summary>
+    /// <summary>A Check node runs the named checks, or, when none are named, every check the repository defines that is not on demand.</summary>
     public sealed record Check
     {
         public List<string>? Checks { get; init; }

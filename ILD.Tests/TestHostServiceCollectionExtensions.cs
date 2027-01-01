@@ -82,6 +82,11 @@ internal static class TestHostServiceCollectionExtensions
 
     private sealed class ThrowingWorktreePreviewService : IWorktreePreviewService
     {
+        public Task<IPreviewCopy> StartCopyAsync(PreviewCopyRequest request, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+        public Task EndCopyLeftBehindAsync(Guid runId, Guid executionId, string worktreePath, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
         public Task<WorktreePreviewResponse> GetStatusAsync(string worktreePath, CancellationToken cancellationToken = default)
             => throw Unexpected(nameof(IWorktreePreviewService));
 

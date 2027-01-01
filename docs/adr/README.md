@@ -60,6 +60,7 @@ Short records of architectural decisions that are **hard to reverse, surprising 
 | [0057](./0057-a-work-item-names-its-repository-by-address.md)                                  | A work item names its repository by address, never by an ILD's own id                                                                                                     |
 | [0058](./0058-a-work-item-stores-the-name-of-its-loop.md)                                      | A work item stores the name of its loop, and of the AI agent it is pinned to                                                                                              |
 | [0059](./0059-a-claim-on-a-work-item-belongs-to-one-ild.md)                                    | A claim on a work item belongs to one ILD, and ends by its holder or a timeout                                                                                            |
+| [0060](./0060-a-checks-preview-is-self-contained.md)                                           | A check that needs the app running gets a throwaway copy of a self-contained preview profile                                                                              |
 
 New ADRs use the next sequential number: a title that states the decision, then a short paragraph with the context, the decision and why. Add considered options or consequences only when they are worth remembering.
 

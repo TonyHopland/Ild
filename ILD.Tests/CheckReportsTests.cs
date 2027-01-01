@@ -40,7 +40,7 @@ public class CheckReportsTests : IDisposable
 
         public Fake(params string[] defined)
         {
-            Checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>())).ReturnsAsync(defined);
+            Checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>())).ReturnsAsync(defined.Select(name => new DefinedCheck(name)).ToList());
             Checks.Setup(c => c.ListAsync(RunId, It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Rows.ToList());
             Checks.Setup(c => c.ReadLogAsync(RunId, It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid _, Guid id, CancellationToken _) => Logs.GetValueOrDefault(id));
@@ -126,6 +126,27 @@ public class CheckReportsTests : IDisposable
         fake.Checks.Verify(c => c.StartAsync(RunId, It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, null, true, 301, 0, Ct));
         await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, ["unit"], true, 5, 21, Ct));
+    }
+
+    [Fact]
+    public async Task All_checks_leaves_an_on_demand_check_out_and_naming_it_runs_it()
+    {
+        var fake = new Fake();
+        fake.Checks.Setup(c => c.ListChecksAsync(RunId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DefinedCheck("unit"), new DefinedCheck("explore", OnDemand: true)]);
+        var unit = fake.Add("unit", CheckExecutionState.Passed);
+        var explore = fake.Add("explore", CheckExecutionState.Passed);
+        fake.Checks.Setup(c => c.StartAsync(RunId, "unit", 0, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([unit], "t", false, false));
+        fake.Checks.Setup(c => c.StartAsync(RunId, "explore", 0, It.IsAny<CancellationToken>())).ReturnsAsync(new CheckStart([explore], "t", false, false));
+        var reports = Reports(fake);
+
+        var all = await reports.RunAsync(RunId, null, true, 5, 0, Ct);
+        var named = await reports.RunAsync(RunId, ["explore"], true, 5, 0, Ct);
+        var bad = await Assert.ThrowsAsync<CheckRequestException>(() => reports.RunAsync(RunId, ["nope"], true, 5, 0, Ct));
+
+        Assert.Equal(["unit"], all.Checks.Select(c => c.Check));
+        Assert.Equal(["explore"], named.Checks.Select(c => c.Check));
+        Assert.Contains("It defines: unit, explore (on demand).", bad.Message);
     }
 
     [Fact]

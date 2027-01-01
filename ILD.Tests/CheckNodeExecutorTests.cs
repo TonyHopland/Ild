@@ -42,7 +42,7 @@ public class CheckNodeExecutorTests
 
         public Fixture(params string[] defined)
         {
-            Checks.Setup(c => c.ListChecksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(defined);
+            Checks.Setup(c => c.ListChecksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(defined.Select(name => new DefinedCheck(name)).ToList());
             Checks.Setup(c => c.ReadCurrentAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid _, IReadOnlyList<string>? names, CancellationToken _) => (names ?? defined)
                     .Select(name => new CheckCurrentTree(name, TreeOf(name), Changed.Contains(name), DefinitionErrors.GetValueOrDefault(name)))
@@ -125,6 +125,22 @@ public class CheckNodeExecutorTests
         Assert.Contains("- lint: passed", output);
         Assert.DoesNotContain("Warning", output);
         Assert.Equal(["unit", "lint"], fixture.Started);
+    }
+
+    [Theory]
+    [InlineData(new string[0], new[] { "unit" })]
+    [InlineData(new[] { "explore" }, new[] { "explore" })]
+    public async Task An_on_demand_check_runs_only_when_the_node_names_it(string[] named, string[] started)
+    {
+        var fixture = new Fixture("unit", "explore")
+            .Ended("unit", CheckExecutionState.Passed)
+            .Ended("explore", CheckExecutionState.Passed);
+        fixture.Checks.Setup(c => c.ListChecksAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new DefinedCheck("unit"), new DefinedCheck("explore", OnDemand: true)]);
+
+        Succeeded(await RunAsync(fixture, new { checks = named }));
+
+        Assert.Equal(started, fixture.Started);
     }
 
     [Fact]

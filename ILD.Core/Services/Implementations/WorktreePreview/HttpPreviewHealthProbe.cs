@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Sockets;
 using ILD.Core.Services.RunHosts;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -31,8 +32,7 @@ internal sealed class HttpPreviewHealthProbe(IHttpClientFactory httpClientFactor
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                using var response = await client.GetAsync(probed, cancellationToken);
-                if (response.IsSuccessStatusCode)
+                if (await AnswersAsync(client, new Uri(probed), cancellationToken))
                     return;
             }
             catch
@@ -51,6 +51,22 @@ internal sealed class HttpPreviewHealthProbe(IHttpClientFactory httpClientFactor
 
         throw new InvalidOperationException(
             $"Preview service '{serviceName}' did not become healthy at {healthUrl} within {timeoutSeconds}s{(probed == healthUrl ? "" : $" (reached at {probed})")}.");
+    }
+
+    // A tcp URL is healthy once it accepts a connection, for a service that speaks no HTTP.
+    private static async Task<bool> AnswersAsync(HttpClient client, Uri url, CancellationToken cancellationToken)
+    {
+        if (url.Scheme != "tcp")
+        {
+            using var response = await client.GetAsync(url, cancellationToken);
+            return response.IsSuccessStatusCode;
+        }
+
+        using var socket = new TcpClient();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(client.Timeout);
+        await socket.ConnectAsync(url.DnsSafeHost, url.Port, limit.Token);
+        return true;
     }
 
     /// <summary>

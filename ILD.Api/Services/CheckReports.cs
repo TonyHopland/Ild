@@ -78,12 +78,16 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
         var defined = await checks.ListChecksAsync(runId, ct);
         if (defined.Count == 0)
             throw new CheckRequestException("ild.config.json defines no checks.");
-        var chosen = names is { Count: > 0 } ? names.Distinct(StringComparer.OrdinalIgnoreCase).ToList() : defined.ToList();
+        var chosen = names is { Count: > 0 }
+            ? names.Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            : defined.Where(d => !d.OnDemand).Select(d => d.Name).ToList();
+        if (chosen.Count == 0)
+            throw new CheckRequestException($"Every check is on demand, so name the ones to run in checks. It defines: {DefinedCheck.Listed(defined)}.");
 
         // Every name is validated before anything starts.
         foreach (var name in chosen)
-            if (!defined.Contains(name, StringComparer.OrdinalIgnoreCase))
-                throw new CheckRequestException($"Check '{name}' is not defined in ild.config.json. It defines: {string.Join(", ", defined)}.");
+            if (!defined.Any(d => string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)))
+                throw new CheckRequestException($"Check '{name}' is not defined in ild.config.json. It defines: {DefinedCheck.Listed(defined)}.");
 
         var started = new List<CheckStart>();
         try
@@ -245,8 +249,8 @@ public sealed class CheckReports(IRunChecks checks, IEventLogService events, ILo
     public async Task<CheckComparisonReport> CompareAsync(Guid runId, string check, string from, string to, CancellationToken ct)
     {
         var defined = await checks.ListChecksAsync(runId, ct);
-        var name = defined.FirstOrDefault(d => string.Equals(d, check, StringComparison.OrdinalIgnoreCase))
-            ?? throw new CheckRequestException($"Check '{check}' is not defined in ild.config.json. It defines: {string.Join(", ", defined)}.");
+        var name = defined.FirstOrDefault(d => string.Equals(d.Name, check, StringComparison.OrdinalIgnoreCase))?.Name
+            ?? throw new CheckRequestException($"Check '{check}' is not defined in ild.config.json. It defines: {DefinedCheck.Listed(defined)}.");
         var left = new CheckTreeRef(from, await ResolveAsync(runId, name, from, ct));
         var right = new CheckTreeRef(to, await ResolveAsync(runId, name, to, ct));
         try

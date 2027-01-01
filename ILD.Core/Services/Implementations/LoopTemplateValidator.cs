@@ -368,7 +368,7 @@ public static class LoopTemplateValidator
         if (config?["checks"] is null) return;
         if (config["checks"] is not JsonArray names)
         {
-            errors.Add($"Check node {display} checks must be a list of check names, e.g. {Example}; leave it out to run every check.");
+            errors.Add($"Check node {display} checks must be a list of check names, e.g. {Example}; leave it out to run every check that is not on demand.");
             return;
         }
 

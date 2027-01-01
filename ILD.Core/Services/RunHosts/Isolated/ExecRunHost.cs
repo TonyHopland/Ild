@@ -85,7 +85,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
                             (
                                 ILD_RELAY_AUTH=$(printf %s "${relay_to%%@*}" | base64 -w0); ILD_RELAY_UPSTREAM=${relay_to#*@}
                                 export ILD_RELAY_AUTH ILD_RELAY_UPSTREAM
-                                unset {{ProcessMark.Variable}}
+                                unset {{ProcessMark.Variable}} {{ProcessMark.PreviewCopyVariable}}
                                 exec setsid socat "TCP-LISTEN:$relay_port,bind=127.0.0.1,reuseaddr,fork" "EXEC:bash $relay_dir/relay.sh,nofork"
                             ) </dev/null >/dev/null 2>&1 9>&- &
                             relay_pid=$!; relay_wait=0
@@ -131,14 +131,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         exec "$@"
         """;
 
-    // Kills what carries the mark $1 until two looks in a row find none (see ProcessMark); exits 1 when some outlast the time
-    // limit, which is within what the callers of both scripts wait.
+    // Kills what carries the environment assignment $mark until two looks in a row find none (see ProcessMark); exits 1 when some outlast the time
+    // limit, which is within what the callers of these scripts wait.
     private const string EndMarkedScript = $$"""
         empty=0; deadline=$(( $(date +%s) + 8 ))
         while :; do
             left=
             for e in /proc/[0-9]*/environ; do
-                tr '\0' '\n' 2>/dev/null < "$e" | grep -qxF "{{ProcessMark.Variable}}=$1" || continue
+                tr '\0' '\n' 2>/dev/null < "$e" | grep -qxF "$mark" || continue
                 p=${e%/environ}
                 kill -s KILL "${p#/proc/}" 2>/dev/null
                 left="$left ${p#/proc/}"
@@ -173,6 +173,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             while pgrep -s "$sid" >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i+1)); done
             pkill -KILL -s "$sid" 2>/dev/null
         fi
+        mark="{{ProcessMark.Variable}}=$1"
         {{EndMarkedScript}}
         """;
 
@@ -191,6 +192,13 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
             kill -s KILL -- "-$pid" 2>/dev/null
         fi
         [ -n "$2" ] || exit 0
+        mark="{{ProcessMark.Variable}}=$1"
+        {{EndMarkedScript}}
+        """;
+
+    /// <summary>Ends what carries <see cref="ProcessMark.PreviewCopyVariable"/> with the execution <c>$1</c>.</summary>
+    internal const string KillPreviewCopyScript = $$"""
+        mark="{{ProcessMark.PreviewCopyVariable}}=$1"
         {{EndMarkedScript}}
         """;
 
@@ -1427,6 +1435,14 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         return result.Success && int.TryParse(result.StdOut.Trim(), out var killed) ? killed : 0;
     }
 
+
+    public async Task KillPreviewCopyAsync(Guid runId, Guid executionId, CancellationToken ct = default)
+    {
+        if (await HeldOwnerAsync(runId, ct) is not { } owner) return;
+        var result = await RunScriptAsync(owner, KillPreviewCopyScript, [executionId.ToString("N")], ct);
+        if (!result.Success)
+            throw new IOException($"not all processes of the preview copy could be ended: {result.StdErr.Trim()}");
+    }
 
     /// <summary>The directory, in the run's process directory, of the commands with no owner: one per run or chat they run in, since every chat shares a container.</summary>
     internal static string UnownedGroup(Guid? runIn) => runIn is { } holder ? $"unowned-{holder:N}" : "unowned";

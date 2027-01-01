@@ -7,6 +7,16 @@ internal static class PreviewTemplates
 {
     internal static readonly Regex TokenRegex = new("\\$\\{([^}]+)\\}", RegexOptions.Compiled);
 
+    // Only a name makes it a reference: ${PORT:-3000} and the like are the shell's.
+    private static readonly Regex CheckPortRegex = new("\\$\\{PORT:([^-=+?0-9\\s:{}$][^}]*)\\}", RegexOptions.Compiled);
+
+    /// <summary>The port aliases a check's command names.</summary>
+    public static IEnumerable<string> PortAliasesOf(string command) => CheckPortRegex.Matches(command).Select(m => m.Groups[1].Value);
+
+    /// <summary>A check's command with each <c>${PORT:name}</c> expanded; anything else is left for the shell.</summary>
+    public static string ExpandPorts(string command, IReadOnlyDictionary<string, int> ports)
+        => CheckPortRegex.Replace(command, m => ports.TryGetValue(m.Groups[1].Value, out var port) ? port.ToString() : m.Value);
+
     public static IEnumerable<string> Tokens(IEnumerable<string> templates)
         => templates.SelectMany(template => TokenRegex.Matches(template).Select(match => match.Groups[1].Value));
 

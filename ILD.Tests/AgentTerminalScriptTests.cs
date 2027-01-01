@@ -89,6 +89,36 @@ public sealed class AgentTerminalScriptTests : IDisposable
     }
 
     [Fact]
+    public async Task Ending_a_preview_copy_kills_what_carries_its_execution_and_no_other()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        Process Start(string execution)
+        {
+            var psi = new ProcessStartInfo("setsid");
+            psi.ArgumentList.Add("sleep");
+            psi.ArgumentList.Add("300");
+            psi.Environment[ProcessMark.PreviewCopyVariable] = execution;
+            return Process.Start(psi)!;
+        }
+        var execution = Guid.NewGuid().ToString("N");
+        using var copy = Start(execution);
+        using var other = Start(Guid.NewGuid().ToString("N"));
+
+        try
+        {
+            await RunAsync("sh", ExecRunHost.KillPreviewCopyScript, execution);
+
+            await copy.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
+            Assert.False(other.HasExited);
+        }
+        finally
+        {
+            if (!copy.HasExited) copy.Kill();
+            other.Kill();
+        }
+    }
+
+    [Fact]
     public async Task Killing_a_marked_command_that_has_exited_ends_what_it_left_in_a_process_group_of_its_own()
     {
         if (!OperatingSystem.IsLinux()) return;

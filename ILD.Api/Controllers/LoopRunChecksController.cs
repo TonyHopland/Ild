@@ -98,6 +98,7 @@ public class LoopRunChecksController(
                     }),
                 }),
             currentError,
+            onDemand = current.Where(c => c.OnDemand).Select(c => c.Check),
             warnings = current.SelectMany(c => c.Warnings.Select(w => new { check = c.Check, text = w })),
             definitionWarnings = current.SelectMany(c => c.DefinitionWarnings.Select(w => new { check = c.Check, text = w })),
         });

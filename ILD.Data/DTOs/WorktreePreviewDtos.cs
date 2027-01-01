@@ -65,7 +65,10 @@ public sealed class WorktreePreviewProfileResponse
     public string Name { get; set; } = string.Empty;
     public List<WorktreePreviewServiceResponse> Services { get; set; } = new();
 
-    public WorktreePreviewProfileResponse Clone() => new() { Name = Name, Services = Services.Select(row => row.Clone()).ToList() };
+    /// <summary>The profile never gets the repository's preview <c>.env</c> or kept preview data.</summary>
+    public bool SelfContained { get; set; }
+
+    public WorktreePreviewProfileResponse Clone() => new() { Name = Name, SelfContained = SelfContained, Services = Services.Select(row => row.Clone()).ToList() };
 }
 
 /// <summary>The install step a start is on: 1-based <see cref="Index"/> of <see cref="Total"/>, and its command as written in <c>ild.config.json</c>.</summary>

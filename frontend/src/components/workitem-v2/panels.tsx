@@ -1241,6 +1241,7 @@ export function PreviewPanel({
   // always the one a stopped or failed preview still reports.
   const startProfile = chosen?.name ?? preview?.profileName ?? undefined;
   const shownServices = chosen?.services ?? preview?.services;
+  const selfContained = profiles.find((p) => p.name === startProfile)?.selfContained;
   const serviceAliases = shownServices?.map((s) => s.portAlias).join(",") ?? "";
   // Reset edits when the set of services changes (e.g. a different profile).
   useEffect(() => {
@@ -1308,6 +1309,11 @@ export function PreviewPanel({
           preview?.profileName && <span className="run-time">profile: {preview.profileName}</span>
         )}
       </div>
+      {selfContained && (
+        <div className="preview-message">
+          This profile is self-contained: it does not use the repository's <code>.env</code>.
+        </div>
+      )}
       {preview?.install && (
         <div className="preview-message">
           Installing step {preview.install.index} of {preview.install.total}:{" "}

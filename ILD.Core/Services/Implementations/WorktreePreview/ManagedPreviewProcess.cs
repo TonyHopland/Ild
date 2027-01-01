@@ -27,6 +27,9 @@ internal sealed class ManagedPreviewProcess
         LogFilePath = logFilePath;
     }
 
+    /// <summary>Started with a process mark, so a kill also ends what it left running after it exited.</summary>
+    public bool Marked { get; init; }
+
     public PreviewServiceConfig Service { get; }
     public IRunProcess Process { get; }
     public StreamWriter Writer { get; }

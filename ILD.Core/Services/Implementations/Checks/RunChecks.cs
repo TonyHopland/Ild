@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ILD.Core.Services.Implementations.Executors;
+using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Isolated;
@@ -197,8 +198,8 @@ public sealed class RunChecks : IRunChecks
         return (flight.Row, flight.Task, false, true);
     }
 
-    public async Task<IReadOnlyList<string>> ListChecksAsync(Guid runId, CancellationToken ct = default)
-        => (await LoadChecksAsync(runId, ct)).Checks.Keys.ToList();
+    public async Task<IReadOnlyList<DefinedCheck>> ListChecksAsync(Guid runId, CancellationToken ct = default)
+        => (await LoadChecksAsync(runId, ct)).Checks.Select(c => new DefinedCheck(c.Key, c.Value.OnDemand)).ToList();
 
     public async Task<string> CurrentTreeHashAsync(Guid runId, string check, CancellationToken ct = default)
         => (await ReadTreeAsync(await PrepareAsync(runId, check, ct), null, ct)).Hash;
@@ -236,7 +237,8 @@ public sealed class RunChecks : IRunChecks
         return setups.Select((setup, i) => new CheckCurrentTree(
             names[i], trees[i].Hash,
             onBase is not null && (!onBase.TryGetValue(setup.Check, out var baseConfig) || DefinitionHashOf(baseConfig) != setup.DefinitionHash),
-            baseError?.Invoke(setup.Check))).ToList();
+            baseError?.Invoke(setup.Check),
+            setup.Config.OnDemand)).ToList();
     }
 
     /// <summary>The checks <c>origin/&lt;base&gt;</c> defines for the run, or, when they cannot be read, why, as said of one check.</summary>
@@ -272,10 +274,11 @@ public sealed class RunChecks : IRunChecks
 
     public async Task<IReadOnlyList<CheckTestedTree>> ListTestedAsync(Guid runId, string? check = null, CancellationToken ct = default)
     {
-        var names = check is null ? await ListChecksAsync(runId, ct) : [(await PrepareAsync(runId, check, ct)).Check];
-        var executions = await ListAsync(runId, check is null ? null : names[0], ct);
+        var defined = await ListChecksAsync(runId, ct);
+        var only = check is null ? null : (await PrepareAsync(runId, check, ct)).Check;
+        var executions = await ListAsync(runId, only, ct);
         var tested = new List<CheckTestedTree>();
-        foreach (var name in names)
+        foreach (var (name, onDemand) in defined.Where(d => only is null || d.Name == only))
         {
             var own = executions.Where(e => e.Check == name && e.SupersededById is null).ToList();
             if (own.Count == 0) continue;
@@ -290,7 +293,7 @@ public sealed class RunChecks : IRunChecks
                 var finished = CheckResultAnalysis.AtLatestDefinition(tree.Where(e => e.State is CheckExecutionState.Passed or CheckExecutionState.Failed).ToList());
                 tested.Add(new CheckTestedTree(
                     name, tree.Key, labels, latest.Id, latest.State, finished.Count,
-                    finished.Count(e => e.State == CheckExecutionState.Passed), tree.Max(e => e.EndedAt ?? e.StartedAt)));
+                    finished.Count(e => e.State == CheckExecutionState.Passed), tree.Max(e => e.EndedAt ?? e.StartedAt), onDemand));
             }
         }
         return tested.OrderBy(t => t.Check, StringComparer.Ordinal).ThenByDescending(t => t.LastAt).ToList();
@@ -501,13 +504,16 @@ public sealed class RunChecks : IRunChecks
         var name = checks.Keys.FirstOrDefault(k => string.Equals(k, check, StringComparison.OrdinalIgnoreCase))
             ?? throw new CheckUnavailableException(
                 $"Check '{check}' is not defined in {PreviewConfigLoader.ConfigFileName}." +
-                (checks.Count == 0 ? " It defines no checks." : $" It defines: {string.Join(", ", checks.Keys)}."));
+                (checks.Count == 0 ? " It defines no checks." : $" It defines: {DefinedCheck.Listed(checks.Select(c => new DefinedCheck(c.Key, c.Value.OnDemand)))}."));
         var config = checks[name];
         return new Setup(run.Id, run.WorktreePath!, name, config, DefinitionHashOf(config), repositoryId, run);
     }
 
+    // The profile a check's preview runs is part of what it tests, whatever its paths leave out.
     private static string DefinitionHashOf(CheckConfig config)
-        => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(config)));
+        => Convert.ToHexStringLower(SHA256.HashData(config.PreviewProfile is null
+            ? JsonSerializer.SerializeToUtf8Bytes(config)
+            : JsonSerializer.SerializeToUtf8Bytes(new { Check = config, Profile = config.PreviewProfile })));
 
     private async Task<TreeReading> ReadTreeAsync(Setup setup, string? baseRef, CancellationToken ct)
     {
@@ -748,7 +754,7 @@ public sealed class RunChecks : IRunChecks
         var watch = WatchTreeAsync(setup, running, stopWatch.Token);
         try
         {
-            return (await RunProcessAsync(sp, setup, row, moved.Token), null);
+            return (await RunProcessAsync(sp, setup, row, start, moved.Token), null);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && moved.IsCancellationRequested)
         {
@@ -871,7 +877,7 @@ public sealed class RunChecks : IRunChecks
         }
     }
 
-    private async Task<int> RunProcessAsync(IServiceProvider sp, Setup setup, CheckExecution row, CancellationToken ct)
+    private async Task<int> RunProcessAsync(IServiceProvider sp, Setup setup, CheckExecution row, TreeReading start, CancellationToken ct)
     {
         var worktree = Path.GetFullPath(setup.Worktree);
         var workingDirectory = Path.GetFullPath(Path.Combine(worktree, setup.Config.Cwd ?? "."));
@@ -885,17 +891,24 @@ public sealed class RunChecks : IRunChecks
         _live[row.Id] = log;
         try
         {
+            // Declared in this order so that the copy is gone before the next one of the run starts, however this ends.
+            using var slot = setup.Config.Preview is null ? null : await HoldCopySlotAsync(setup.RunId, ct);
+            await using var copy = setup.Config.Preview is null ? null : await StartCopyAsync(sp, setup, row, start, log, ct);
+            var command = copy is null ? setup.Config.Command : PreviewTemplates.ExpandPorts(setup.Config.Command, copy.Ports);
+            // ILD shutting down takes the copy away, so the check ends with it rather than fail against nothing.
+            using var stoppable = CancellationTokenSource.CreateLinkedTokenSource(ct, copy?.Stopping ?? CancellationToken.None);
+
             using var prepared = await PreparedRunCommand.CreateAsync(
-                sp, setup.RunId, setup.RepositoryId, CmdNodeExecutor.ShellStartInfo(setup.Config.Command, workingDirectory), _log, ct,
+                sp, setup.RunId, setup.RepositoryId, CmdNodeExecutor.ShellStartInfo(command, workingDirectory), _log, stoppable.Token,
                 new Dictionary<string, string> { [CheckShimFiles.OffVariable] = CheckShimFiles.Off });
-            using var process = await sp.GetRunCommands().StartCommandAsync(prepared.Command with { MarkProcesses = true }, ct);
+            using var process = await sp.GetRunCommands().StartCommandAsync(prepared.Command with { MarkProcesses = true }, stoppable.Token);
             var pumps = Task.WhenAll(
                 BoundedOutput.PumpAsync(process.StandardOutput, long.MaxValue, text => { log.Append(text); return Task.CompletedTask; }),
                 BoundedOutput.PumpAsync(process.StandardError, long.MaxValue, text => { log.Append(text); return Task.CompletedTask; }));
             try
             {
-                await process.WaitForExitAsync(ct);
-                await pumps.WaitAsync(ct);
+                await process.WaitForExitAsync(stoppable.Token);
+                await pumps.WaitAsync(stoppable.Token);
             }
             catch (OperationCanceledException)
             {
@@ -912,6 +925,48 @@ public sealed class RunChecks : IRunChecks
         {
             log.Complete();
             _live.TryRemove(row.Id, out _);
+        }
+    }
+
+    // One copy per run at a time: each is a whole app beside the checks still running. The key cannot be a check's name.
+    private async Task<IDisposable> HoldCopySlotAsync(Guid runId, CancellationToken ct)
+    {
+        SemaphoreSlim? slot;
+        lock (_gate)
+        {
+            if (!_gates.TryGetValue((runId, CopySlot), out slot))
+                _gates[(runId, CopySlot)] = slot = new SemaphoreSlim(1, 1);
+        }
+        await slot.WaitAsync(ct);
+        return new Held(slot);
+    }
+
+    private const string CopySlot = " preview copy";
+
+    private sealed class Held(SemaphoreSlim slot) : IDisposable
+    {
+        public void Dispose() => slot.Release();
+    }
+
+    private static async Task<IPreviewCopy> StartCopyAsync(
+        IServiceProvider sp, Setup setup, CheckExecution row, TreeReading start, CheckLog log, CancellationToken ct)
+    {
+        var profile = setup.Config.Preview!.Trim();
+        log.Append($"Starting a copy of preview profile '{profile}'...\n");
+        var feeds = (await sp.GetRequiredService<IPackageFeedResolver>().ResolveAsync(setup.RepositoryId)).Feeds;
+        try
+        {
+            var copy = await sp.GetRequiredService<IWorktreePreviewService>().StartCopyAsync(
+                new PreviewCopyRequest(
+                    setup.RunId, row.Id, setup.Worktree, start.Tree, profile, JsonSerializer.Serialize(setup.Config.PreviewProfile), feeds), ct);
+            log.Append("The preview copy is healthy; running the check.\n");
+            return copy;
+        }
+        catch (PreviewCopyFailedException ex)
+        {
+            log.Append(ex.Log);
+            log.Append($"{ex.Message}\n");
+            throw new CheckUnavailableException($"Check '{setup.Check}' could not run. {ex.Message}", ex);
         }
     }
 

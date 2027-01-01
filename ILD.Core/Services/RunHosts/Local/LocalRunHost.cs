@@ -208,6 +208,14 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         return killed;
     }
 
+    // Found by what they carry rather than by what this process started, so those an earlier ILD started are ended too.
+    public Task KillPreviewCopyAsync(Guid runId, Guid executionId, CancellationToken ct = default)
+        => Task.Run(() =>
+        {
+            if (EndCarrying(ProcessMark.PreviewCopyVariable, executionId.ToString("N")) is { } left)
+                throw new IOException($"not all processes of the preview copy could be ended: {left}");
+        }, ct);
+
     // -- Terminal ----------------------------------------------------------------
 
     public Task<IPtyConnection> OpenTerminalAsync(PtyOptions options, ILD.Data.Enums.NetworkMode mode, CancellationToken ct = default)
@@ -287,7 +295,7 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
             while (IsRunning(cli) && waited.Elapsed < grace)
                 Thread.Sleep(20);
 
-            EndMarked(mark, killTree, failures);
+            EndMarked($"{ProcessMark.Variable}={mark}", killTree, failures);
         }
 
         if (failures.Count > 0)
@@ -295,20 +303,22 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
     }
 
     /// <summary>Ends what carries <paramref name="mark"/> (see <see cref="ProcessMark"/>). Null once none is left, else what could not be ended.</summary>
-    internal static string? EndMarked(string mark)
+    internal static string? EndMarked(string mark) => EndCarrying(ProcessMark.Variable, mark);
+
+    private static string? EndCarrying(string variable, string value)
     {
         var failures = new Dictionary<int, string>();
-        EndMarked(mark, KillProcessTree, failures);
+        EndMarked($"{variable}={value}", KillProcessTree, failures);
         return failures.Count > 0 ? Describe(failures) : null;
     }
 
-    private static void EndMarked(string mark, Action<int> killTree, Dictionary<int, string> failures)
+    private static void EndMarked(string assignment, Action<int> killTree, Dictionary<int, string> failures)
     {
         var waited = Stopwatch.StartNew();
         var empty = 0;
         while (true)
         {
-            var left = Marked(mark);
+            var left = Marked(assignment);
             if (left.Count == 0)
             {
                 if (++empty == 2) return;
@@ -368,11 +378,11 @@ public sealed class LocalRunHost : IRunHost, IRunHostOperator, ILocalTerminalCom
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    private static List<int> Marked(string mark)
+    private static List<int> Marked(string assignment)
     {
         var found = new List<int>();
         if (!Directory.Exists("/proc")) return found;
-        var entry = $"\0{ProcessMark.Variable}={mark}\0";
+        var entry = $"\0{assignment}\0";
         foreach (var directory in Directory.EnumerateDirectories("/proc"))
         {
             if (!int.TryParse(Path.GetFileName(directory), out var id)) continue;

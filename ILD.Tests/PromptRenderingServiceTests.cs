@@ -302,6 +302,19 @@ public class PromptRenderingServiceTests
     }
 
     [Fact]
+    public async Task An_on_demand_check_is_left_out_of_all_checks_and_read_by_name()
+    {
+        var checks = ChecksAt("now", CheckExecutionState.Passed);
+        checks.Setup(c => c.ReadCurrentAsync(It.IsAny<Guid>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new CheckCurrentTree("unit", "now", false, null), new CheckCurrentTree("explore", "now", false, null, OnDemand: true)]);
+        checks.Setup(c => c.ListAsync(It.IsAny<Guid>(), "explore", It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        using var run = new Run(checks.Object);
+
+        Assert.Equal("passed|not run at current tree", await run.RenderAsync("{{Checks.Status}}|{{Checks.explore.Status}}"));
+        Assert.DoesNotContain("explore", await run.RenderAsync("{{Checks.Summary}}"));
+    }
+
+    [Fact]
     public async Task A_check_with_no_result_at_the_current_tree_renders_as_not_run_there()
     {
         var checks = ChecksAt("now", CheckExecutionState.Passed);
