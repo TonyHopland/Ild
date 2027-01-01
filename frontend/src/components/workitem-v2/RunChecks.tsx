@@ -227,6 +227,10 @@ function Elapsed({ startedAt }: { startedAt: string }) {
   return <>{formatDurationMs(Math.max(0, now - Date.parse(startedAt)))}</>;
 }
 
+function OnDemandTag() {
+  return <span className="wiv2-check-on-demand">on demand</span>;
+}
+
 function StateBadge({ state }: { state: string }) {
   return <span className={`wiv2-check-state wiv2-check-state-${state}`}>{state}</span>;
 }
@@ -351,10 +355,12 @@ function TestList({
 function ExecutionRow({
   runId,
   execution,
+  onDemand,
   details = false,
 }: {
   runId: string;
   execution: RunCheckExecution;
+  onDemand: boolean;
   details?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -365,6 +371,7 @@ function ExecutionRow({
       <div className="wiv2-run-entry-head">
         <span className="wiv2-run-entry-name">{execution.check}</span>
         <StateBadge state={execution.state} />
+        {onDemand && <OnDemandTag />}
         {counts && <span className="wiv2-check-counts">{counts}</span>}
         <span className="wiv2-run-entry-meta">
           attempt {execution.attempt} · tree{" "}
@@ -450,7 +457,12 @@ export function RunChecksSection({
         </div>
       )}
       {executions.map((execution) => (
-        <ExecutionRow key={execution.id} runId={runId} execution={execution} />
+        <ExecutionRow
+          key={execution.id}
+          runId={runId}
+          execution={execution}
+          onDemand={!!view.onDemand?.includes(execution.check)}
+        />
       ))}
     </Collapsible>
   );
@@ -507,7 +519,7 @@ const OVERALL_LABEL: Record<string, string> = {
   unknown: "Tests",
 };
 
-function CheckSummaryLine({ check }: { check: RequestedCheck }) {
+function CheckSummaryLine({ check, onDemand }: { check: RequestedCheck; onDemand: boolean }) {
   const execution = standing(check);
   if (!execution)
     return (
@@ -524,6 +536,7 @@ function CheckSummaryLine({ check }: { check: RequestedCheck }) {
     <div className="wiv2-check-line">
       <span className="wiv2-run-entry-name">{check.check}</span>
       <StateBadge state={execution.state} />
+      {onDemand && <OnDemandTag />}
       {counts && <span className="wiv2-check-counts">{counts}</span>}
       {attempts && <span className="wiv2-run-entry-meta">{attempts}</span>}
       {check.cached && <span className="wiv2-check-cached">cached</span>}
@@ -594,7 +607,11 @@ export function CheckRunCard({
         summary={
           <>
             {checks.map((c) => (
-              <CheckSummaryLine key={c.check} check={c} />
+              <CheckSummaryLine
+                key={c.check}
+                check={c}
+                onDemand={!!view.onDemand?.includes(c.check)}
+              />
             ))}
             {warnings.length > 0 && (
               <div className="wiv2-check-warnings" role="note" aria-label="Check warnings">
@@ -606,7 +623,13 @@ export function CheckRunCard({
       >
         {checks.flatMap((c) =>
           c.executions.map((execution) => (
-            <ExecutionRow key={execution.id} runId={runId} execution={execution} details />
+            <ExecutionRow
+              key={execution.id}
+              runId={runId}
+              execution={execution}
+              onDemand={!!view.onDemand?.includes(c.check)}
+              details
+            />
           )),
         )}
       </Collapsible>

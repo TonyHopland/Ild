@@ -393,6 +393,8 @@ export interface WorkItemPrStatus {
 
 export interface WorktreePreviewProfile {
   name: string;
+  /** The profile never gets the repository's preview `.env` or kept preview data. */
+  selfContained?: boolean;
   services: WorktreePreviewService[];
 }
 
@@ -1093,6 +1095,8 @@ export interface RunChecksView {
   requests: RunCheckRequest[];
   /** Why the checks at the current tree could not be read; null when they were. No warnings then is not "nothing to warn about". */
   currentError: string | null;
+  /** The checks that run only when named. */
+  onDemand?: string[];
   warnings: RunCheckWarning[];
   /** Of the checks as they stand: a definition changed in the branch, or one that could not be compared. */
   definitionWarnings: RunCheckWarning[];

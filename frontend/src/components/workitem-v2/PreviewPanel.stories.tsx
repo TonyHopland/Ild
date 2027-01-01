@@ -64,3 +64,23 @@ export const HostnameTaken: Story = {
     await expect(note.top).toBeGreaterThanOrEqual(link.bottom);
   },
 };
+
+export const SelfContainedProfile: Story = {
+  args: {
+    detail: {
+      ...detail(),
+      preview: {
+        configured: true,
+        state: "stopped",
+        profileName: "seeded",
+        profiles: [{ name: "seeded", selfContained: true, services: [] }],
+        services: [{ ...service, status: "stopped" }],
+      },
+    } as unknown as WorkItemDetail,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText("This profile is self-contained", { exact: false }),
+    ).toBeVisible();
+  },
+};

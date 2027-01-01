@@ -2790,7 +2790,8 @@
   color: var(--text-2);
 }
 
-.wiv2-check-cached {
+.wiv2-check-cached,
+.wiv2-check-on-demand {
   font-size: 0.68rem;
   padding: 0 0.35rem;
   border: 1px solid var(--border-strong);
