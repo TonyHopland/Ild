@@ -1409,8 +1409,6 @@ namespace ILD.Data.Migrations
 
                     b.HasIndex("LoopTemplateVersionId");
 
-                    b.HasIndex("PrUrl");
-
                     b.HasIndex("Status");
 
                     b.HasIndex("WorkItemId");

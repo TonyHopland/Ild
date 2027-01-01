@@ -25,6 +25,7 @@ public interface ILoopRunStore
 
     /// <summary>Every session row of the run's agent terminals, those with nothing used included.</summary>
     Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalSessionsAsync(Guid runId);
+
     /// <summary>
     /// The most recent run whose isolated worktree is at <paramref name="worktreePath"/>.
     /// Each run gets its own worktree (ADR-0008), so this resolves a worktree path

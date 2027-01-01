@@ -3112,8 +3112,8 @@ public class WorkItemManagerTests
         var ltvId = SeedTemplateVersion(db);
 
         // A retried run can be pointed back at the PR its predecessor opened
-        // (PrSyncService and the manual Link PR action both write the URL onto
-        // whatever run is current). The same URL is one PR, listed once.
+        // (the PR node and the manual Link PR action both write the URL onto
+        // a run). The same URL is one PR, listed once.
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "retried", "", repoId);
         SeedRunWithPr(db, ltvId, id, "https://forgejo/repo/pulls/5", LoopRunStatus.Failed, DateTime.UtcNow.AddHours(-3));
         SeedRunWithPr(db, ltvId, id, "https://forgejo/repo/pulls/9", LoopRunStatus.Completed, DateTime.UtcNow.AddHours(-2));

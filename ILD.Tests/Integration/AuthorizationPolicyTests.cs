@@ -256,6 +256,18 @@ public class AuthorizationPolicyTests(SharedApiFactory factory) : IClassFixture<
         }
     }
 
+    [Fact]
+    public async Task A_proxys_basic_credential_beside_the_access_token_query_does_not_hide_the_token()
+    {
+        var token = await factory.GetAdminTokenAsync();
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "cHJveHk6c2VjcmV0");
+
+        var response = await client.GetAsync($"/api/v1/auth/me?access_token={token}", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     /// <summary>
     /// The level is read without a sign-in, but changing it is a setting like any other, and what the process wrote carries
     /// hostnames, tokens and user data, so reading that takes a session too.

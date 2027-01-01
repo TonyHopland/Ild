@@ -1,4 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
 using ILD.Data;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -25,7 +24,6 @@ public class PrAutoMergeStateTests
 {
     private const string PrUrl = "https://github.com/team/repo/pull/7";
     private const string RepoUrl = "https://github.com/team/repo";
-    private static readonly Guid RepositoryId = Guid.NewGuid();
 
     private sealed record Seeded(LoopRun Run, LoopRunNode RunNode);
 
@@ -64,7 +62,6 @@ public class PrAutoMergeStateTests
             HumanFeedbackReason = HumanFeedbackReasons.PrAwaitingMerge,
             RecoveryPolicy = RecoveryPolicy.AutoResume,
             PrUrl = PrUrl,
-            RepositoryId = RepositoryId,
             CurrentNodeId = prNode.Id,
             StartedAt = DateTime.UtcNow,
             PrAutoMerge = state,

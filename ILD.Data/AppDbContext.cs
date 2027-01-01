@@ -334,7 +334,6 @@ public class AppDbContext : DbContext
             e.HasIndex(l => l.WorkItemId);
             e.HasIndex(l => l.LoopTemplateVersionId);
             e.HasIndex(l => l.Status);
-            e.HasIndex(l => l.PrUrl);
             // One live run per work item, enforced where the race is: two starts
             // that both pass the engine's "is one active?" check must not both insert.
             // Each server numbers its own items, and a run from before runs named their server has none.

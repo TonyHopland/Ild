@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ILD.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20270101025521_RemoveProviderWebhookSecret")]
+    [Migration("20270101034312_RemoveProviderWebhookSecret")]
     partial class RemoveProviderWebhookSecret
     {
         /// <inheritdoc />
@@ -1411,8 +1411,6 @@ namespace ILD.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("LoopTemplateVersionId");
-
-                    b.HasIndex("PrUrl");
 
                     b.HasIndex("Status");
 

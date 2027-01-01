@@ -889,7 +889,7 @@ public sealed class WorkItemService : IWorkItemService
 
         // Recording a PR is a read-modify-write of the whole list, so it is done
         // as a compare-and-swap against the column it read: two reporters
-        // arriving together (a PR node opening one while a heartbeat marks another
+        // arriving together (a PR node opening one while ILD's PR heartbeat marks another
         // merged, or two ILD instances reconciling the same item) would
         // otherwise silently drop one of the two updates — and losing a PR link
         // is the entire failure this record exists to prevent. The loser re-runs

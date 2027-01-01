@@ -12,7 +12,7 @@ namespace ILD.Api.Authentication;
 /// per-launch token ILD issues to each run and chat it starts (see <see cref="ILD.Core.Services.Interfaces.IAgentTokenService"/>),
 /// and the <c>external-agent</c>, an AI session outside ILD presenting the token of a temporary
 /// grant the operator created (see <see cref="ILD.Core.Services.Interfaces.IExternalAgentGrantService"/>).
-/// "Agent or user" is any caller ILD itself launched or the operator; an external agent is admitted
+/// An external agent is admitted
 /// only by <see cref="AgentSurfacePolicy"/>.
 ///
 /// The fallback policy is the point of the whole arrangement: an endpoint that
