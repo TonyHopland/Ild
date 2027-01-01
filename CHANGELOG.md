@@ -143,7 +143,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A work item's Overview lists the items it blocks.**
 - **A work item's description uses the full width of its Overview, and wide tables and images stay inside it.**
 - **Editing a work item keeps its loop when the loop's name contains a comma.**
-- **The Loop Editor asks before discarding unsaved changes, and a save no longer mixes up two loops.**
+- **The Loop Editor asks before opening something else over unsaved changes, and saves no longer mix loops.**
+- **A prompt or PR description template you clear in the Loop Editor now stays cleared when saved.**
 - **A new loop stays open in the Loop Editor after its first save.**
 - **A node dropped from the palette lands under the pointer.**
 - **Saving a provider from a form opened earlier no longer takes the default mark back.**
@@ -185,6 +186,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A chrome-devtools MCP server now needs `--executable-path=/opt/ild-user-tools/chrome/current/chrome`.**
 - **The runner image's `RUNNER_WITH_CHROME` build argument is now `RUNNER_WITH_BROWSER_LIBS`.**
 - **The update converts your AI provider settings, and an older ILD cannot read them.** Back up both databases first, keep `ILD_SECRET_KEY`, and check AI Providers afterwards for unconverted values.
+- **A tool switched off by top-level `tools` or `permissions` in an OpenCode provider is available again.**
 - **Remove `--settings` from Claude Code's extra CLI arguments, or that provider or agent does not start.**
 - **A network whitelist has to allow `api.nuget.org`: ILD now downloads Microsoft's NuGet credential provider.**
 - **PostgreSQL moves from 17 to 19, and an existing database has to be dumped and restored once.** Follow "Upgrading PostgreSQL 17 to 19" in the deployment guide before you start the new version. Only the compose stack moves; ILD still runs on PostgreSQL 17.
