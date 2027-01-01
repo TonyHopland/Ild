@@ -101,15 +101,17 @@ public sealed class RunDeleterTests : IDisposable
     }
 
     [Fact]
-    public async Task The_runs_pending_edit_requests_are_withdrawn_and_decided_ones_stay_as_they_are()
+    public async Task The_runs_pending_edit_and_deletion_requests_are_withdrawn_and_decided_ones_stay_as_they_are()
     {
         var pending = await SeedRequestAsync(RequestKinds.WorkItemEdit, "pending");
         var decided = await SeedRequestAsync(RequestKinds.WorkItemEdit, "decided");
         await _requests.ClaimApprovalAsync(decided.Id, "someone", null, Ct);
+        var deletion = await SeedRequestAsync(RequestKinds.WorkItemDelete, "deletion");
 
         await Deleter().DeleteAsync(_run, Ct);
 
         Assert.Equal(RequestStates.Withdrawn, await StateOfAsync(pending));
+        Assert.Equal(RequestStates.Withdrawn, await StateOfAsync(deletion));
         Assert.Equal(RequestStates.Approved, await StateOfAsync(decided));
     }
 
