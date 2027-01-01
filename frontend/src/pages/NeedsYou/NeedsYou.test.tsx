@@ -1443,7 +1443,11 @@ describe("the number keys on a request", () => {
     );
     const card = await screen.findByTestId("request-card");
 
-    fireEvent.keyDown(window, { key: "1" });
+    // The keys are listened for from an effect, which may not have run when the card is first drawn.
+    await waitFor(() => {
+      if (posts.length === 0) fireEvent.keyDown(window, { key: "1" });
+      expect(posts).toHaveLength(1);
+    });
     await screen.findByText("Not yet.");
     expect(posts).toEqual(["/api/v1/requests/a/approve"]);
     fireEvent.keyDown(window, { key: "2" });
@@ -1502,7 +1506,8 @@ describe("the number keys on a request", () => {
       expect(document.activeElement).toBe(confirmButton());
     };
 
-    ask();
+    // The keys are listened for from an effect, which may not have run when the card is first drawn.
+    await waitFor(ask);
     for (const key of ["1", "2"]) fireEvent.keyDown(document.activeElement!, { key });
     expect(within(card).queryByRole("textbox")).toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
