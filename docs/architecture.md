@@ -40,4 +40,4 @@ The decisions behind this architecture — the WorkItem Server split, manual API
 
 ## Deeper internals
 
-For the full engineering reference — node execution semantics, recovery policies, edge-traversal limits, storage layout, and the auth/webhook enforcement model — see [CONTEXT.md](../CONTEXT.md). For the API design and conventions, see [api.md](./api.md). For product scope and requirements, see [PRD.md](./PRD.md).
+For the full engineering reference — node execution semantics, recovery policies, edge-traversal limits, storage layout, and the auth enforcement model — see [CONTEXT.md](../CONTEXT.md). For the API design and conventions, see [api.md](./api.md). For product scope and requirements, see [PRD.md](./PRD.md).

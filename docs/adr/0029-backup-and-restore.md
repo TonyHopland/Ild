@@ -1,5 +1,7 @@
 # ADR-0029: Backup and restore are two encrypted app-level exports
 
+> **Amendment (webhooks removed):** ILD takes no webhooks, and `RemoteProviders` no longer has a `WebhookSecret` column.
+
 > **Amended by [ADR-0059](./0059-a-claim-on-a-work-item-belongs-to-one-ild.md).** A claim times out in every status, not only Running and WaitingForIld, and every claim gets a fresh 15 minutes after a restore. No backup contains the identity of an ILD, which is a file in its data folder: without it the restored runs end.
 
 A logged-in user can take a backup of ILD's data and restore it on the same or a new
@@ -22,7 +24,7 @@ Investigated in the entities and migrations, not assumed.
 
 | Where | What | Protection at rest |
 | --- | --- | --- |
-| `RemoteProviders` | `ApiKey`, `WebhookSecret` | `enc.v1` with `ILD_SECRET_KEY`, if set |
+| `RemoteProviders` | `ApiKey` | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `AiProviders` | `ApiKey` | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `AiProviders` | `Config` (JSON, adapter settings), `Settings` (the CLI's own settings, MCP servers among them), `Unconverted` | `enc.v1` with `ILD_SECRET_KEY`, if set |
 | `AiAgents` | `Settings`, `Unconverted`, and `CustomMcpServersJson`, `OpencodeConfigJson` until converted | `enc.v1` with `ILD_SECRET_KEY`, if set |

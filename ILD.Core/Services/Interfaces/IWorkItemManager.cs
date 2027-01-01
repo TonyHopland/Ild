@@ -182,7 +182,7 @@ public interface IWorkItemManager
     /// throwaway ILD-local state, but the PR touches the repository and belongs
     /// to the item, so it has to outlive both the run and this ILD instance
     /// (WI-203). Idempotent on the URL — every path that learns something about
-    /// a PR (the PR node opening one, a webhook reporting a merge, a human
+    /// a PR (the PR node opening one, the heartbeat reporting a merge, a human
     /// linking one) reports it here, and reporting the same PR again updates it
     /// in place. Returns false when there is no remote configured or the server
     /// rejected the write; callers treat it as best-effort, since the next read

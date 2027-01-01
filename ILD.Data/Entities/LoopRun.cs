@@ -101,15 +101,6 @@ public class LoopRun : IHasUpdatedAt, IOfWorkItemServer
     public bool IsRecoverable => RecoverableHere(this);
 
     /// <summary>
-    /// Parked on a failure rather than at a question or by a halt: a node failed
-    /// with nowhere to go, out of memory or otherwise, or the run loop crashed. Only a person's retry moves
-    /// it on.
-    /// </summary>
-    [NotMapped]
-    public bool IsParkedOnFailure => Status == LoopRunStatus.WaitingHuman && !IsHalted
-        && HumanFeedbackReason is HumanFeedbackReasons.NodeFailed or HumanFeedbackReasons.RunCrashed or HumanFeedbackReasons.OutOfMemory;
-
-    /// <summary>
     /// The live AI session id captured mid-stream by the active adapter, so a
     /// halted run can be resumed against the SAME agent session. Written by the
     /// AI node executor in its own DI scope as the session id arrives.
@@ -258,7 +249,7 @@ public class LoopRun : IHasUpdatedAt, IOfWorkItemServer
     // Source of truth for {{Node.Input}} in prompt rendering.
     public string? PreviousNodeOutput { get; set; }
 
-    // Payload supplied by an external actor (human response, webhook signal)
+    // Payload supplied by an external actor (human response, PR signal)
     // while the run was parked at a waiting node.
     public string? ExternalActionResult { get; set; }
 

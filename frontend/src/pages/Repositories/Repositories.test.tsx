@@ -49,7 +49,6 @@ describe("Repositories page", () => {
     type: "gitea",
     baseUrl: "https://git.example.com",
     apiKey: "",
-    webhookSecret: "",
     createdAt: "2025-01-01T00:00:00Z",
   };
 
@@ -477,7 +476,6 @@ const testProviders = [
     type: "Forgejo",
     baseUrl: "https://git.example.com",
     apiKey: "***",
-    webhookSecret: null,
     createdAt: "2025-01-01T00:00:00Z",
   },
 ];

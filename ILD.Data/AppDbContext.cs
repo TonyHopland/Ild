@@ -158,7 +158,6 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<RemoteProvider>(e =>
         {
             e.Property(r => r.ApiKey).HasConversion(converter).HasMaxLength(2048);
-            e.Property(r => r.WebhookSecret).HasConversion(converter).HasMaxLength(1024);
         });
 
         modelBuilder.Entity<AiProvider>(e =>

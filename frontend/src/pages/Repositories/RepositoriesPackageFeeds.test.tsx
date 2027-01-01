@@ -10,7 +10,6 @@ const provider = {
   type: "gitea",
   baseUrl: "https://git.example.com",
   apiKey: "",
-  webhookSecret: "",
   createdAt: "2025-01-01T00:00:00Z",
 };
 

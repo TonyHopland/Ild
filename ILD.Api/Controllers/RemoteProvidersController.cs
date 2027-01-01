@@ -27,8 +27,6 @@ public class RemoteProvidersController : ControllerBase
         name = p.Name,
         type = p.Type,
         baseUrl = p.Url,
-        webhookSecret = string.IsNullOrEmpty(p.WebhookSecret) ? null : "***",
-        hasWebhookSecret = !string.IsNullOrEmpty(p.WebhookSecret),
         apiKey = string.IsNullOrEmpty(p.ApiKey) ? null : "***",
         hasApiKey = !string.IsNullOrEmpty(p.ApiKey),
         isDefault = p.IsDefault,
@@ -74,7 +72,6 @@ public class RemoteProvidersController : ControllerBase
             Type = request.Type,
             Url = request.BaseUrl,
             ApiKey = string.IsNullOrEmpty(request.ApiKey) ? null : request.ApiKey,
-            WebhookSecret = string.IsNullOrEmpty(request.WebhookSecret) ? null : request.WebhookSecret,
             IsDefault = request.IsDefault,
             CreatedAt = DateTime.UtcNow,
         };
@@ -95,7 +92,6 @@ public class RemoteProvidersController : ControllerBase
         p.Type = request.Type;
         p.Url = request.BaseUrl;
         if (!string.IsNullOrEmpty(request.ApiKey)) p.ApiKey = request.ApiKey;
-        if (!string.IsNullOrEmpty(request.WebhookSecret)) p.WebhookSecret = request.WebhookSecret;
         p.IsDefault = request.IsDefault;
         p.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();

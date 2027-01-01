@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -13,11 +12,10 @@ namespace ILD.Core.Services.Implementations.RemoteProviders;
 /// <summary>
 /// Shared scaffolding for HTTP-API remote git providers.
 /// GitHub and Forgejo expose the same REST shapes for the bulk of operations —
-/// PR creation, comment/status reads, HMAC webhook verification — and only
-/// diverge on auth headers, host/api-base resolution, the merge/branch/webhook
-/// endpoints, and webhook payload parsing. The identical parts (notably the
-/// security-sensitive HMAC check) live here so they cannot drift between
-/// providers; the divergent parts are abstract hooks. A provider shaped nothing
+/// PR creation, comment/status reads — and only diverge on auth headers,
+/// host/api-base resolution and the merge/branch endpoints. The identical parts
+/// live here so they cannot drift between providers; the divergent parts are
+/// abstract hooks. A provider shaped nothing
 /// like Gitea (Azure DevOps) overrides the virtual members wholesale rather than
 /// bending its REST surface into this one.
 /// </summary>
@@ -25,13 +23,6 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
 {
     public abstract string ProviderType { get; }
     public virtual int? MaxPullRequestDescriptionLength => null;
-    public abstract string WebhookRouteSegment { get; }
-
-    /// <summary>
-    /// Header carrying this provider's webhook credential. HMAC-SHA256 for the
-    /// providers that keep the default <see cref="VerifyWebhookSignature"/>.
-    /// </summary>
-    protected abstract string SignatureHeaderName { get; }
 
     /// <summary>Apply auth/accept/user-agent headers for this provider's API.</summary>
     protected abstract void ApplyHeaders(HttpClient http, RemoteProvider provider);
@@ -1198,9 +1189,6 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
         => Task.FromResult(new RemotePrWriteResult(
             false, null, $"Resolving review threads is not supported by {ProviderType} — its API has no thread to resolve."));
 
-    public Task UnregisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)
-        => Task.CompletedTask;
-
     public virtual Task<RemotePrWriteResult> CreatePullRequestCommentAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber, string body)
         => PrCommentHelper.CreatePullRequestCommentAsync(http, repo, prNumber, body, ApplyHeaders);
 
@@ -1315,9 +1303,6 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
         return string.Join(" → ", messages.Distinct());
     }
 
-    public virtual bool VerifyWebhookSignature(string body, IReadOnlyDictionary<string, string> headers, string secret)
-        => VerifyHmacSha256(body, GetHeader(headers, SignatureHeaderName), secret);
-
     public abstract Task<bool> MergePullRequestAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber, string? expectedHeadSha = null);
 
     /// <summary>The commit the pull request's head is at right now, or null if it cannot be read.</summary>
@@ -1368,26 +1353,5 @@ public abstract partial class RemoteGitProviderAdapterBase : IRemoteGitProviderA
     /// when it was already off; false when that could not be learned.
     /// </summary>
     public abstract Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
-    public abstract Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl);
     public abstract Task<bool> DeleteBranchAsync(HttpClient http, ResolvedRemoteRepository repo, string branchName);
-    public abstract WebhookPayload? ParseWebhookPayload(string body, IReadOnlyDictionary<string, string> headers);
-
-    protected static string? GetHeader(IReadOnlyDictionary<string, string> headers, string name)
-        => headers.TryGetValue(name, out var value) ? value : null;
-
-    protected static bool VerifyHmacSha256(string body, string? signature, string? secret)
-    {
-        if (string.IsNullOrEmpty(signature) || string.IsNullOrEmpty(secret))
-            return false;
-
-        var normalized = signature.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase)
-            ? signature["sha256=".Length..]
-            : signature;
-
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
-        var expected = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
-        return CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(normalized.ToLowerInvariant()),
-            Encoding.UTF8.GetBytes(expected));
-    }
 }

@@ -40,13 +40,6 @@ public static class IldAuthentication
     public const string UserSessionIdClaim = "ild:user-session-id";
 
     /// <summary>
-    /// Any authenticated caller, agent included. The opt-out from the user-only
-    /// fallback: the agent API surface, plus the webhook routes whose external
-    /// callers present an operator-configured token of either kind.
-    /// </summary>
-    public const string AgentOrUserPolicy = "AgentOrUser";
-
-    /// <summary>
     /// What the agent API (<c>/api/v1/agent/*</c>) and the MCP endpoint admit: the user, ILD's own agents
     /// and external-agent grants. The only policy that admits <see cref="ExternalAgentRole"/>.
     /// </summary>
@@ -79,10 +72,6 @@ public static class IldAuthentication
         services.AddAuthorizationBuilder()
             .SetFallbackPolicy(userOnly)
             .AddPolicy(UserOnlyPolicy, userOnly)
-            .AddPolicy(AgentOrUserPolicy, policy => policy
-                .AddAuthenticationSchemes(Scheme)
-                .RequireAuthenticatedUser()
-                .RequireRole(AgentRole, UserRole))
             .AddPolicy(AgentSurfacePolicy, policy => policy
                 .AddAuthenticationSchemes(Scheme)
                 .RequireAuthenticatedUser()

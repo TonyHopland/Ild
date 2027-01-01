@@ -1962,10 +1962,6 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
 
-                    b.Property<string>("WebhookSecret")
-                        .HasMaxLength(1024)
-                        .HasColumnType("character varying(1024)");
-
                     b.HasKey("Id");
 
                     b.HasIndex("Name");

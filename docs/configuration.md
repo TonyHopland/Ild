@@ -51,7 +51,7 @@ Remote providers, the WorkItem Server connection, repositories, AI providers, an
 
 The ILD API log level is also changeable at runtime through `PUT /api/v1/logging/level` without restarting, by a signed-in person; `ILD_LOG_LEVEL` only sets the starting level, so with sign-in broken, set it and restart. Reading the level needs no sign-in. The WorkItem Server has no runtime endpoint; its level is fixed at startup.
 
-ILD issues each run and chat its own token for its agent's calls back into the API and revokes it when the launch ends, so there is nothing to configure. A webhook needs no token of ILD's: it is let in by its provider's webhook secret alone, so remove any `?access_token=` from the webhook URL in the git host's settings.
+ILD issues each run and chat its own token for its agent's calls back into the API and revokes it when the launch ends, so there is nothing to configure.
 
 ## External agents
 
@@ -447,7 +447,7 @@ The drain runs inside the host stop, so the supervisor's grace period has to be 
 
 ## Secret encryption at rest
 
-API keys of remote and AI providers, webhook secrets, the settings JSON of AI providers and agents, repository preview `.env` files and package-feed PATs are persisted in the ILD database. When `ILD_SECRET_KEY` is set, those columns are encrypted with AES-256-GCM before they are written; the key is derived from the variable via SHA-256, so any non-empty string is accepted (use a high-entropy value such as `openssl rand -hex 32`). The startup log reports whether encryption is enabled.
+API keys of remote and AI providers, the settings JSON of AI providers and agents, repository preview `.env` files and package-feed PATs are persisted in the ILD database. When `ILD_SECRET_KEY` is set, those columns are encrypted with AES-256-GCM before they are written; the key is derived from the variable via SHA-256, so any non-empty string is accepted (use a high-entropy value such as `openssl rand -hex 32`). The startup log reports whether encryption is enabled.
 
 Behaviour is backwards-compatible so you can adopt it on an existing database without a data migration:
 

@@ -145,12 +145,6 @@ internal static class TestHostServiceCollectionExtensions
             => throw Unexpected(nameof(IRemoteProvider));
 
 
-        public Task RegisterWebhookAsync(string repoUrl, string callbackUrl)
-            => throw Unexpected(nameof(IRemoteProvider));
-
-        public Task UnregisterWebhookAsync(string repoUrl, string callbackUrl)
-            => throw Unexpected(nameof(IRemoteProvider));
-
         public Task<RemotePrStatus> GetPullRequestStatusAsync(string repoUrl, string prNumber)
             => throw Unexpected(nameof(IRemoteProvider));
 

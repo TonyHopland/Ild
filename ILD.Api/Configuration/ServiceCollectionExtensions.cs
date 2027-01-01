@@ -266,7 +266,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IBranchNameOverrideService, BranchNameOverrideService>();
         services.AddScoped<IRunBranchRenameService, RunBranchRenameService>();
         services.AddScoped<IRecoveryManager, RecoveryManager>();
-        services.AddScoped<IPrSyncService, PrSyncService>();
         services.AddScoped<IAdapterSessionSnapshotStore, AdapterSessionSnapshotStore>();
         // Legacy (remove with migration B): converts rows still in the old SessionJson column.
         services.AddHostedService<SessionSnapshotMigrationService>();

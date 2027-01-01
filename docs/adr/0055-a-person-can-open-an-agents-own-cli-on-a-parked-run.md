@@ -1,5 +1,7 @@
 # A person can open an agent's own CLI on a parked run
 
+> **Amendment (webhooks removed):** ILD takes no webhooks, so none is held or lost while a terminal is open. The pull request poll finds the change after it closes.
+
 When a run goes off track, an answer or a resume note were the only ways to steer its agent. The Container tab has a shell, but a CLI started there has no model sign-in, no ILD tools and none of the agent's settings, and signing in by hand would leave a real credential in the run's home, which [ADR-0031](./0031-model-gateway.md) exists to prevent. So **Open agent** starts a configured agent's own interactive CLI in the run's worktree and container, set up as a run's agent is.
 
 - **The launch belongs to the adapter.** It builds the launch from the setup its headless launch uses (merged settings, gateway placeholder or credential by the same rule, ILD tools, permission bypass), with whatever keeps first-run prompts away; and saves the sessions the CLI wrote. Nothing above it names a CLI. Under [ADR-0009](./0009-adapter-feature-parity.md) **every adapter provides this launch**.

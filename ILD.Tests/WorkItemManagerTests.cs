@@ -1814,7 +1814,7 @@ public class WorkItemManagerTests
         Assert.Null(db.Fresh().LoopRuns.Single(r => r.Id == runId).PrSnapshot);
     }
 
-    // The run is stopped by another scope while this one still holds it as waiting, as a merge webhook does.
+    // The run is stopped by another scope while this one still holds it as waiting.
     private static void StopElsewhere(TestDb db, Guid runId)
     {
         using var other = db.Fresh();
@@ -2206,7 +2206,7 @@ public class WorkItemManagerTests
     }
 
     [Fact]
-    public async Task GrantMerge_history_names_the_grant_even_when_the_webhook_reports_the_merge_straight_after()
+    public async Task GrantMerge_history_names_the_grant_even_when_the_heartbeat_reports_the_merge_straight_after()
     {
         var remote = new Mock<IRemoteProvider>();
         remote.Setup(r => r.MergePullRequestAsync(MergeRepoCloneUrl, "55", "abc123")).ReturnsAsync(true);
@@ -2214,12 +2214,12 @@ public class WorkItemManagerTests
         var (mgr, db, repoId, _, _) = SetupCore(out var engine, remote, server);
         using var _ = db;
         var (id, runId, _) = SeedPrAwaitingMerge(mgr, db, repoId, "https://example/repo/pulls/55", "ild/wi-x-run-55", wiredEdges: LoopOutputs.OnMerged);
-        // The forge's merge webhook lands while the merge call is still working: the first thing after the merge is the snapshot read.
+        // The heartbeat reads the merge while the merge call is still working: the first thing after the merge is the snapshot read.
         var reads = 0;
         remote.Setup(r => r.GetPullRequestSnapshotAsync(MergeRepoCloneUrl, "55")).ReturnsAsync(() =>
         {
             if (reads++ > 0)
-                mgr.RecordPullRequestAsync(WorkItemActor.System("instance-user", "pr webhook"), id, "https://example/repo/pulls/55", runId, merged: true).GetAwaiter().GetResult();
+                mgr.RecordPullRequestAsync(WorkItemActor.System("instance-user", "pr merge"), id, "https://example/repo/pulls/55", runId, merged: true).GetAwaiter().GetResult();
             return MergeSnapshot() with { HeadSha = "abc123" };
         });
 

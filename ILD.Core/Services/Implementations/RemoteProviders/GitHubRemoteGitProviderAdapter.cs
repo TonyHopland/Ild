@@ -13,8 +13,6 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
 
     public override string ProviderType => "GitHub";
     public override int? MaxPullRequestDescriptionLength => 65536;
-    public override string WebhookRouteSegment => "github";
-    protected override string SignatureHeaderName => "X-Hub-Signature-256";
 
     protected override bool HostMatches(Uri providerUri, Uri repoUri)
         => NormalizeGitHubHost(providerUri.Host).Equals(NormalizeGitHubHost(repoUri.Host), StringComparison.OrdinalIgnoreCase);
@@ -182,25 +180,6 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
             && hosted.ValueKind == JsonValueKind.String && hosted.GetString() is { Length: > 0 } hostedUrl)
             return hostedUrl;
         throw new InvalidOperationException("GitHub's answer has no url");
-    }
-
-    public override async Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)
-    {
-        ApplyHeaders(http, repo.Provider);
-        await http.PostAsJsonAsync(
-            $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/hooks",
-            new
-            {
-                name = "web",
-                active = true,
-                events = new[] { "pull_request", "pull_request_review", "issue_comment" },
-                config = new
-                {
-                    url = callbackUrl,
-                    content_type = "json",
-                    secret = repo.Provider.WebhookSecret,
-                },
-            });
     }
 
     public override async Task<bool> DeleteBranchAsync(HttpClient http, ResolvedRemoteRepository repo, string branchName)
@@ -428,22 +407,6 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
         return true;
     }
 
-    public override WebhookPayload? ParseWebhookPayload(string body, IReadOnlyDictionary<string, string> headers)
-    {
-        using var doc = JsonDocument.Parse(body);
-        var root = doc.RootElement;
-        var repoId = GetRepositoryId(root);
-        var eventName = GetHeader(headers, "X-GitHub-Event");
-
-        return eventName?.ToLowerInvariant() switch
-        {
-            "pull_request" => ParsePullRequestPayload(root, repoId),
-            "issue_comment" => ParseIssueCommentPayload(root, repoId),
-            "pull_request_review" => ParsePullRequestReviewPayload(root, repoId),
-            _ => null,
-        };
-    }
-
     protected override void ApplyHeaders(HttpClient http, RemoteProvider provider)
     {
         http.DefaultRequestHeaders.Authorization = null;
@@ -507,88 +470,4 @@ public sealed class GitHubRemoteGitProviderAdapter : RemoteGitProviderAdapterBas
 
     private static string NormalizeGitHubHost(string host)
         => host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase) ? "github.com" : host;
-
-    private static WebhookPayload? ParsePullRequestPayload(JsonElement root, string repoId)
-    {
-        var pr = root.GetProperty("pull_request");
-        var action = root.GetProperty("action").GetString();
-        if (!string.Equals(action, "closed", StringComparison.OrdinalIgnoreCase))
-            return null;
-
-        var merged = pr.TryGetProperty("merged", out var mergedValue) && mergedValue.GetBoolean();
-        return new WebhookPayload(
-            merged ? "pull_request.merged" : "pull_request.rejected",
-            repoId,
-            ReadValueText(pr, "number"),
-            ReadValueText(pr, "html_url") ?? ReadValueText(pr, "url"),
-            null,
-            merged ? "merged" : "closed");
-    }
-
-    private static WebhookPayload? ParseIssueCommentPayload(JsonElement root, string repoId)
-    {
-        if (!root.TryGetProperty("issue", out var issue)
-            || !issue.TryGetProperty("pull_request", out _)
-            || !root.TryGetProperty("comment", out var comment))
-            return null;
-
-        return new WebhookPayload(
-            "pull_request.comment",
-            repoId,
-            ReadValueText(issue, "number"),
-            ReadValueText(issue, "html_url"),
-            ReadValueText(comment, "body"),
-            null);
-    }
-
-    private static WebhookPayload? ParsePullRequestReviewPayload(JsonElement root, string repoId)
-    {
-        if (!root.TryGetProperty("pull_request", out var pr)
-            || !root.TryGetProperty("review", out var review))
-            return null;
-
-        var state = ReadValueText(review, "state");
-        if (string.Equals(state, "changes_requested", StringComparison.OrdinalIgnoreCase))
-        {
-            return new WebhookPayload(
-                "pull_request.rejected",
-                repoId,
-                ReadValueText(pr, "number"),
-                ReadValueText(pr, "html_url") ?? ReadValueText(pr, "url"),
-                ReadValueText(review, "body"),
-                "changes_requested");
-        }
-
-        var comment = ReadValueText(review, "body");
-        if (string.IsNullOrWhiteSpace(comment))
-            return null;
-
-        return new WebhookPayload(
-            "pull_request.review",
-            repoId,
-            ReadValueText(pr, "number"),
-            ReadValueText(pr, "html_url") ?? ReadValueText(pr, "url"),
-            comment,
-            null);
-    }
-
-    private static string GetRepositoryId(JsonElement root)
-        => root.TryGetProperty("repository", out var repository)
-            ? ReadValueText(repository, "id") ?? ReadValueText(repository, "full_name") ?? ReadValueText(repository, "name") ?? "unknown"
-            : "unknown";
-
-    /// <summary>
-    /// A property's text whatever its JSON type, which is what a webhook payload
-    /// needs: <c>number</c> and <c>id</c> arrive unquoted and would otherwise
-    /// read as absent. Deliberately not the base class's <c>ReadString</c>,
-    /// which answers null for anything but a string — sharing a name with it
-    /// while disagreeing about numbers is how a caller picks the wrong one.
-    /// </summary>
-    private static string? ReadValueText(JsonElement element, string propertyName)
-    {
-        if (!element.TryGetProperty(propertyName, out var value))
-            return null;
-
-        return value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
-    }
 }

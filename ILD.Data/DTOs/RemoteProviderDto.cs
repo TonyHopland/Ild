@@ -22,9 +22,6 @@ public class RemoteProviderDto
     [StringLength(4096)]
     public string? ApiKey { get; set; }
 
-    [StringLength(512)]
-    public string? WebhookSecret { get; set; }
-
     public bool IsDefault { get; set; }
 
     public DateTime CreatedAt { get; set; }

@@ -329,7 +329,7 @@ public sealed partial class LoopEngine : ILoopEngine
     private async Task LaunchAfterAwaitAsync(Guid runId)
     {
         // If a previous loop is still finalising (e.g. a Pause→Resume race or
-        // a webhook firing on the trailing edge of a parked run), wait for it
+        // the heartbeat firing on the trailing edge of a parked run), wait for it
         // to exit before starting a new one. This avoids duplicate LoopRunNode
         // rows when two loops would otherwise race on the same run.
         if (_drives.TaskOf(runId) is { IsCompleted: false } existing)
@@ -344,7 +344,7 @@ public sealed partial class LoopEngine : ILoopEngine
 
     internal Task LaunchAsync(Guid runId)
     {
-        // Ahead of the ownership gate below, because a claim, resume or webhook
+        // Ahead of the ownership gate below, because a claim, resume or heartbeat
         // landing mid-shutdown would otherwise spawn a driver the drain has
         // already walked past — one nothing will park and nothing will wait for.
         if (_shutdown.IsStopping)
@@ -354,7 +354,7 @@ public sealed partial class LoopEngine : ILoopEngine
         }
 
         // The backstop for the services that skip their passes during a restore: whatever else
-        // reaches a launch (a webhook, a resume) must not start a driver on data being replaced.
+        // reaches a launch (a signal, a resume) must not start a driver on data being replaced.
         if (_maintenance.IsActive)
         {
             _logger.LogDebug("LaunchAsync skipped for run {RunId}: a restore is replacing the data", runId);

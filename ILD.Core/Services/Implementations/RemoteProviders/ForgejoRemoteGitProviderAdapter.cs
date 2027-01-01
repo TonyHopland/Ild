@@ -11,8 +11,6 @@ namespace ILD.Core.Services.Implementations.RemoteProviders;
 public sealed class ForgejoRemoteGitProviderAdapter : RemoteGitProviderAdapterBase
 {
     public override string ProviderType => "Forgejo";
-    public override string WebhookRouteSegment => "forgejo";
-    protected override string SignatureHeaderName => "X-Forgejo-Signature";
 
     protected override bool HostMatches(Uri providerUri, Uri repoUri)
         => providerUri.Host.Equals(repoUri.Host, StringComparison.OrdinalIgnoreCase)
@@ -130,20 +128,6 @@ public sealed class ForgejoRemoteGitProviderAdapter : RemoteGitProviderAdapterBa
             && url.ValueKind == JsonValueKind.String && url.GetString() is { Length: > 0 } hosted)
             return hosted;
         throw new InvalidOperationException($"{ProviderType}'s answer has no browser_download_url");
-    }
-
-    public override async Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)
-    {
-        ApplyHeaders(http, repo.Provider);
-        await http.PostAsJsonAsync(
-            $"{repo.ApiBase}/repos/{repo.Owner}/{repo.Repo}/hooks",
-            new
-            {
-                type = "gitea",
-                config = new { url = callbackUrl, content_type = "json" },
-                events = new[] { "push", "pull_request", "pull_request_comment" },
-                active = true,
-            });
     }
 
     /// <summary>
@@ -301,63 +285,6 @@ public sealed class ForgejoRemoteGitProviderAdapter : RemoteGitProviderAdapterBa
         return resp.IsSuccessStatusCode;
     }
 
-    public override WebhookPayload? ParseWebhookPayload(string body, IReadOnlyDictionary<string, string> headers)
-    {
-        var normalized = TryParseNormalizedPayload(body);
-        if (normalized != null)
-            return normalized;
-
-        using var doc = JsonDocument.Parse(body);
-        var root = doc.RootElement;
-        var repoId = GetRepositoryId(root);
-        var pr = TryGetProperty(root, "pull_request");
-        var comment = TryGetProperty(root, "comment");
-        var review = TryGetProperty(root, "review");
-        var action = TryGetString(root, "action");
-
-        if (pr.HasValue)
-        {
-            var prId = TryGetString(pr.Value, "number");
-            var prUrl = TryGetString(pr.Value, "html_url") ?? TryGetString(pr.Value, "url");
-
-            if (string.Equals(action, "closed", StringComparison.OrdinalIgnoreCase))
-            {
-                var merged = TryGetBool(pr.Value, "merged");
-                return new WebhookPayload(
-                    merged ? "pull_request.merged" : "pull_request.rejected",
-                    repoId,
-                    prId,
-                    prUrl,
-                    null,
-                    merged ? "merged" : "closed");
-            }
-
-            if (comment.HasValue)
-            {
-                return new WebhookPayload(
-                    "pull_request.comment",
-                    repoId,
-                    prId,
-                    prUrl,
-                    TryGetString(comment.Value, "body"),
-                    null);
-            }
-
-            if (review.HasValue && string.Equals(TryGetString(review.Value, "state"), "changes_requested", StringComparison.OrdinalIgnoreCase))
-            {
-                return new WebhookPayload(
-                    "pull_request.rejected",
-                    repoId,
-                    prId,
-                    prUrl,
-                    TryGetString(review.Value, "body"),
-                    "changes_requested");
-            }
-        }
-
-        return null;
-    }
-
     protected override void ApplyHeaders(HttpClient http, RemoteProvider provider)
     {
         http.DefaultRequestHeaders.Authorization = null;
@@ -369,46 +296,4 @@ public sealed class ForgejoRemoteGitProviderAdapter : RemoteGitProviderAdapterBa
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("token", provider.ApiKey);
         }
     }
-
-    private static WebhookPayload? TryParseNormalizedPayload(string body)
-    {
-        try
-        {
-            var payload = JsonSerializer.Deserialize<WebhookPayload>(body, new JsonSerializerOptions
-            {
-                PropertyNameCaseInsensitive = true,
-            });
-
-            return string.IsNullOrWhiteSpace(payload?.EventType) || string.IsNullOrWhiteSpace(payload.RepositoryId)
-                ? null
-                : payload;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static string GetRepositoryId(JsonElement root)
-        => TryGetString(root, "repositoryId")
-            ?? TryGetString(TryGetProperty(root, "repository"), "id")
-            ?? TryGetString(TryGetProperty(root, "repository"), "full_name")
-            ?? TryGetString(TryGetProperty(root, "repository"), "name")
-            ?? "unknown";
-
-    private static JsonElement? TryGetProperty(JsonElement root, string propertyName)
-        => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(propertyName, out var value)
-            ? value
-            : null;
-
-    private static string? TryGetString(JsonElement? element, string propertyName)
-    {
-        if (!element.HasValue || element.Value.ValueKind != JsonValueKind.Object || !element.Value.TryGetProperty(propertyName, out var value))
-            return null;
-
-        return value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
-    }
-
-    private static bool TryGetBool(JsonElement element, string propertyName)
-        => element.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.True;
 }

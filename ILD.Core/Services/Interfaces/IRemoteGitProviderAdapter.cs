@@ -6,7 +6,6 @@ namespace ILD.Core.Services.Interfaces;
 
 public interface IRemoteGitProviderAdapter : IIssueProviderAdapter
 {
-    string WebhookRouteSegment { get; }
     /// <summary>The most characters the provider accepts in a pull request description, or null where it documents no maximum.</summary>
     int? MaxPullRequestDescriptionLength => null;
     ResolvedRemoteRepository? TryResolve(RemoteProvider provider, Uri repoUri);
@@ -21,8 +20,6 @@ public interface IRemoteGitProviderAdapter : IIssueProviderAdapter
     Task<bool> MergePullRequestAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber, string? expectedHeadSha = null);
     /// <summary>Cancel the auto-merge an earlier version of ILD turned on. True when the provider no longer has it armed.</summary>
     Task<bool> DisablePullRequestAutoMergeAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
-    Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl);
-    Task UnregisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl);
     Task<RemotePrStatus> GetPullRequestStatusAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
     Task<RemotePrSnapshot?> GetPullRequestSnapshotAsync(HttpClient http, ResolvedRemoteRepository repo, string prNumber);
     /// <summary>
@@ -93,7 +90,4 @@ public interface IRemoteGitProviderAdapter : IIssueProviderAdapter
 
     /// <summary>The project a repository of this provider keeps its issues in when they are kept with the code.</summary>
     IssueHome IssueHomeOf(ResolvedRemoteRepository repository);
-
-    bool VerifyWebhookSignature(string body, IReadOnlyDictionary<string, string> headers, string secret);
-    WebhookPayload? ParseWebhookPayload(string body, IReadOnlyDictionary<string, string> headers);
 }
