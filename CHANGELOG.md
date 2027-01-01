@@ -92,7 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **ILD no longer mounts your `.gitconfig` into its container, and the `GIT_CONFIG` setting is gone.**
 - **Repositories no longer have "New items start in": a new work item always starts in the Backlog.**
-- **Webhooks and the Webhook Secret field: ILD learns about pull requests at its next heartbeat.**
+- **Webhooks and the Webhook Secret field are gone: ILD finds pull request changes by checking regularly.**
 
 ### Fixed
 
