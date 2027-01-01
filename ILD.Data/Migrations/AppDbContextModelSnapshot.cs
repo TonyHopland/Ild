@@ -2015,10 +2015,6 @@ namespace ILD.Data.Migrations
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("WorktreesPath")
-                        .HasMaxLength(1024)
-                        .HasColumnType("character varying(1024)");
-
                     b.HasKey("Id");
 
                     b.HasIndex("IssueProviderId");

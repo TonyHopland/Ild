@@ -5,9 +5,9 @@ using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.DTOs;
-using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using ILD.Tests.Fakes;
 using Moq;
 
 namespace ILD.Tests;
@@ -71,13 +71,9 @@ public class RunReclaimerTests : IDisposable
         // Simulates CleanupToDone (worktree destroyed, branch left) or a manually
         // deleted worktree: the branch must still be found through the run's
         // Repository instead of leaking forever.
-        var baseRepo = NewTempDir();
-        Directory.CreateDirectory(Path.Combine(baseRepo, ".git"));
+        var dataPath = NewTempDir();
         var repositoryId = Guid.NewGuid();
-
-        var providers = new Mock<IProviderStore>();
-        providers.Setup(p => p.GetRepositoryByIdAsync(repositoryId))
-            .ReturnsAsync(new Repository { Id = repositoryId, Name = "r", CloneUrl = "https://x/r.git", WorktreesPath = baseRepo });
+        var baseRepo = BaseClones.Create(dataPath, repositoryId);
 
         var repo = new Mock<IRepositoryManager>();
         repo.Setup(r => r.LocalBranchExistsAsync(baseRepo, "ild/wi-a-run-1")).ReturnsAsync(true);
@@ -86,7 +82,7 @@ public class RunReclaimerTests : IDisposable
         var run = Run(worktree: "/nonexistent/worktree", branch: "ild/wi-a-run-1");
         run.RepositoryId = repositoryId;
 
-        var ok = await new RunReclaimer(repo.Object, providers.Object, new LocalRunHost(repositories: repo.Object), new AgentTerminalHolds()).ReclaimLocalStateAsync(run);
+        var ok = await new RunReclaimer(repo.Object, new LocalRunHost(repositories: repo.Object), new AgentTerminalHolds(), config: BaseClones.Config(dataPath)).ReclaimLocalStateAsync(run);
 
         Assert.True(ok);
         repo.Verify(r => r.PruneWorktreesAsync(baseRepo), Times.Once);
@@ -96,7 +92,7 @@ public class RunReclaimerTests : IDisposable
     [Fact]
     public async Task Reclaim_succeeds_when_branch_is_unreachable()
     {
-        // No worktree, no repository row: the branch cannot be located, but the
+        // No worktree, no repository id: the branch cannot be located, but the
         // run row must not be held hostage forever.
         var repo = new Mock<IRepositoryManager>();
         var run = Run(worktree: null, branch: "ild/wi-a-run-1");
@@ -318,7 +314,7 @@ public class RunReclaimerTests : IDisposable
         run.Id = runId;
         run.RepositoryId = repositoryId;
 
-        Assert.True(await new RunReclaimer(repo.Object, new Mock<IProviderStore>().Object, host, new AgentTerminalHolds()).ReclaimLocalStateAsync(run));
+        Assert.True(await new RunReclaimer(repo.Object, host, new AgentTerminalHolds()).ReclaimLocalStateAsync(run));
 
         Assert.False(AgentWritableFiles.EntryExists(stateDirectory), "the run's ${STATE_DIR} was left behind");
         Assert.False(AgentWritableFiles.EntryExists(volume), "the run's volume was left behind");
@@ -330,7 +326,7 @@ public class RunReclaimerTests : IDisposable
         Mock<IRepositoryManager> repo,
         Mock<IWorktreePreviewService>? preview = null,
         Mock<IWorkItemNotifier>? notifier = null)
-        => new(repo.Object, new Mock<IProviderStore>().Object, new LocalRunHost(repositories: repo.Object), new AgentTerminalHolds(), preview?.Object, notifier?.Object);
+        => new(repo.Object, new LocalRunHost(repositories: repo.Object), new AgentTerminalHolds(), preview?.Object, notifier?.Object);
 
     private static LoopRun Run(string? worktree, string? branch) => new()
     {

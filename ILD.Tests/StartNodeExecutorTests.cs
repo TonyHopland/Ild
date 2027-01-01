@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Implementations.PackageFeeds;
@@ -14,24 +15,19 @@ namespace ILD.Tests;
 
 public class StartNodeExecutorTests : IDisposable
 {
+    private readonly Guid _repoId = Guid.NewGuid();
     private readonly string _baseRepo;
     private readonly string _dataPath;
 
     public StartNodeExecutorTests()
     {
-        // A directory containing a ".git" folder so EnsureWorktreeAsync treats it
-        // as an existing base repo (skips the clone path and runs fetch + reset).
-        _baseRepo = Path.Combine(Path.GetTempPath(), "ild-start-tests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(_baseRepo, ".git"));
-        // Where the clone-on-demand path lands when a repository has no
-        // WorktreesPath. Owned here so those tests don't write into the test
-        // runner's working directory.
         _dataPath = Path.Combine(Path.GetTempPath(), "ild-start-data-" + Guid.NewGuid().ToString("N"));
+        // An existing base repo, so EnsureWorktreeAsync skips the clone and runs fetch + reset.
+        _baseRepo = BaseClones.Create(_dataPath, _repoId);
     }
 
     public void Dispose()
     {
-        try { Directory.Delete(_baseRepo, recursive: true); } catch { /* best effort */ }
         try { Directory.Delete(_dataPath, recursive: true); } catch { /* best effort */ }
         GC.SuppressFinalize(this);
     }
@@ -40,7 +36,7 @@ public class StartNodeExecutorTests : IDisposable
         Mock<IRepositoryManager> repoManager,
         Mock<IWorktreePreviewService>? preview = null,
         string? previewEnv = null,
-        string? worktreesPath = null,
+        bool cloned = true,
         Repository? itemRepointedTo = null,
         bool keepPreviewData = false,
         Fakes.FakeRunHost? host = null,
@@ -49,7 +45,9 @@ public class StartNodeExecutorTests : IDisposable
         IRemoteProvider? remote = null,
         ILoopRunStore? runs = null)
     {
-        var repoId = Guid.NewGuid();
+        var repoId = _repoId;
+        if (!cloned)
+            Directory.Delete(_baseRepo, recursive: true);
         var workItem = itemRepointedTo is null
             ? new WorkItemView { Id = "WI-1", Title = "T", Description = "D", RepositoryId = repoId }
             : new WorkItemView { Id = "WI-1", Title = "T", Description = "D", RepositoryId = itemRepointedTo.Id, RunRepositoryId = repoId };
@@ -59,8 +57,6 @@ public class StartNodeExecutorTests : IDisposable
             Name = "r",
             CloneUrl = "https://example.com/o/r.git",
             DefaultBranch = "main",
-            // Blank sends the executor down the clone-on-demand path.
-            WorktreesPath = worktreesPath ?? _baseRepo,
             RemoteProviderId = Guid.NewGuid(),
             PreviewEnv = previewEnv,
             KeepPreviewData = keepPreviewData,
@@ -84,9 +80,7 @@ public class StartNodeExecutorTests : IDisposable
         if (notifier is not null) services.AddSingleton(notifier);
         if (remote is not null) services.AddSingleton(remote);
         if (runs is not null) services.AddSingleton(runs);
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["App:DataPath"] = _dataPath })
-            .Build());
+        services.AddSingleton(BaseClones.Config(_dataPath));
         services.AddSingleton(NoPackageFeeds.Resolver);
         if (preview is not null)
             services.AddSingleton(preview.Object);
@@ -154,17 +148,15 @@ public class StartNodeExecutorTests : IDisposable
     {
         // An edit to the item's repository is never retroactive: a run that
         // re-enters Start keeps working in the repository it was created on.
-        var editedRepoPath = Path.Combine(_baseRepo, "edited-repo");
-        Directory.CreateDirectory(Path.Combine(editedRepoPath, ".git"));
         var editedRepo = new Repository
         {
             Id = Guid.NewGuid(),
             Name = "b",
             CloneUrl = "https://example.com/o/b.git",
             DefaultBranch = "main",
-            WorktreesPath = editedRepoPath,
             RemoteProviderId = Guid.NewGuid(),
         };
+        var editedRepoPath = BaseClones.Create(_dataPath, editedRepo.Id);
 
         var (mgr, sp, run, node) = BuildContext(HappyRepoManager(), itemRepointedTo: editedRepo);
 
@@ -478,8 +470,8 @@ public class StartNodeExecutorTests : IDisposable
         repoManager.Setup(m => m.RebaseAsync("/tmp/worktree", "origin/release/1.0", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new RebaseResult(true, Array.Empty<string>(), null));
 
-        // No WorktreesPath and no .git anywhere → the clone-on-demand path.
-        var (mgr, sp, run, node) = BuildContext(repoManager, worktreesPath: string.Empty);
+        // No .git anywhere → the clone-on-demand path.
+        var (mgr, sp, run, node) = BuildContext(repoManager, cloned: false);
         run.BaseBranchOverride = "release/1.0";
 
         var executor = new StartNodeExecutor();
@@ -503,7 +495,7 @@ public class StartNodeExecutorTests : IDisposable
             .ReturnsAsync((true, (string?)null));
         repoManager.Setup(m => m.RemoteBranchExistsInBaseRepoAsync(It.IsAny<string>(), "no/such/branch")).ReturnsAsync(false);
 
-        var (mgr, sp, run, node) = BuildContext(repoManager, worktreesPath: string.Empty);
+        var (mgr, sp, run, node) = BuildContext(repoManager, cloned: false);
         run.BaseBranchOverride = "no/such/branch";
 
         var executor = new StartNodeExecutor();
@@ -533,8 +525,8 @@ public class StartNodeExecutorTests : IDisposable
                     ? Task.FromException<(bool, string?)>(new OperationCanceledException())
                     : Task.FromResult<(bool, string?)>((false, "fatal: the remote hung up unexpectedly"));
             });
-        var (_, sp, run, node) = BuildContext(repoManager, worktreesPath: string.Empty);
-        var target = BaseRepoPath.Fallback(run.RepositoryId!.Value, sp.GetRequiredService<IConfiguration>());
+        var (_, sp, run, node) = BuildContext(repoManager, cloned: false);
+        var target = BaseRepoPath.Of(run.RepositoryId!.Value, sp.GetRequiredService<IConfiguration>());
 
         async Task StartAsync()
         {
@@ -627,7 +619,6 @@ public class StartNodeExecutorTests : IDisposable
             Name = "b",
             CloneUrl = "https://example.com/o/b.git",
             DefaultBranch = "main",
-            WorktreesPath = _baseRepo,
             RemoteProviderId = Guid.NewGuid(),
             KeepPreviewData = false,
         };

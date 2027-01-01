@@ -73,12 +73,11 @@ public sealed class BaseRepoCloneTests : IDisposable
         .AddInMemoryCollection(new Dictionary<string, string?> { ["App:DataPath"] = _dir })
         .Build();
 
-    private static Repository Repo(string? worktreesPath = null) => new()
+    private static Repository Repo() => new()
     {
         Id = Guid.NewGuid(),
         Name = "widgets",
         CloneUrl = "https://forge.example.test/team/widgets.git",
-        WorktreesPath = worktreesPath,
     };
 
     private static readonly GitAuthOptions Auth = new("https://forge.example.test/team/widgets.git", "the-key", "forgejo");
@@ -94,7 +93,7 @@ public sealed class BaseRepoCloneTests : IDisposable
     public async Task A_fresh_clone_that_fails_leaves_no_folder_behind()
     {
         var repo = Repo();
-        var target = BaseRepoPath.Fallback(repo.Id, Config);
+        var target = BaseRepoPath.Of(repo.Id, Config);
         var git = new Mock<IRepositoryManager>();
         git.Setup(g => g.CloneAsync(repo.CloneUrl, target, It.IsAny<CancellationToken>(), Auth))
             .Returns((string _, string path, CancellationToken _, GitAuthOptions? _) =>
@@ -108,14 +107,14 @@ public sealed class BaseRepoCloneTests : IDisposable
         Assert.False(result.Ok);
         Assert.False(string.IsNullOrWhiteSpace(result.Error));
         Assert.False(Directory.Exists(target));
-        Assert.Null(BaseRepoPath.Existing(repo, Config));
+        Assert.Null(BaseRepoPath.Existing(repo.Id, Config));
     }
 
     [Fact]
     public async Task A_fresh_clone_that_is_killed_leaves_no_folder_behind()
     {
         var repo = Repo();
-        var target = BaseRepoPath.Fallback(repo.Id, Config);
+        var target = BaseRepoPath.Of(repo.Id, Config);
         using var shutdown = new CancellationTokenSource();
         var git = new Mock<IRepositoryManager>();
         git.Setup(g => g.CloneAsync(repo.CloneUrl, target, It.IsAny<CancellationToken>(), Auth))
@@ -136,16 +135,16 @@ public sealed class BaseRepoCloneTests : IDisposable
         }
 
         Assert.False(Directory.Exists(target));
-        Assert.Null(BaseRepoPath.Existing(repo, Config));
+        Assert.Null(BaseRepoPath.Existing(repo.Id, Config));
     }
 
     [Fact]
     public async Task An_existing_base_clone_is_fetched_where_it_is_and_kept_when_the_fetch_fails()
     {
-        var existing = Path.Combine(_dir, "configured-worktrees");
+        var repo = Repo();
+        var existing = BaseRepoPath.Of(repo.Id, Config);
         WritePartialClone(existing);
         File.WriteAllText(Path.Combine(existing, "README.md"), "checked out");
-        var repo = Repo(worktreesPath: existing);
         var git = new Mock<IRepositoryManager>();
         git.Setup(g => g.FetchAsync(existing, It.IsAny<CancellationToken>(), Auth)).ReturnsAsync(false);
 

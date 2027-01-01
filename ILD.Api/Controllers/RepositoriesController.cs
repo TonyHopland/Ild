@@ -62,7 +62,6 @@ public class RepositoriesController : ControllerBase
         cloneUrlHasCredentials = RepositoryManager.WithoutUserInfo(r.CloneUrl) != r.CloneUrl,
         address = RepositoryAddress.Normalize(r.CloneUrl),
         defaultBranch = r.DefaultBranch,
-        worktreesPath = r.WorktreesPath,
         hasPreviewEnv = !string.IsNullOrEmpty(r.PreviewEnv),
         keepPreviewData = r.KeepPreviewData,
         parallelism = r.Parallelism,
@@ -142,7 +141,6 @@ public class RepositoriesController : ControllerBase
             Id = Guid.NewGuid(),
             Name = request.Name,
             DefaultBranch = request.DefaultBranch,
-            WorktreesPath = request.WorktreesPath,
             RemoteProviderId = providerId,
             PreviewEnv = string.IsNullOrEmpty(request.PreviewEnv) ? null : request.PreviewEnv,
             KeepPreviewData = request.KeepPreviewData ?? false,
@@ -191,7 +189,6 @@ public class RepositoriesController : ControllerBase
         if (request.DefaultWorkItemPermissions?.ToPermissions() is { } defaults)
             repo.DefaultWorkItemPermissions = WorkItemPermissionMapping.ToEntity(defaults);
         repo.DefaultBranch = request.DefaultBranch;
-        repo.WorktreesPath = request.WorktreesPath;
         // Masked field: only overwrite when the client sends a new value, so a save
         // that leaves the textarea blank keeps the stored .env (mirrors ApiKey).
         if (!string.IsNullOrEmpty(request.PreviewEnv)) repo.PreviewEnv = request.PreviewEnv;

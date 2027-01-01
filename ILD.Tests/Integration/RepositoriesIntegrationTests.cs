@@ -52,6 +52,28 @@ public class RepositoriesIntegrationTests(SharedApiFactory factory) : IClassFixt
     }
 
     [Fact]
+    public async Task A_client_that_still_sends_worktreesPath_creates_and_updates_a_repository()
+    {
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var providerId = await SeedProviderAsync(factory);
+        var payload = new
+        {
+            name = "old-client",
+            cloneUrl = $"https://git.example.com/{providerId}.git",
+            remoteProviderId = providerId,
+            worktreesPath = "/srv/clones/old-client",
+        };
+
+        var created = await client.PostAsJsonAsync("/api/v1/repositories", payload, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var body = await created.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.False(body.TryGetProperty("worktreesPath", out _));
+
+        var updated = await client.PutAsJsonAsync($"/api/v1/repositories/{body.GetProperty("id").GetString()}", payload, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+    }
+
+    [Fact]
     public async Task Create_accepts_preview_env_but_never_echoes_it_in_plaintext()
     {
         var client = await factory.CreateAuthenticatedClientAsync();

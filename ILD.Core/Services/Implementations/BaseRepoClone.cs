@@ -63,14 +63,14 @@ internal static class BaseRepoClone
         IRepositoryManager git, Repository repo, IConfiguration? config, GitAuthOptions? auth, CancellationToken ct,
         ILogger? log = null)
     {
-        if (BaseRepoPath.Existing(repo, config) is { } existing)
+        if (BaseRepoPath.Existing(repo.Id, config) is { } existing)
         {
             return await git.FetchAsync(existing, ct, auth)
                 ? (true, existing, null)
                 : (false, null, "git fetch origin failed");
         }
 
-        var path = BaseRepoPath.Fallback(repo.Id, config);
+        var path = BaseRepoPath.Of(repo.Id, config);
         // Looked at without following links: the agent can write the repos folder.
         var ours = await AgentWritableFiles.IsMissingOrEmptyDirectoryAsync(path, ct);
         (bool Success, string? Error) clone;

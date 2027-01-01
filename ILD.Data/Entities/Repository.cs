@@ -30,9 +30,6 @@ public class Repository : IHasUpdatedAt
     [MaxLength(128)]
     public string? DefaultBranch { get; set; }
 
-    [MaxLength(1024)]
-    public string? WorktreesPath { get; set; }
-
     /// <summary>
     /// Raw text of a repository-wide custom <c>.env</c> file, injected into every
     /// preview process (install steps and services) as a baseline the committed

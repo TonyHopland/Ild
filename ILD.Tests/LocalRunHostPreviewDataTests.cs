@@ -1,5 +1,4 @@
 using ILD.Data.Entities;
-using ILD.Data.Stores.Interfaces;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
@@ -46,7 +45,7 @@ public sealed class LocalRunHostPreviewDataTests : IDisposable
 
     private LoopRun Run(string worktree) => new() { Id = _runs[worktree], WorkItemId = "wi-a", WorktreePath = worktree, RepositoryId = _repository };
 
-    private RunReclaimer Reclaimer(LocalRunHost host) => new(_worktrees.Object, new Mock<IProviderStore>().Object, host, new AgentTerminalHolds());
+    private RunReclaimer Reclaimer(LocalRunHost host) => new(_worktrees.Object, host, new AgentTerminalHolds());
 
     private async Task<string> RunAsync(LocalRunHost host, string name, bool keep = true)
     {

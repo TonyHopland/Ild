@@ -146,7 +146,6 @@ function mockServices(runs: LoopRun[] = [makeRun()]) {
       remoteProviderId: "rp-1",
       cloneUrl: "",
       defaultBranch: null,
-      worktreesPath: null,
       createdAt: "2025-01-01T00:00:00Z",
     },
   ]);
@@ -1162,7 +1161,6 @@ describe("WorkItemModalV2", () => {
           remoteProviderId: "rp-1",
           cloneUrl: "",
           defaultBranch,
-          worktreesPath: null,
           createdAt: "2025-01-01T00:00:00Z",
         },
       ]);

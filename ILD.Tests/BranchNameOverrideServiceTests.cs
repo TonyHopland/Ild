@@ -2,6 +2,7 @@ using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
+using ILD.Tests.Fakes;
 using Moq;
 
 namespace ILD.Tests;
@@ -251,36 +252,31 @@ public class BranchNameOverrideServiceTests : IDisposable
     }
 
     /// <param name="baseRepoOnDisk">
-    /// Point the repository's worktrees path at a real directory holding a
-    /// <c>.git</c>, so the local-branch lookup is reached at all. Without it the
-    /// base clone simply isn't there yet, which is not a conflict.
+    /// Put a base clone on disk, so the local-branch lookup is reached at all.
+    /// Without it the base clone simply isn't there yet, which is not a conflict.
     /// </param>
     private (BranchNameOverrideService svc, TestDb db, Guid repoId, Mock<IRepositoryManager> git) Setup(
         bool baseRepoOnDisk = false)
     {
         var db = new TestDb();
         var remote = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };
-        string? worktreesPath = null;
-        if (baseRepoOnDisk)
-        {
-            worktreesPath = Path.Combine(Path.GetTempPath(), $"ild-branch-test-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(Path.Combine(worktreesPath, ".git"));
-            _tempDirs.Add(worktreesPath);
-        }
         var repo = new Repository
         {
             Id = Guid.NewGuid(),
             Name = "repo",
             RemoteProviderId = remote.Id,
             CloneUrl = "https://example/repo.git",
-            WorktreesPath = worktreesPath,
         };
+        var dataPath = Path.Combine(Path.GetTempPath(), $"ild-branch-test-{Guid.NewGuid():N}");
+        _tempDirs.Add(dataPath);
+        if (baseRepoOnDisk)
+            BaseClones.Create(dataPath, repo.Id);
         db.Context.RemoteProviders.Add(remote);
         db.Context.Repositories.Add(repo);
         db.Context.SaveChanges();
 
         var git = new Mock<IRepositoryManager>();
-        var svc = new BranchNameOverrideService(db.LoopRuns, db.Providers, git.Object);
+        var svc = new BranchNameOverrideService(db.LoopRuns, db.Providers, git.Object, BaseClones.Config(dataPath));
         return (svc, db, repo.Id, git);
     }
 }

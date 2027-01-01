@@ -22,7 +22,7 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
 
     public bool PredatesContainers(string? path) => !string.IsNullOrEmpty(path) && !OnIsolated(path);
 
-    // For ILD's own base clones only, which the repository manager finds by the repository's row: no call that names a path reaches this disk for execution.
+    // For ILD's own base clones only, which the repository manager finds by the repository's id: no call that names a path reaches this disk for execution.
     public IRunRepositories? OwnDiskHostFor(string? path) => OnIsolated(path) ? null : local;
 
     public string? AttachTargetFor(string? path) => isolated.AttachTargetFor(path);

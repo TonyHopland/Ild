@@ -297,7 +297,7 @@ public sealed class ChatRepositoryClonerLifecycleTests : IDisposable, IClassFixt
         if (!OperatingSystem.IsLinux() || Environment.UserName == "root") return;
 
         var repo = new Repository { Id = Guid.NewGuid(), Name = "widgets", CloneUrl = "https://forge.example.test/team/widgets.git" };
-        var target = BaseRepoPath.Fallback(repo.Id, Config);
+        var target = BaseRepoPath.Of(repo.Id, Config);
         var git = new Mock<IRepositoryManager>();
         git.Setup(g => g.CloneAsync(repo.CloneUrl, target, It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
             .Returns((string _, string path, CancellationToken _, GitAuthOptions? _) =>
@@ -319,7 +319,7 @@ public sealed class ChatRepositoryClonerLifecycleTests : IDisposable, IClassFixt
     public async Task A_killed_clone_into_an_empty_folder_that_was_already_there_leaves_nothing_and_the_next_clone_succeeds()
     {
         var repo = new Repository { Id = Guid.NewGuid(), Name = "widgets", CloneUrl = _remote.Url };
-        var target = BaseRepoPath.Fallback(repo.Id, Config);
+        var target = BaseRepoPath.Of(repo.Id, Config);
         Directory.CreateDirectory(target);
         var real = RealGit;
         var attempts = 0;
@@ -341,7 +341,7 @@ public sealed class ChatRepositoryClonerLifecycleTests : IDisposable, IClassFixt
             () => BaseRepoClone.EnsureAsync(git.Object, repo, Config, auth: null, shutdown.Token));
 
         Assert.False(Directory.Exists(target), "the killed clone left files behind");
-        Assert.Null(BaseRepoPath.Existing(repo, Config));
+        Assert.Null(BaseRepoPath.Existing(repo.Id, Config));
 
         var next = await BaseRepoClone.EnsureAsync(git.Object, repo, Config, auth: null, Ct);
 
@@ -355,7 +355,7 @@ public sealed class ChatRepositoryClonerLifecycleTests : IDisposable, IClassFixt
     public async Task A_failed_or_killed_clone_leaves_a_folder_that_already_held_something_as_it_was(bool killed)
     {
         var repo = new Repository { Id = Guid.NewGuid(), Name = "widgets", CloneUrl = "https://forge.example.test/team/widgets.git" };
-        var target = BaseRepoPath.Fallback(repo.Id, Config);
+        var target = BaseRepoPath.Of(repo.Id, Config);
         Directory.CreateDirectory(target);
         File.WriteAllText(Path.Combine(target, "NOTES.md"), "put here by hand");
         var git = new Mock<IRepositoryManager>();

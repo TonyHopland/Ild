@@ -28,19 +28,20 @@ public class RunBranchRenameServiceTests : IDisposable
     private readonly FakeClaims _claims = new();
     private readonly Mock<IWorkItemManager> _workItems = new();
     private readonly Guid _repoId = Guid.NewGuid();
+    private readonly string _dataPath;
     private readonly string _clone;
     private readonly RunBranchRenameService _svc;
 
     public RunBranchRenameServiceTests()
     {
-        _clone = Path.Combine(Path.GetTempPath(), $"ild-rename-test-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(Path.Combine(_clone, ".git"));
-        _tempDirs.Add(_clone);
+        _dataPath = Path.Combine(Path.GetTempPath(), $"ild-rename-test-{Guid.NewGuid():N}");
+        _tempDirs.Add(_dataPath);
+        _clone = BaseClones.Create(_dataPath, _repoId);
         var remote = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };
         _db.Context.RemoteProviders.Add(remote);
         _db.Context.Repositories.Add(new Repository
         {
-            Id = _repoId, Name = "repo", RemoteProviderId = remote.Id, CloneUrl = "https://example/repo.git", WorktreesPath = _clone,
+            Id = _repoId, Name = "repo", RemoteProviderId = remote.Id, CloneUrl = "https://example/repo.git",
         });
         _db.Context.SaveChanges();
 
@@ -63,7 +64,7 @@ public class RunBranchRenameServiceTests : IDisposable
     }
 
     private RunBranchRenameService Service(ILoopRunStore runs)
-        => new(runs, _db.Providers, _git.Object, new BranchNameOverrideService(_db.LoopRuns, _db.Providers, _git.Object),
+        => new(runs, _db.Providers, _git.Object, new BranchNameOverrideService(_db.LoopRuns, _db.Providers, _git.Object, BaseClones.Config(_dataPath)),
             new EventLogService(_db.EventLogs, new NoopRunNotifier()), _engine.Object, _host.Object, _workItems.Object, TestActors.Instance, claims: _claims);
 
     private void OnOrigin(Func<string, bool?> answer)
@@ -514,7 +515,7 @@ public class RunBranchRenameServiceTests : IDisposable
         repo.Setup(r => r.LocalBranchExistsAsync("/repos/x", New)).ReturnsAsync(true);
         repo.Setup(r => r.DeleteLocalBranchAsync("/repos/x", New)).ReturnsAsync(true);
         renamed.WorktreePath = worktree;
-        var reclaimer = new RunReclaimer(repo.Object, new Mock<IProviderStore>().Object, new ILD.Core.Services.RunHosts.Local.LocalRunHost(repositories: repo.Object), new AgentTerminalHolds());
+        var reclaimer = new RunReclaimer(repo.Object, new ILD.Core.Services.RunHosts.Local.LocalRunHost(repositories: repo.Object), new AgentTerminalHolds());
 
         Assert.True(await reclaimer.ReclaimLocalStateAsync(renamed));
 

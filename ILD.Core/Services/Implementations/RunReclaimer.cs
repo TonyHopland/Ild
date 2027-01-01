@@ -3,7 +3,6 @@ using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.RunHosts;
 using ILD.Data.Entities;
-using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -14,7 +13,6 @@ public sealed class RunReclaimer : IRunReclaimer
 {
     private readonly IRepositoryManager _repo;
     private readonly IRunReclaim _host;
-    private readonly IProviderStore _providers;
     private readonly IWorktreePreviewService _preview;
     private readonly IWorkItemNotifier _notifier;
     private readonly IConfiguration? _config;
@@ -24,7 +22,6 @@ public sealed class RunReclaimer : IRunReclaimer
 
     public RunReclaimer(
         IRepositoryManager repo,
-        IProviderStore providers,
         IRunReclaim host,
         AgentTerminalHolds holds,
         IWorktreePreviewService? preview = null,
@@ -35,7 +32,6 @@ public sealed class RunReclaimer : IRunReclaimer
         _holds = holds;
         _repo = repo;
         _host = host;
-        _providers = providers;
         _preview = preview ?? new NoopPreviewService();
         _notifier = notifier ?? new NoopWorkItemNotifier();
         _config = config;
@@ -72,7 +68,7 @@ public sealed class RunReclaimer : IRunReclaimer
         // and deleting what is not there is a no-op for every host.
         if (!string.IsNullOrEmpty(run.WorktreePath))
         {
-            // A pointer in the run's own files names the base clone only on the local host; elsewhere the repository's row does, as the agent wrote these files.
+            // A pointer in the run's own files names the base clone only on the local host; elsewhere the run's repository id does, as the agent wrote these files.
             if (_host.Kind == RunHostKind.Local)
             {
                 try { baseRepoPath = await _repo.ResolveBaseRepoPathAsync(run.WorktreePath); }
@@ -99,12 +95,13 @@ public sealed class RunReclaimer : IRunReclaimer
             return true;
 
         // The worktree may already be gone (explicit cleanup, manual deletion);
-        // fall back to locating the base repo through the run's repository.
-        baseRepoPath ??= await ResolveBaseRepoFromRepositoryAsync(run.RepositoryId);
+        // fall back to the base clone of the run's repository.
+        if (baseRepoPath is null && run.RepositoryId is { } repositoryId)
+            baseRepoPath = BaseRepoPath.Existing(repositoryId, _config);
         if (baseRepoPath is null)
         {
-            // No way to locate the base repo (repository row gone and no
-            // worktree to walk up from). The branch is unreachable to us;
+            // No way to locate the base repo (no clone of the run's repository
+            // on disk and no worktree to walk up from). The branch is unreachable to us;
             // don't hold the run row hostage over it.
             _log?.LogWarning("Cannot resolve base repo for run {RunId}; skipping deletion of branch '{Branch}'",
                 run.Id, run.BranchName);
@@ -192,15 +189,5 @@ public sealed class RunReclaimer : IRunReclaimer
             _log?.LogWarning(ex, "Could not remove the preview state directory of run {RunId}", run.Id);
         }
         return false;
-    }
-
-    private async Task<string?> ResolveBaseRepoFromRepositoryAsync(Guid? repositoryId)
-    {
-        if (repositoryId is null) return null;
-        Repository? repo;
-        try { repo = await _providers.GetRepositoryByIdAsync(repositoryId.Value); }
-        catch { return null; }
-        if (repo is null) return null;
-        return BaseRepoPath.Existing(repo, _config);
     }
 }

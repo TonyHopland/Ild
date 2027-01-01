@@ -487,7 +487,6 @@ function repo(id: string, name: string) {
     cloneUrl: `https://git.example.com/${name}.git`,
     remoteProviderId: "prov-1",
     defaultBranch: "main",
-    worktreesPath: null,
     createdAt: "2025-01-01T00:00:00Z",
     updatedAt: null,
   };

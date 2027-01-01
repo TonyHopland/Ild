@@ -26,7 +26,6 @@ function repo(id: string, name: string): Repository {
     remoteProviderId: "rp-1",
     cloneUrl: `https://example.com/o/${name}.git`,
     defaultBranch: "main",
-    worktreesPath: null,
     createdAt: "2025-01-01T00:00:00Z",
   };
 }

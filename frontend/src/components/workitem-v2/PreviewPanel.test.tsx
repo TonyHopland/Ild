@@ -20,7 +20,6 @@ function repo(id: string, name: string): Repository {
     remoteProviderId: "rp-1",
     cloneUrl: `https://example.com/o/${name}.git`,
     defaultBranch: "main",
-    worktreesPath: null,
     hasPreviewEnv: false,
     createdAt: "2025-01-01T00:00:00Z",
   };
@@ -288,7 +287,6 @@ describe("PreviewPanel against the services", () => {
       remoteProviderId: "rp-1",
       cloneUrl: "",
       defaultBranch: null,
-      worktreesPath: null,
       hasPreviewEnv: true,
       createdAt: "2025-01-01T00:00:00Z",
     });
