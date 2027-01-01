@@ -208,9 +208,10 @@ export default function RequestCard({
               })
             : requestService.approve(request.id)
         }
-        reject={(reason) => {
+        reject={async (reason) => {
           store.hold(request.id);
-          return requestService.reject(request.id, reason);
+          await requestService.reject(request.id, reason);
+          store.release(request.id);
         }}
         reasonLimit={request.kind === "openPr" ? null : undefined}
         approveLabel={slot.approveLabel}
@@ -244,7 +245,6 @@ export default function RequestCard({
         draft={draft}
         onDraftChange={(change) => store.update(request.id, change)}
         onSettled={(reason, decided, stillPending) => {
-          store.settle(request.id, !decided && (reason === null || stillPending));
           store.update(request.id, { refusal: reason });
           onSettled?.(reason, decided, stillPending);
         }}

@@ -66,8 +66,8 @@ export default function NeedsYou() {
     ),
   );
 
-  // A request that is decided or no longer waits is off the list, and its draft goes with it; a list that
-  // could not be read says nothing about that.
+  // A request that is decided or no longer waits is off the list, and its draft goes with it, unless it is
+  // held for a rejection that has not landed; a list that could not be read says nothing about that.
   useEffect(() => {
     if (Array.isArray(entries)) requestDrafts.keepOnly(listed);
   });

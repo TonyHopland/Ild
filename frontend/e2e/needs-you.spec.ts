@@ -10,7 +10,7 @@ import {
 } from "../src/test-fixtures/needsYou";
 import { parkedRun } from "../src/test-fixtures/parkedNode";
 import { LoopRunNodeStatus, NodeType, type WorkItem } from "../src/types";
-import { expect, test, type FakeServer } from "./support/app";
+import { expect, Refusal, test, type FakeServer } from "./support/app";
 import { ask, PLAN } from "./support/ask";
 import { box, expectClearOfChat, expectOnScreen } from "./support/geometry";
 
@@ -218,6 +218,39 @@ test.describe("needs you", () => {
     await expect
       .poll(() => server.writes)
       .toEqual([{ call: "POST /requests/pr/reject", body: { reason: pasted } }]);
+  });
+
+  test("a reason stays, with why, when its rejection fails and a list without the request lands", async ({
+    server,
+    page,
+  }) => {
+    twoRequests(server);
+    const [pr, other] = server.requests;
+    const why = "The WorkItem Server could not be reached.";
+    server.on(
+      "POST",
+      "/requests/pr/reject",
+      () => new Refusal(409, { error: why, request: { state: "pending" } }),
+    );
+    await page.goto("/needs-you?item=request:pr");
+    const card = page.getByTestId("request-card");
+    const reason = card.getByRole("textbox", { name: /Rejection reason/ });
+    await card.getByRole("button", { name: "Reject" }).click();
+    await reason.fill("Not yet");
+    await card.getByRole("dialog").getByRole("button", { name: "Reject" }).click();
+    await expect(card.getByRole("alert")).toHaveText(why);
+
+    // A read made while the request was being delivered, and so read as rejected, lands late.
+    const row = page.locator('[data-entry-id="request:pr"]');
+    server.requests = [other];
+    server.push("work-item", "RequestDecided", { requestId: "pr" });
+    await expect(row).toHaveCount(0);
+    server.requests = [pr, other];
+    server.push("work-item", "RequestCreated", { requestId: "pr" });
+    await row.click();
+
+    await expect(reason).toHaveValue("Not yet");
+    await expect(card.getByRole("alert")).toHaveText(why);
   });
 
   test("the agent's message shows once, above the answer field", async ({ server, page }) => {
