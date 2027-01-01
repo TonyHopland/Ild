@@ -459,6 +459,24 @@ describe("a work item's actions are filtered only with the node read for that sa
     for (const name of RESERVED_BUTTONS) expect(shown.has(name), name).toBe(false);
   });
 
+  test("an item back at the same question after running offers nothing until read", async () => {
+    mockDialogServices();
+    const staged = stageTwoNodes();
+    const { rerender } = await renderDialog(onHumanNode());
+    await staged.answer(0, "n-a");
+    expectButtons(["Approve", "Reject"]);
+
+    rerender(dialogFor({ ...onHumanNode(), status: WorkItemStatus.Running }));
+    await settle();
+    const asked = staged.reads.length;
+    rerender(dialogFor(onHumanNode()));
+    await settle();
+
+    expectButtons([]);
+    await staged.answer(asked, "n-a");
+    expectButtons(["Approve", "Reject"]);
+  });
+
   test("the same item fetched again keeps offering what was read, and reads its run again once", async () => {
     mockDialogServices();
     const staged = stageTwoNodes();

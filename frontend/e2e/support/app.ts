@@ -452,7 +452,11 @@ export class FakeServer {
         for (const [verb, pattern, answer] of literalFirst()) {
           const match = verb === method ? pattern.exec(path) : null;
           if (!match) continue;
-          const result = answer({ url, body, params: match.slice(1).map(decodeURIComponent) });
+          const result = await answer({
+            url,
+            body,
+            params: match.slice(1).map(decodeURIComponent),
+          });
           if (result === undefined) break;
           if (result instanceof Refusal)
             return route.fulfill({ status: result.status, json: result.body });

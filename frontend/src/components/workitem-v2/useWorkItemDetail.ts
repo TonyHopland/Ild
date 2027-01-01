@@ -62,6 +62,15 @@ const FEEDBACK_OUTPUTS_LOADING: FeedbackOutputs = { status: "loading" };
 
 const NO_RUNS: LoopRun[] = [];
 
+/** Whether two reads of a work item wait at the same question, as far as the item tells. */
+const sameQuestion = (a: WorkItem, b: WorkItem) =>
+  a.id === b.id &&
+  a.status === b.status &&
+  a.currentLoopRunId === b.currentLoopRunId &&
+  a.currentNodeLabel === b.currentNodeLabel &&
+  a.humanFeedbackReason === b.humanFeedbackReason &&
+  a.humanFeedbackActions === b.humanFeedbackActions;
+
 export type { Reply } from "./useRunAnswer";
 
 /** One template version's nodes and the edges between them. */
@@ -105,6 +114,8 @@ export function useWorkItemDetail(
   // ever filtered with the node read for that same state of the item.
   const [parkedOutputs, setParkedOutputs] = useState<{
     forWorkItem: WorkItem;
+    /** The visit the run waited at when they were read. */
+    runNodeId: string | null | undefined;
     outputs: FeedbackOutputs;
   } | null>(null);
   // A template version never changes, and neither do the fixed outputs, so each
@@ -256,9 +267,12 @@ export function useWorkItemDetail(
     let cancelled = false;
     const runId = workItem?.currentLoopRunId;
     const parked = workItem?.status === WorkItemStatus.HumanFeedback;
-    const settle = (outputs: FeedbackOutputs) => {
-      if (workItem && parked && !cancelled) setParkedOutputs({ forWorkItem: workItem, outputs });
+    const settle = (outputs: FeedbackOutputs, run?: LoopRun) => {
+      if (workItem && parked && !cancelled)
+        setParkedOutputs({ forWorkItem: workItem, runNodeId: run?.waitingRunNodeId, outputs });
     };
+    // A run that has moved on may come back to the same node with other outputs on offer.
+    if (!parked) setParkedOutputs(null);
     const readVersionOutputs = (run: LoopRun) => {
       const reads = versionOutputs.current;
       const version = `${run.loopTemplateId}:${run.templateVersion}`;
@@ -304,7 +318,7 @@ export function useWorkItemDetail(
         (r) => {
           if (cancelled) return;
           setCurrentRun(r);
-          if (parked) return readParkedOutputs(r).then(settle);
+          if (parked) return readParkedOutputs(r).then((outputs) => settle(outputs, r));
         },
         () => {
           if (cancelled) return;
@@ -507,23 +521,23 @@ export function useWorkItemDetail(
     setDependencies((prev) => prev.filter((d) => d.id !== depId));
   };
 
-  // While the same item is read again, the outputs read for it stay on offer (a
-  // re-read of an unchanged item is not a new node), so the answers do not vanish
-  // and come back; an item that changed has none until its own read lands. The
-  // comparison covers the item's updatedAt and current node label, so a node
-  // change that leaves both untouched (a loop returning to a node of the same
-  // label) would keep the old buttons on offer until the re-read lands. That is
-  // acceptable: the server refuses an output the node does not offer, and the
-  // re-read replaces them within a request.
+  const outputsAreCurrent =
+    !!parkedOutputs &&
+    (parkedOutputs.forWorkItem === workItem || sameData(parkedOutputs.forWorkItem, workItem));
+  // While the run waits at the same question, its outputs stay on offer however the item changes, so
+  // the answers do not vanish and come back. A new visit the run has not been read at yet still shows
+  // the old ones: the answer names its visit, and the server refuses a stale one.
   const feedbackOutputs = useMemo(
     () =>
       workItem &&
       parkedOutputs &&
       (parkedOutputs.forWorkItem === workItem ||
-        (parkedOutputs.outputs.status === "ready" && sameData(parkedOutputs.forWorkItem, workItem)))
+        (parkedOutputs.outputs.status === "ready" &&
+          sameQuestion(parkedOutputs.forWorkItem, workItem) &&
+          parkedOutputs.runNodeId === currentRun?.waitingRunNodeId))
         ? parkedOutputs.outputs
         : FEEDBACK_OUTPUTS_LOADING,
-    [workItem, parkedOutputs],
+    [workItem, parkedOutputs, currentRun?.waitingRunNodeId],
   );
 
   return {
@@ -531,6 +545,8 @@ export function useWorkItemDetail(
     runsUnknown,
     currentRun,
     feedbackOutputs,
+    /** Whether they were read for the item as it is now, not kept from an earlier read of it. */
+    outputsAreCurrent,
     refreshRuns,
     refreshCurrentRun,
     dependencies,

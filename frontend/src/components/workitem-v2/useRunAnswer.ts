@@ -12,6 +12,8 @@ export interface Reply extends DraftReply {
 
 const idleReply = (forRun: string | null): Reply => ({ forRun, ...IDLE_REPLY });
 
+const visitKey = (runId: string, runNodeId: string) => `${runId}|${runNodeId}`;
+
 const unchanging = () => () => {};
 const noVersion = () => 0;
 
@@ -32,6 +34,8 @@ export function useRunAnswer(
   // this render has happened. The guard is a ref because "each answer is sent
   // once" must not depend on how soon React gets to re-render.
   const responding = useRef(new Set<string>());
+  // Visits whose answer was accepted: the view may still show one as waiting for a moment.
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
 
   // An answer the server refused because the run had moved on, or one still being typed when another ILD
   // took the item. It belongs to the work item, not to a run: the refusal usually comes with a newer run.
@@ -57,9 +61,12 @@ export function useRunAnswer(
   // With `drafts` the replies are kept there instead, beyond this view's life.
   useSyncExternalStore(drafts?.subscribe ?? unchanging, drafts?.version ?? noVersion);
 
-  const replyFor = (runId: string | null): Reply => {
+  const replyFor = (runId: string | null, runNodeId?: string): Reply => {
     if (drafts && runId) return { forRun: runId, ...drafts.read(runId) };
-    return reply.forRun === runId ? reply : idleReply(runId);
+    const own = reply.forRun === runId ? reply : idleReply(runId);
+    return runId && runNodeId && answered.has(visitKey(runId, runNodeId))
+      ? { ...own, loading: true }
+      : own;
   };
 
   /** Settles the question the run waits at now, whatever it waits at when called. */
@@ -89,12 +96,16 @@ export function useRunAnswer(
   // outcome settles only the reply of the run it was sent to.
   const submitAnswer = async (
     runId: string,
+    runNodeId: string | undefined,
     submit: (id: string, runId: string, input: string) => Promise<unknown>,
   ) => {
-    const { input, loading } = replyFor(runId);
+    const { input, loading } = replyFor(runId, runNodeId);
     // What one press holds: the run, or with `drafts` the question, which a run can follow with another.
     const held = drafts?.questionOf(runId) ?? runId;
+    // With `drafts` an accepted answer is held by its question instead.
+    const visit = !drafts && runNodeId ? visitKey(runId, runNodeId) : null;
     if (!workItem || loading || responding.current.has(held)) return;
+    if (visit && responding.current.has(visit)) return;
     const update = updaterOf(runId);
     responding.current.add(held);
     update({ loading: true, error: null });
@@ -143,6 +154,11 @@ export function useRunAnswer(
         // an accepted one is never released.
         const refreshed = await refreshView();
         keepHeld = !refreshed || drafts !== undefined;
+        if (refreshed && visit) {
+          responding.current.add(visit);
+          setAnswered((visits) => new Set(visits).add(visit));
+          update({ input: "" });
+        }
         if (!refreshed) {
           update({
             error:
@@ -160,19 +176,19 @@ export function useRunAnswer(
 
   // `runNodeId` is the question on screen: the visit the run was read to wait at.
   const handleApprove = (runId: string, runNodeId?: string) =>
-    submitAnswer(runId, (id, run, input) =>
+    submitAnswer(runId, runNodeId, (id, run, input) =>
       workItemService.humanFeedbackInput(id, run, input, runNodeId),
     );
 
   // Pass any typed feedback through to the OnFailure successor as {{Node.Input}}.
   const handleReject = (runId: string, runNodeId?: string) =>
-    submitAnswer(runId, (id, run, input) =>
+    submitAnswer(runId, runNodeId, (id, run, input) =>
       workItemService.humanFeedbackReject(id, run, input || undefined, runNodeId),
     );
 
   // Route the parked node to one of its named outputs (a Human/PR button).
   const handleEdge = (runId: string, name: string, runNodeId?: string) =>
-    submitAnswer(runId, (id, run, input) =>
+    submitAnswer(runId, runNodeId, (id, run, input) =>
       workItemService.humanFeedbackEdge(id, run, name, input, runNodeId),
     );
 
