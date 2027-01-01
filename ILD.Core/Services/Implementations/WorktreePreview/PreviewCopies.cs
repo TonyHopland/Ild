@@ -75,7 +75,8 @@ internal sealed class PreviewCopies(IRunWorkspace host, Func<PreviewCopyPlace, P
         if (!await host.DirectoryExistsAsync(root, cancellationToken))
             return;
         await host.KillPreviewCopyAsync(runId, executionId, cancellationToken);
-        await host.DeleteAsync([root], cancellationToken);
+        if (!await host.DeleteAsync([root], cancellationToken))
+            logger.LogWarning("Could not remove the preview copy in {Root}", root);
         DeleteLogs(Path.Combine(root, "tree"));
     }
 

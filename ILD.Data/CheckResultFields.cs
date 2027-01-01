@@ -13,7 +13,7 @@ public static class CheckResultFields
     /// <summary>Overall status: <c>passed</c> when every check not on demand passed, <c>failed</c> when one is red, otherwise <c>not run at current tree</c>.</summary>
     public const string Status = "Status";
 
-    /// <summary>Every check not on demand on a few lines, with its warnings: what the Check node outputs.</summary>
+    /// <summary>Every check not on demand on a few lines, with its warnings.</summary>
     public const string Summary = "Summary";
 
     public const string TreeHash = "TreeHash";

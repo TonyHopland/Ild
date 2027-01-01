@@ -5,6 +5,7 @@ using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Checks;
 using ILD.Core.Services.Implementations.PackageFeeds;
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
@@ -33,6 +34,7 @@ public class PreviewCheckTests : IDisposable
     private readonly Guid _repository = Guid.NewGuid();
     private readonly ServiceProvider _services;
     private readonly WorktreePreviewService _preview;
+    private LocalRunHost _host = null!;
     private readonly RunChecks _checks;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -63,7 +65,7 @@ public class PreviewCheckTests : IDisposable
         PreviewHealthProbeClient.Configure(services.AddHttpClient(PreviewHealthProbeClient.Name));
         services.AddSingleton<IWorktreePreviewService>(sp => new WorktreePreviewService(
             sp.GetRequiredService<IHttpClientFactory>(), new ConfigurationBuilder().Build(), PreviewProxyBase.Disabled,
-            NullLogger<WorktreePreviewService>.Instance, new PreviewDataClaims(), new LocalRunHost(sp.GetRequiredService<IProcessRunner>())));
+            NullLogger<WorktreePreviewService>.Instance, new PreviewDataClaims(), _host = new LocalRunHost(sp.GetRequiredService<IProcessRunner>())));
         _services = services.BuildServiceProvider();
         _preview = (WorktreePreviewService)_services.GetRequiredService<IWorktreePreviewService>();
         _checks = new RunChecks(_services.GetRequiredService<IServiceScopeFactory>(), NullLogger<RunChecks>.Instance);
@@ -378,11 +380,14 @@ public class PreviewCheckTests : IDisposable
     {
         WriteConfig(install: $"echo '${{VOLUME:db}}' > '{Out("volume")}'");
         var kept = new PreviewVolumeScope(_repository, KeepData: true, "WI-1", "t");
+        // The run's copy of the kept data, which a preview of the worktree is otherwise given.
+        var copy = Directory.CreateDirectory(LocalRunHost.PreviewDataCopyOf(NewRun(), _worktree)).FullName;
 
         var started = await _preview.StartAsync(_worktree, new WorktreePreviewStartOptions(Volumes: kept), Ct);
 
         Assert.StartsWith(started.StateDirectory + "/", Read("volume"));
         await _preview.StopAsync(_worktree, Ct);
+        Directory.Delete(copy, recursive: true);
     }
 
     [Fact]
@@ -460,8 +465,8 @@ public class PreviewCheckTests : IDisposable
         Assert.False(second.Profiles.Single(p => p.Name == "plain").SelfContained);
     }
 
-    private Task RecoverAsync(IServiceScopeFactory scopes)
-        => new CheckExecutionRecovery(scopes, NullLogger<CheckExecutionRecovery>.Instance).StartAsync(Ct);
+    private Task RecoverAsync(IServiceScopeFactory scopes, TimeSpan? limit = null)
+        => new CheckExecutionRecovery(scopes, NullLogger<CheckExecutionRecovery>.Instance) { CopyCleanupLimit = limit ?? TestLimits.Wait }.RunAsync(Ct);
 
     [Fact]
     public async Task What_an_earlier_process_left_of_a_copy_is_ended_at_startup_and_nothing_else()
@@ -476,11 +481,17 @@ public class PreviewCheckTests : IDisposable
             SelfContained = true,
             Services = { new PreviewServiceConfig { Name = "web", Port = "web", HealthUrl = "tcp://127.0.0.1:${PORT}", Command = "exec python3 -m http.server ${PORT} --bind 127.0.0.1" } },
         };
-        var copy = await _preview.StartCopyAsync(
+        await using var copy = await _preview.StartCopyAsync(
             new PreviewCopyRequest(run, execution.Id, _worktree, "HEAD", "left", JsonSerializer.Serialize(profile)), Ct);
+
+        // A process of the same run that is not the copy's, as a resumed run's agent is.
+        using var ofTheRun = await _host.StartCommandAsync(
+            RunCommand.Prepared(new ProcessStartInfo("sleep", "600") { RedirectStandardOutput = true, RedirectStandardError = true }, ownerId: run), Ct);
 
         await RecoverAsync(_services.GetRequiredService<IServiceScopeFactory>());
 
+        Assert.False(ofTheRun.HasExited);
+        ofTheRun.TryKill();
         Assert.False(await AcceptsAsync(copy.Ports["web"]));
         Assert.Empty(Directory.GetDirectories(CopiesDirectory));
         Assert.True(await AcceptsAsync(_suggested));
@@ -488,14 +499,15 @@ public class PreviewCheckTests : IDisposable
     }
 
     [Fact]
-    public async Task A_run_host_that_times_out_does_not_stop_startup()
+    public async Task A_run_host_that_does_not_answer_holds_startup_for_one_limit_however_much_is_left()
     {
         var run = NewRun();
         var store = _services.CreateScope().ServiceProvider.GetRequiredService<ICheckExecutionStore>();
-        var execution = await store.QueueAsync(run, "probe", "tree", "definition", Ct);
+        await store.QueueAsync(run, "probe", "tree", "definition", Ct);
+        await store.QueueAsync(run, "probe", "tree", "definition", Ct);
         var preview = new Mock<IWorktreePreviewService>();
-        preview.Setup(p => p.EndCopyLeftBehindAsync(run, execution.Id, _worktree, It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new TaskCanceledException("the engine did not answer"));
+        preview.Setup(p => p.EndCopyLeftBehindAsync(run, It.IsAny<Guid>(), _worktree, It.IsAny<CancellationToken>()))
+            .Returns((Guid _, Guid _, string _, CancellationToken ct) => Task.Delay(Timeout.Infinite, ct));
         var services = new ServiceCollection();
         services.AddScoped(_ => _db.OnOwnConnection());
         services.AddScoped<ILoopRunStore, LoopRunStore>();
@@ -503,9 +515,10 @@ public class PreviewCheckTests : IDisposable
         services.AddSingleton(preview.Object);
         await using var provider = services.BuildServiceProvider();
 
-        await RecoverAsync(provider.GetRequiredService<IServiceScopeFactory>());
+        await RecoverAsync(provider.GetRequiredService<IServiceScopeFactory>(), TimeSpan.FromMilliseconds(50));
 
-        Assert.Equal(CheckExecutionState.Cancelled, (await _checks.ListAsync(run, "probe", Ct)).Single().State);
+        Assert.Single(preview.Invocations);
+        Assert.All(await _checks.ListAsync(run, "probe", Ct), e => Assert.Equal(CheckExecutionState.Cancelled, e.State));
     }
 
     [Theory]

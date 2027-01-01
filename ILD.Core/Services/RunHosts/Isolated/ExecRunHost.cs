@@ -85,7 +85,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
                             (
                                 ILD_RELAY_AUTH=$(printf %s "${relay_to%%@*}" | base64 -w0); ILD_RELAY_UPSTREAM=${relay_to#*@}
                                 export ILD_RELAY_AUTH ILD_RELAY_UPSTREAM
-                                unset {{ProcessMark.Variable}}
+                                unset {{ProcessMark.Variable}} {{ProcessMark.PreviewCopyVariable}}
                                 exec setsid socat "TCP-LISTEN:$relay_port,bind=127.0.0.1,reuseaddr,fork" "EXEC:bash $relay_dir/relay.sh,nofork"
                             ) </dev/null >/dev/null 2>&1 9>&- &
                             relay_pid=$!; relay_wait=0
@@ -132,7 +132,7 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         """;
 
     // Kills what carries the environment assignment $mark until two looks in a row find none (see ProcessMark); exits 1 when some outlast the time
-    // limit, which is within what the callers of both scripts wait.
+    // limit, which is within what the callers of these scripts wait.
     private const string EndMarkedScript = $$"""
         empty=0; deadline=$(( $(date +%s) + 8 ))
         while :; do

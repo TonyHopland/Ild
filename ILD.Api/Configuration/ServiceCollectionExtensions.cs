@@ -247,7 +247,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IRunDeleter, RunDeleter>();
         services.AddSingleton<IFinishedRunCleaner, FinishedRunCleaner>();
         services.AddSingleton<IRunChecks, RunChecks>();
-        services.AddHostedService<CheckExecutionRecovery>();
         services.AddHostedService<CheckResultTrimmer>();
         services.AddSingleton(sp => ClaudeProjectFolders.ForProcess(sp.GetRequiredService<ILogger<ClaudeProjectFolders>>()));
         services.AddHostedService<ClaudeProjectFolderSweeper>();
