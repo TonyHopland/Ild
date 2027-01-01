@@ -62,6 +62,7 @@ Also after 0.32.0:
 - `NODE_VERSION`, `DOTNET_VERSION`, `NODE_RUNTIME_VERSION` and `NPM_VERSION` in `.env` are ignored; see [Build-time container options](configuration.md#build-time-container-options). `RUNNER_WITH_CHROME` is now `RUNNER_WITH_BROWSER_LIBS`.
 - ILD no longer reads your `.gitconfig`; set the commit identity [in `.env`](#volumes).
 - AI provider settings are converted, and an older ILD cannot read them. Keep `ILD_SECRET_KEY`.
+- Top-level `tools` and `permissions` in a provider's Custom OpenCode config are now ignored, so a tool switched off there is available to agents again.
 
 The database passwords are written into the `ild_core` and `ild_workitems` roles the
 first time the `postgres-data` volume is initialised, so a stack created before these
@@ -99,11 +100,12 @@ Upgrade in this order:
 
 1. Back up both databases ([Backup and restore](#backup-and-restore)). An older ILD cannot read
    a newer backup or database, so going back means restoring these.
-2. Update the WorkItem Server first, then ILD. The old ILD keeps working in between, and the new
-   one takes over the runs it finds. A new ILD takes no work from an older server. Once a new ILD
-   has connected, the server refuses an older one, so update every ILD that uses it. To set up a
-   second ILD from a copy of the first one's database, upgrade and start the first ILD before you
-   start the copy: otherwise the copy takes over the runs of the first.
+2. Update the WorkItem Server first, then ILD. The old ILD keeps working in between, except that an
+   item set to continue an existing branch stops in **Needs you** instead of starting; start it again
+   after ILD is updated. The new ILD takes over the runs it finds. A new ILD takes no work from an
+   older server. Once a new ILD has connected, the server refuses an older one, so update every ILD
+   that uses it. To set up a second ILD from a copy of the first one's database, upgrade and start the
+   first ILD before you start the copy: otherwise the copy takes over the runs of the first.
 3. Open a work item whose card says **Confirm repository** and confirm on its **Action** tab which
    repository it belongs to, once per repository. Existing items have no address and do not start
    without one.
@@ -527,16 +529,18 @@ It takes a few minutes for a few hundred megabytes, and ILD and the WorkItem Ser
    FROM pg_stat_user_tables ORDER BY 1;
    ```
 
-   Then count, and dump each database with the 19 client from a one-off container on the stack's network (`ild_default`). The superuser password is `POSTGRES_PASSWORD` from `.env`:
+   Then count, and dump each database with the 19 client from a one-off container on the stack's network (`ild_default`). The superuser password is `POSTGRES_PASSWORD` from `.env`. The parentheses run the commands in a subshell, so the values of `.env` do not stay in your shell, where they would win over later edits of the file:
 
    ```sh
-   set -a; . ./.env; set +a
-   for db in IldCore IldWorkitems; do
-     docker compose exec -T postgres psql -U postgres -d $db -Atq < "$B/rowcounts.sql" > "$B/before-$db.txt"
-   done
-   docker run --rm --network ild_default -v "$B:/backup" -e PGPASSWORD="$POSTGRES_PASSWORD" postgres:19-alpine sh -c '
-     set -e; for db in IldCore IldWorkitems; do pg_dump -h postgres -U postgres -Fc -f /backup/$db.dump $db; done'
-   ls -l "$B"
+   (
+     set -a; . ./.env; set +a
+     for db in IldCore IldWorkitems; do
+       docker compose exec -T postgres psql -U postgres -d $db -Atq < "$B/rowcounts.sql" > "$B/before-$db.txt"
+     done
+     docker run --rm --network ild_default -v "$B:/backup" -e PGPASSWORD="$POSTGRES_PASSWORD" postgres:19-alpine sh -c '
+       set -e; for db in IldCore IldWorkitems; do pg_dump -h postgres -U postgres -Fc -f /backup/$db.dump $db; done'
+     ls -l "$B"
+   )
    ```
 
    Check that both dumps are there and not empty before you go on. From the next step on, they are the only copy of the data.
@@ -563,7 +567,7 @@ It takes a few minutes for a few hundred megabytes, and ILD and the WorkItem Ser
 
    The tables keep their owners (`ild_core`, `ild_workitems`) because the roles have the same names. A restore carries no planner statistics, and `ANALYZE` puts them back. Without it, queries are slow until autovacuum gets to them. If a restore fails, fix the cause, then start this step again from an empty volume: `docker compose rm -sf postgres` and `docker volume rm ild_postgres-data`.
 
-7. Start the rest and check:
+7. If `.env` sets `ILD_CONTAINER_RUNNER_IMAGE` to a published image, change its tag to the new version. Then start the rest and check:
 
    ```sh
    docker compose up -d --build
