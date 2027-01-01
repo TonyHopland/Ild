@@ -51,5 +51,9 @@ export const Edit: Story = {
     await canvas.findByRole("option", { name: "GitHub" });
     await expect(canvas.getByLabelText("API Key")).toHaveAttribute("placeholder", "(unchanged)");
     await expect(canvas.getByLabelText("Commit name (optional)")).toHaveValue("Ada Lovelace");
+    const hint = canvas.getByText("Leave both empty to use the commit identity from Settings.");
+    await expect(parseFloat(getComputedStyle(hint).fontSize)).toBeLessThan(
+      parseFloat(getComputedStyle(canvas.getByLabelText("API Key")).fontSize),
+    );
   },
 };

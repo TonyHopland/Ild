@@ -193,7 +193,7 @@ export default function ProviderDialog({ provider, onClose, onSaved }: ProviderD
                 onChange={(e) => setCommitEmail(e.target.value)}
                 aria-describedby="rpCommitHint"
               />
-              <span id="rpCommitHint" className="repo-hint">
+              <span id="rpCommitHint" className="form-hint">
                 Leave both empty to use the commit identity from Settings.
               </span>
             </div>
