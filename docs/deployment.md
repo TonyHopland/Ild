@@ -490,7 +490,7 @@ ILD knows its claims by the file `instance-id` in its data folder. When you rest
 
 Work items from a backup made before they stored the address of their repository do not start until you confirm their repository again; see [Upgrading an existing stack](#upgrading-an-existing-stack).
 
-A restore needs the typed word `RESTORE`, and is refused with a 409 while a loop run is executing, a worktree preview is running, a chat is answering or an agent terminal is open. Before it replaces anything it stores the data it is about to replace as an encrypted backup (same passphrase), which stays on the Storage page to download until the next restore of that database replaces it. A backup from a newer ILD is refused; one from an older ILD restores and is migrated forward. After the ILD data is restored ILD restarts itself, so the container needs `restart: unless-stopped` (the shipped compose file has it); sign in again after a minute.
+A restore needs the typed word `RESTORE`, and is refused with a 409 while a loop run is executing, a worktree preview is running, a chat is answering, or an agent terminal or a provider sign-in terminal is open. Before it replaces anything it stores the data it is about to replace as an encrypted backup (same passphrase), which stays on the Storage page to download until the next restore of that database replaces it. A backup from a newer ILD is refused; one from an older ILD restores and is migrated forward. After the ILD data is restored ILD restarts itself, so the container needs `restart: unless-stopped` (the shipped compose file has it); sign in again after a minute.
 
 ### Upgrading PostgreSQL 17 to 19
 

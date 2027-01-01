@@ -238,6 +238,27 @@ public sealed class EgressProxyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_host_blocked_while_its_connection_is_being_dialled_gets_no_tunnel()
+    {
+        await SetModeAsync(NetworkMode.Blacklist);
+        var proxy = new EgressProxy(new EgressProxyOptions(true, 0), Creds, _policy, _log, NullLogger<EgressProxy>.Instance, PublicResolve,
+            async (addresses, port, ct) =>
+            {
+                await ListAsync("localhost", NetworkListKind.Blacklist);
+                return await DialUpstream(addresses, port, ct);
+            });
+        await proxy.StartAsync(TestContext.Current.CancellationToken);
+        _extraProxies.Add(proxy);
+
+        var (client, status) = await ConnectViaAsync(await proxy.BoundPort.WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken), "localhost", _upstreamPort);
+
+        using (client)
+            Assert.DoesNotContain("200", status);
+        await WaitUntilAsync(() => proxy.OpenTunnelCount == 0);
+        Assert.Equal(new[] { NetworkDecision.Allowed, NetworkDecision.Blocked }, _log.Entries.Select(e => e.Decision));
+    }
+
+    [Fact]
     public async Task Whitelisting_a_host_allows_the_next_connection_without_a_restart()
     {
         // A provider's own host gets no special rule: the agent's direct call is judged like any other.

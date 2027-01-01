@@ -257,11 +257,15 @@ public sealed partial class ManagedAgentService : IManagedAgentService
             // stale by the time its turn comes, and an update must never go backwards.
             if (await GetInstalledVersionAsync(agent, ct) is { } installed && !IsNewer(version, installed))
                 return AutoUpdateResult.NotNewer;
+            // The caller planned outside the gate, so a rollback may have held this version since.
+            var held = ReadHeld(agent);
+            if (held is not null && !IsNewer(version, held))
+                return AutoUpdateResult.HeldBack;
 
             // Switched in at once, in use or not: a running process keeps the install it was
             // launched from, and only new launches follow the pointer.
             SwapIn(agent, await InstallToVersionDirAsync(agent, version, ct));
-            if (ReadHeld(agent) is { } held && IsNewer(version, held))
+            if (held is not null)
                 TryDeleteFile(ManagedAgentInstall.HeldFile(_dataRoot, agent));
             return AutoUpdateResult.Installed;
         }

@@ -57,7 +57,8 @@ public interface IManagedAgentService
     /// at once, whether or not the agent is in use: a process already running keeps the install it
     /// was launched from, and only new launches follow the switch. Does nothing and returns
     /// <see cref="AutoUpdateResult.NotNewer"/> when the installed version is already
-    /// <paramref name="version"/> or newer (a manual update may have got there first).
+    /// <paramref name="version"/> or newer (a manual update may have got there first), and
+    /// <see cref="AutoUpdateResult.HeldBack"/> when a rollback holds <paramref name="version"/> back.
     /// </summary>
     /// <exception cref="KeyNotFoundException">No managed agent has the given key.</exception>
     /// <exception cref="InvalidOperationException">The install failed (e.g. npm error).</exception>
@@ -98,4 +99,5 @@ public enum AutoUpdateResult
 {
     Installed,
     NotNewer,
+    HeldBack,
 }
