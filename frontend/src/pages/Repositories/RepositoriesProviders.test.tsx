@@ -348,7 +348,7 @@ describe("Repositories page — issues of a repository", () => {
     expect(screen.queryByLabelText("Issues")).toBeNull();
   });
 
-  test("a second provider brings the choice, with a hint", async () => {
+  test("a second provider brings the choice, with a hint, once one is chosen for the code", async () => {
     renderPage(
       routedFetch({
         providers: [provider("prov-1", "Alpha Forge"), provider("prov-2", "Beta Forge")],
@@ -362,6 +362,9 @@ describe("Repositories page — issues of a repository", () => {
     expect(document.getElementById(issues.getAttribute("aria-describedby")!)!.textContent).toBe(
       "Where this repository's issues are, if not with its code.",
     );
+
+    fireEvent.change(screen.getByLabelText("Remote Provider"), { target: { value: "" } });
+    expect(screen.queryByLabelText("Issues")).toBeNull();
   });
 
   test("saving with no providers loaded keeps the stored provider and project", async () => {

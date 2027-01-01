@@ -164,7 +164,7 @@ public sealed class IsolatedRunHostRoutingTests : IDisposable
     }
 
     [Fact]
-    public async Task A_base_clone_named_by_a_repository_row_is_cloned_fetched_and_reset_on_ilds_disk_and_any_other_path_there_is_refused()
+    public async Task A_base_clone_is_cloned_fetched_and_reset_on_ilds_disk_and_any_other_path_there_is_refused()
     {
         var remote = GitCli.MakeRemote(_scratch, "remote");
         var seed = Path.Combine(_scratch, "remote-seed");
@@ -174,7 +174,7 @@ public sealed class IsolatedRunHostRoutingTests : IDisposable
         var routing = new RoutingRunHost(new LocalRunHost(runner), _host);
         var repositories = new RepositoryManager(
             runner, routing, worktreesRoot: Path.Combine(_scratch, "wt"), mirrorsRoot: Path.Combine(_scratch, "mirrors"),
-            isBaseRepository: (path, _) => ValueTask.FromResult(path == baseClone));
+            isBaseRepository: path => path == baseClone);
 
         var (cloned, error) = await repositories.CloneAsync(remote, baseClone, Ct, auth);
         Assert.True(cloned, error);
