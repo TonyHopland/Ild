@@ -54,6 +54,25 @@ export const ConfirmingAMergeByKey: Story = {
   },
 };
 
+/** Approving deletes, so a click asks first too. */
+export const ConfirmingADeletion: Story = {
+  args: {
+    request: makeRequest({
+      kind: "workItemDelete",
+      payload: { rationale: "A duplicate of #12." },
+      snapshot: { title: "Old title", status: "Backlog" },
+      workItemTitle: "Old title",
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const card = within(canvasElement);
+    await userEvent.click(card.getByRole("button", { name: "Delete work item" }));
+    const dialog = card.getByRole("dialog", { name: "Confirm Delete work item" });
+    await expect(within(dialog).getByRole("button", { name: "Delete work item" })).toHaveFocus();
+    await expect(requestService.approve).not.toHaveBeenCalled();
+  },
+};
+
 export const Approved: Story = {
   args: {
     request: {

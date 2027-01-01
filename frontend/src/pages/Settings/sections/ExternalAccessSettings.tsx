@@ -55,6 +55,7 @@ function requestLink(proposal: ExternalGrantRequest): string | null {
   if (!proposal.target) return null;
   switch (proposal.kind) {
     case "workItemEdit":
+    case "workItemDelete":
     case "answerRun":
     case "issueComment":
     case "merge":

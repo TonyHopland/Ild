@@ -26,6 +26,8 @@ interface RequestDecisionProps {
   approveLabel?: string;
   /** What Approve's number key asks to be confirmed with, after its name; a click approves at once. */
   keyConfirm?: string;
+  /** What Approve asks to be confirmed with, on a click too, when approving destroys something. */
+  destroys?: string;
   /** What Reject asks to be confirmed with, after its name. */
   rejectConfirm?: string;
   /** What the reason box says before anything is typed. */
@@ -86,6 +88,7 @@ export default function RequestDecision({
   onSettled,
   approveLabel = APPROVE,
   keyConfirm,
+  destroys,
   rejectConfirm = "It is not done, and whoever asked is told.",
   rejectPlaceholder = "Why not? (optional)",
   reasonLimit = 2000,
@@ -203,10 +206,14 @@ export default function RequestDecision({
     void handleApprove(approve);
   };
 
+  const askApprove = () => setApproveAsked(true);
+  const approveTone = destroys ? "btn-danger" : confirmToneOf("OnSuccess");
+  const approveQuestion = destroys ?? keyConfirm;
+
   // In the order shown, which is the order their keys count in.
   const answers = [
     ...(pending && approve
-      ? [keyConfirm ? () => setApproveAsked(true) : () => void handleApprove(approve)]
+      ? [approveQuestion ? askApprove : () => void handleApprove(approve)]
       : []),
     ...(pending && !rejectOpen ? [openReject] : []),
   ];
@@ -225,8 +232,8 @@ export default function RequestDecision({
           {pending && approve && (
             <button
               type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => void handleApprove(approve)}
+              className={`btn ${approveTone} btn-sm`}
+              onClick={destroys ? askApprove : () => void handleApprove(approve)}
               disabled={decisionBusy}
               aria-keyshortcuts={numbered ? "1" : undefined}
             >
@@ -253,13 +260,13 @@ export default function RequestDecision({
         <div className="feedback-confirm" role="dialog" aria-label={`Confirm ${approveLabel}`}>
           <p className="feedback-confirm-text">
             <Icon name="alert" />
-            <strong>{approveLabel}?</strong> {keyConfirm}
+            <strong>{approveLabel}?</strong> {approveQuestion}
           </p>
           <div className="proposal-actions">
             <button
               ref={approveConfirmRef}
               type="button"
-              className={`btn ${confirmToneOf("OnSuccess")} btn-sm`}
+              className={`btn ${approveTone} btn-sm`}
               // Enter confirms once; a held-down Enter does not.
               onKeyDown={(e) => {
                 if (e.key !== "Enter") return;

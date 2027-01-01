@@ -205,6 +205,9 @@ Temporary access an operator hands an AI session outside ILD (Settings → Share
 
 _Avoid_: API key, agent token (that is ILD's own per-run token)
 
+**Work Item Delete Request**:
+A **Request** of kind `workItemDelete` (ADR-0048, ADR-0051): an agent's ask to delete a WorkItem its session did not create, from `delete_workitem`. It is always a request, also when **Edit work items** is Allow and the item is in scope, because a deletion cannot be undone. Approving it is a person's Delete, refused while other items depend on the item, and also while the item has a run that has not ended or another ILD holds it; a refused one stays pending. It goes stale when the item is gone.
+
 **Work Item Edit Request**:
 A **Request** of kind `workItemEdit` (ADR-0022, ADR-0047, ADR-0048): an agent's edit to a WorkItem — any of its title, description, tags, `branchNameOverride`, `baseBranchOverride` and linked issue, and dependencies to add or remove — that changes nothing until a human approves it. Whether an AI's edit needs approval follows the actor's **Edit work items** permission and scope; a run edits directly the items it created unless its own item's **Create follow-up work items** is Ask, and every other item, its own included, gets a request, from `update_workitem`, `add_workitem_dependency` or `remove_workitem_dependency`, which answer `request created` with the request id. The request keeps a snapshot of the item as it was; the WorkItem Server applies an approved one with a conditional `PUT` that carries those values as `expected`, all or nothing, so an item that changed since answers 409 and the request goes stale. Requests live on Ild; the edit proposals the WorkItem Server held before are imported as requests with their ids.
 _Avoid_: suggestion, pending edit, change request, proposal
@@ -241,7 +244,7 @@ A **Permission** state (`allow`): the AI's call happens without approval. Defaul
 An actor **Permission** state (`off`): the AI can neither do the action nor ask. A read-only grant is one with every actor permission Off: it writes nothing, and a change of a global variable or loop template is still a request it may make.
 
 **Request**:
-The one entity every **Ask** produces (ADR-0048): kind, requester, payload, state (`pending`, `approved`, `rejected`, `stale`, `withdrawn`), and who decided. Only a human decides. The requester is told the outcome. It covers work item edits, global variable and loop template changes, answers to a parked run, issue comments, opening a PR, merging and, under `prComments = ask`, each PR write.
+The one entity every **Ask** produces (ADR-0048): kind, requester, payload, state (`pending`, `approved`, `rejected`, `stale`, `withdrawn`), and who decided. Only a human decides. The requester is told the outcome. It covers work item edits and deletions, global variable and loop template changes, answers to a parked run, issue comments, opening a PR, merging and, under `prComments = ask`, each PR write.
 _Avoid_: proposal, suggestion, approval
 
 **Scope**:

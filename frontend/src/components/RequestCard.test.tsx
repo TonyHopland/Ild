@@ -990,3 +990,49 @@ describe("the subject a card leads with", () => {
     expect(within(card()).queryByText(/Polish/)).toBeNull();
   });
 });
+
+describe("a request to delete a work item", () => {
+  const deletion = makeRequest({
+    kind: "workItemDelete",
+    payload: { rationale: "A duplicate." },
+    snapshot: { title: "Old title", status: "Backlog" },
+    details: { status: "Done" },
+    workItemTitle: "Current title",
+  });
+  const question = 'Are you sure you want to delete "Current title"?';
+
+  test("shows the item as it is now, and deletes only once confirmed, by click or by key", async () => {
+    const approve = vi.spyOn(requestService, "approve").mockResolvedValue(deletion);
+    render(
+      <MemoryRouter>
+        <RequestCard request={deletion} shortcuts />
+      </MemoryRouter>,
+    );
+    expect(
+      within(card()).getByRole("link", { name: "#wi-1 Current title" }).getAttribute("href"),
+    ).toBe("/taskboard/wi-1");
+    expect(within(card()).getByText("Status: Done")).toBeTruthy();
+    expect(within(card()).getByText("A duplicate.")).toBeTruthy();
+
+    for (const ask of [
+      () => fireEvent.click(within(card()).getByRole("button", { name: /Delete work item/ })),
+      () => fireEvent.keyDown(window, { key: "1" }),
+    ]) {
+      ask();
+      expect(within(card()).getByRole("dialog").textContent).toContain(question);
+      expect(approve).not.toHaveBeenCalled();
+      fireEvent.click(within(card()).getByRole("button", { name: "Cancel" }));
+    }
+
+    fireEvent.click(within(card()).getByRole("button", { name: /Delete work item/ }));
+    fireEvent.click(within(card()).getByRole("button", { name: "Delete work item" }));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith("r-1"));
+  });
+
+  test("once the item is gone, still says which it was, without a link", () => {
+    renderCard({ ...deletion, state: "approved", workItemTitle: null, details: null });
+
+    expect(within(card()).getByText("#wi-1 Old title")).toBeTruthy();
+    expect(within(card()).queryByRole("link", { name: /wi-1 Old title/ })).toBeNull();
+  });
+});

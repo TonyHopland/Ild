@@ -2302,6 +2302,7 @@ export interface IssuedExternalAgentGrant {
 
 export type ExternalGrantRequestKind =
   | "workItemEdit"
+  | "workItemDelete"
   | "globalVariable"
   | "loopTemplate"
   | "answerRun"

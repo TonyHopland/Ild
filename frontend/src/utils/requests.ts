@@ -4,6 +4,7 @@ import type { AiRequest } from "../types";
 /** What a request asks for, in the words every list and notification uses. */
 const KIND_LABELS: Record<string, string> = {
   workItemEdit: "Edit a work item",
+  workItemDelete: "Delete a work item",
   globalVariable: "Change a global variable",
   loopTemplate: "Change a loop template",
   answerRun: "Answer a waiting run",
@@ -86,13 +87,27 @@ export function requestSubjectOf(request: AiRequest, itemKnown = false): Request
   return itemKnown ? null : workItemSubjectOf(request);
 }
 
-/** The work item a request concerns, as its number and title, linking to it. */
+/** What a person is asked before a work item is deleted. */
+export function deleteWorkItemQuestion(title: string): string {
+  return `Are you sure you want to delete "${title}"?`;
+}
+
+/** The title of the item a request concerns; a deletion still has the one it was asked with once the item is gone. */
+export function workItemTitleOf(request: AiRequest): string | null {
+  if (request.workItemTitle || request.kind !== "workItemDelete") return request.workItemTitle;
+  return (request.snapshot as { title?: string } | null)?.title ?? null;
+}
+
+/** The work item a request concerns, as its number and title, linking to it while there is one. */
 function workItemSubjectOf(request: AiRequest): RequestSubject | null {
   if (!request.workItemId) return null;
+  const title = workItemTitleOf(request);
+  const deleted =
+    request.kind === "workItemDelete" &&
+    request.state !== "pending" &&
+    (request.state === "approved" || !request.workItemTitle);
   return {
-    text: request.workItemTitle
-      ? `#${request.workItemId} ${request.workItemTitle}`
-      : `#${request.workItemId}`,
-    to: `${ROUTES.TASKBOARD}/${encodeURIComponent(request.workItemId)}`,
+    text: title ? `#${request.workItemId} ${title}` : `#${request.workItemId}`,
+    to: deleted ? null : `${ROUTES.TASKBOARD}/${encodeURIComponent(request.workItemId)}`,
   };
 }
