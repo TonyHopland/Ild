@@ -193,6 +193,33 @@ test.describe("needs you", () => {
       .toEqual([{ call: "POST /requests/pr/reject", body: { reason: "Not yet" } }]);
   });
 
+  test("a long paste as the reason for rejecting is never cut unsaid", async ({ server, page }) => {
+    twoRequests(server);
+    const pasted = `${"word ".repeat(600)}the end`;
+    const paste = async (id: string) => {
+      await page.locator(`[data-entry-id="request:${id}"]`).click();
+      const card = page.getByTestId("request-card");
+      await card.getByRole("button", { name: "Reject" }).click();
+      const reason = card.getByRole("textbox", { name: /Rejection reason/ });
+      // Typed in as one edit, as a paste is, so a length limit on the box would apply.
+      await page.keyboard.insertText(pasted);
+      await expect(reason).toHaveValue(pasted);
+      return card;
+    };
+    await page.goto("/needs-you?item=request:pr");
+
+    const other = await paste("gv");
+    await expect(other.getByRole("alert")).toContainText("at most 2,000 are allowed");
+    await expect(other.getByRole("dialog").getByRole("button", { name: "Reject" })).toBeDisabled();
+
+    const pr = await paste("pr");
+    await expect(pr.getByRole("alert")).toHaveCount(0);
+    await pr.getByRole("dialog").getByRole("button", { name: "Reject" }).click();
+    await expect
+      .poll(() => server.writes)
+      .toEqual([{ call: "POST /requests/pr/reject", body: { reason: pasted } }]);
+  });
+
   test("the agent's message shows once, above the answer field", async ({ server, page }) => {
     ask(server, item("92"));
     await page.goto("/needs-you");

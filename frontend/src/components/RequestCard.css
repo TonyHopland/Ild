@@ -149,6 +149,11 @@ a.proposal-heading {
   resize: vertical;
 }
 
+.proposal-reject-limit {
+  margin: 0.4rem 0 0;
+  color: var(--text-2);
+}
+
 .proposal-error {
   margin: 0.4rem 0 0;
   color: var(--danger-text);

@@ -117,12 +117,12 @@ export default function RequestCard({
   const slot = slotOf(request, repositories, connectedOutputs);
   const requester = requesterOf(request);
   const subject = requestSubjectOf(request, itemKnown);
-  // Why the last decision was refused; a request that went stale says so itself, one still pending needs this.
-  const [refusal, setRefusal] = useState<string | null>(null);
   // What the person is making of this request; a refresh of the same request keeps it.
   const [ownDrafts] = useState(() => new RequestDrafts());
   const store = drafts ?? ownDrafts;
   const draft = useSyncExternalStore(store.subscribe, () => store.read(request.id));
+  // A request that went stale says so itself; one still pending needs why the decision was refused.
+  const { refusal } = draft;
   const setEdit = (edit: OpenPrEdit | null) => store.update(request.id, { edit });
   const asked = request.kind === "openPr" ? openPrPayloadOf(request) : null;
   const editing = asked !== null && request.state === "pending" && decidable ? draft.edit : null;
@@ -208,7 +208,11 @@ export default function RequestCard({
               })
             : requestService.approve(request.id)
         }
-        reject={(reason) => requestService.reject(request.id, reason)}
+        reject={(reason) => {
+          store.hold(request.id);
+          return requestService.reject(request.id, reason);
+        }}
+        reasonLimit={request.kind === "openPr" ? null : undefined}
         approveLabel={slot.approveLabel}
         keyConfirm={slot.keyConfirm}
         rejectConfirm={slot.rejectConfirm}
@@ -240,7 +244,8 @@ export default function RequestCard({
         draft={draft}
         onDraftChange={(change) => store.update(request.id, change)}
         onSettled={(reason, decided, stillPending) => {
-          setRefusal(reason);
+          store.settle(request.id, !decided && (reason === null || stillPending));
+          store.update(request.id, { refusal: reason });
           onSettled?.(reason, decided, stillPending);
         }}
       />

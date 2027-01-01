@@ -930,6 +930,26 @@ public sealed class RequestTests : IDisposable
         Assert.Equal(Request.MaxOutcomeLength, (await StoredAsync(approved.Id)).Outcome!.Length);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_whole_reason_for_not_opening_a_pull_request_is_delivered_and_the_request_keeps_a_marked_copy(bool decidedByChat)
+    {
+        var run = Guid.NewGuid();
+        var visit = Guid.NewGuid();
+        var asked = (await _service.CreateAsync(new NewRequest(
+            RequestKinds.OpenPr, Item, $"{RequestKinds.OpenPr}:{Item}", new RequestPayloads.OpenPr(run, "b", "main", "t", "d").ToJson(), null,
+            RequesterKinds.Run, run, null, RunNodeId: visit), Ct)).Request!;
+        // The emoji straddles the place where the stored copy is cut.
+        var reason = new string('r', Request.MaxReasonLength - 2) + "\U0001F600" + new string('s', 3000);
+
+        await _service.RejectAsync(asked.Id, $" {reason}\0 ", decidedByChat ? WorkItemActor.Chat("alice", Guid.NewGuid()) : TestActors.Human, Ct);
+
+        _manager.Verify(m => m.SubmitHumanFeedbackAnswerAsync(
+            Item, run, visit, nameof(EdgeType.OnFailure), reason, It.IsAny<WorkItemActor?>(), true), Times.Once);
+        Assert.Equal(new string('r', Request.MaxReasonLength - 2) + "…", (await StoredAsync(asked.Id)).Reason);
+    }
+
     [Fact]
     public async Task A_request_given_back_as_stale_because_the_requester_asked_again_keeps_no_decider()
     {

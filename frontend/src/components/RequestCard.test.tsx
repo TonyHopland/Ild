@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import RequestCard from "./RequestCard";
+import { RequestDrafts } from "./requestDrafts";
 import { requestService } from "../services/requests";
 import { makeRequest } from "../test-support.requests";
 import { repositoryService } from "../services/auth";
@@ -208,6 +209,80 @@ describe("a pending request", () => {
       true,
     );
     expect(buttons()).toEqual(["Approve", "Reject"]);
+  });
+});
+
+describe("a long reason for rejecting", () => {
+  const pr = () => makeRequest({ kind: "openPr", payload: { branch: "b", target: "main" } });
+  const typeReason = (text: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    const box = screen.getByLabelText<HTMLTextAreaElement>("Rejection reason (optional)");
+    fireEvent.change(box, { target: { value: text } });
+    return box;
+  };
+  const confirm = () => within(screen.getByRole("dialog")).getByRole("button", { name: "Reject" });
+
+  test("over the limit of its kind it stays whole, says so and cannot be sent", () => {
+    renderCard(makeRequest());
+
+    const box = typeReason("r".repeat(2000));
+    expect(screen.getByRole("status").textContent).toContain("limit is reached");
+    expect(confirm().hasAttribute("disabled")).toBe(false);
+    fireEvent.change(box, { target: { value: "r".repeat(2001) } });
+
+    expect(box.value).toHaveLength(2001);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "The reason is 2,001 characters and at most 2,000 are allowed",
+    );
+    expect(confirm().hasAttribute("disabled")).toBe(true);
+  });
+
+  test("a pull request's is sent whole", () => {
+    const reject = vi.spyOn(requestService, "reject").mockReturnValue(new Promise(() => {}));
+    renderCard(pr());
+
+    typeReason("r".repeat(5000));
+    fireEvent.click(confirm());
+
+    expect(reject).toHaveBeenCalledWith("r-1", "r".repeat(5000));
+  });
+
+  test("survives the list being read while a rejection that then fails is delivered", async () => {
+    let fail!: (error: unknown) => void;
+    vi.spyOn(requestService, "reject").mockReturnValue(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const drafts = new RequestDrafts();
+    render(
+      <MemoryRouter>
+        <RequestCard request={pr()} drafts={drafts} />
+      </MemoryRouter>,
+    );
+
+    typeReason("Not yet");
+    fireEvent.click(confirm());
+    act(() => drafts.keepOnly(new Set()));
+    await act(async () => {
+      fail({
+        status: 409,
+        message: "The WorkItem Server could not be reached.",
+        details: { request: { state: "pending" } },
+      });
+    });
+    // The list still lacks it, and then has it again.
+    act(() => drafts.keepOnly(new Set()));
+    act(() => drafts.keepOnly(new Set(["r-1"])));
+
+    expect(drafts.read("r-1")).toMatchObject({
+      reason: "Not yet",
+      rejectOpen: true,
+      refusal: "The WorkItem Server could not be reached.",
+    });
+    // From here it goes with the request, as any draft does.
+    act(() => drafts.keepOnly(new Set()));
+    expect(drafts.read("r-1").reason).toBe("");
   });
 });
 

@@ -100,6 +100,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Feedback given when rejecting a pull request now reaches the run whole, however long it is.**
 - **Blocks, restores and agent rollbacks now hold under bad timing, and sharing errors stay on screen.**
 - **A quick second key press or click in Needs you no longer answers the next item.**
 - **An SVG attachment opened in its own tab can no longer read your ILD sign-in.**
