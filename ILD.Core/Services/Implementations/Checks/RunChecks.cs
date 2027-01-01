@@ -275,10 +275,10 @@ public sealed class RunChecks : IRunChecks
     public async Task<IReadOnlyList<CheckTestedTree>> ListTestedAsync(Guid runId, string? check = null, CancellationToken ct = default)
     {
         var defined = await ListChecksAsync(runId, ct);
-        var name0 = check is null ? null : (await PrepareAsync(runId, check, ct)).Check;
-        var executions = await ListAsync(runId, name0, ct);
+        var only = check is null ? null : (await PrepareAsync(runId, check, ct)).Check;
+        var executions = await ListAsync(runId, only, ct);
         var tested = new List<CheckTestedTree>();
-        foreach (var (name, onDemand) in defined.Where(d => name0 is null || d.Name == name0))
+        foreach (var (name, onDemand) in defined.Where(d => only is null || d.Name == only))
         {
             var own = executions.Where(e => e.Check == name && e.SupersededById is null).ToList();
             if (own.Count == 0) continue;
