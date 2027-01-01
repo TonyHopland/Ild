@@ -1105,8 +1105,8 @@ export default function NetworkSettings() {
         .net-log td { vertical-align: baseline; }
         .net-log td:first-child { white-space: nowrap; }
         /* A long host wraps, but its column never narrows below a readable width. */
-        .net-log .net-host { display: inline-block; min-width: 11rem; overflow-wrap: anywhere; }
-        .net-log .net-sub .net-host { display: inline; min-width: 0; }
+        .net-log th:nth-child(2) { min-width: 11rem; }
+        .net-log .net-host { overflow-wrap: anywhere; }
         .net-row-idle { opacity: 0.55; }
         .net-idle-note { font-size: 0.7rem; color: var(--text-3); margin-left: 0.4rem; }
         .net-host { font-family: monospace; color: var(--text); }
