@@ -234,6 +234,37 @@ public sealed class RunToolStoreScriptTests : IDisposable
     }
 
     [Theory]
+    [InlineData("npm")]
+    [InlineData("release")]
+    public void An_update_or_rollback_starts_an_install_the_store_has_again_and_a_run_does_not(string kind)
+    {
+        string[] request;
+        if (kind == "npm") request = ["agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi"];
+        else
+        {
+            ServeRelease(ReleaseArchive("antigravity", ManagedAgentReleaseTests.AgentScript), "1.5.16");
+            request = ["release=" + Release()];
+        }
+        var installed = Run(request);
+        Assert.True(installed.ExitCode == 0, installed.StdErr);
+        var line = JsonNode.Parse(installed.StdOut.Trim().Split('\n')[^1])!;
+        // What the wrapper starts: an npm agent's own wrapper is written afresh each time.
+        var started = kind == "npm"
+            ? Path.Combine(Root, "agents", "pi", "1.5.0", "node_modules", "pkg", "cli.js")
+            : Path.Combine(line["path"]![0]!.GetValue<string>(), "agy");
+        File.WriteAllText(started, "#!/bin/sh\nexit 3\n");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(started, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        var run = Run(request);
+        _environment = new Dictionary<string, string>(_environment) { ["ILD_AGENT_INSTALL"] = "exact" };
+        var rollback = Run(request);
+
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        Assert.NotEqual(0, rollback.ExitCode);
+        Assert.Contains("--version' does not start (exit 3)", rollback.StdErr);
+    }
+
+    [Theory]
     [InlineData("update", "1.5.16", "the agy release manifest for linux_amd64 is incomplete")]
     [InlineData("exact", "1.5.16", "the agy release manifest for linux_amd64 is incomplete")]
     [InlineData("update", "1.6.0", null)]

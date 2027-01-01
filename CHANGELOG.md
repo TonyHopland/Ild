@@ -176,6 +176,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Coding agents are installed and checked only in short-lived containers, never in ILD's own.**
 - **A line break in a transcript folder's name no longer stops its clean-up, or that of others.**
 - **Changing the log level now needs you to be signed in.**
 - **Kubernetes checkpoints now have the size limit and object check of a run's branch.**
