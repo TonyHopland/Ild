@@ -379,7 +379,7 @@ describe("the feedback pane never guesses the parked node's outputs", () => {
   });
 });
 
-describe("a work item's actions are filtered only with the node read for that same state", () => {
+describe("a work item's actions are filtered only with the node read for that same question", () => {
   const NODE_A = graphNode({
     id: "n-a",
     type: NodeType.Human,

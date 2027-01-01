@@ -110,8 +110,8 @@ export function useWorkItemDetail(
   } | null>(null);
   const runReads = useRef(0);
   const [currentRun, setCurrentRun] = useState<LoopRun | null>(null);
-  // Kept with the work item object it was read for: the item's actions are only
-  // ever filtered with the node read for that same state of the item.
+  // Kept with the work item object and the visit it was read for, which decide
+  // whether it still answers the question on screen.
   const [parkedOutputs, setParkedOutputs] = useState<{
     forWorkItem: WorkItem;
     /** The visit the run waited at when they were read. */
