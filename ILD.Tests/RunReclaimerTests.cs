@@ -92,7 +92,7 @@ public class RunReclaimerTests : IDisposable
     [Fact]
     public async Task Reclaim_succeeds_when_branch_is_unreachable()
     {
-        // No worktree, no repository row: the branch cannot be located, but the
+        // No worktree, no repository id: the branch cannot be located, but the
         // run row must not be held hostage forever.
         var repo = new Mock<IRepositoryManager>();
         var run = Run(worktree: null, branch: "ild/wi-a-run-1");
