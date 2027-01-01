@@ -75,8 +75,18 @@
     overscroll-behavior: contain;
   }
 
+  /* Above the tab bar, not under the header: there it pushed a page's first controls under the chat button. */
   .app > .env-password-banner {
-    margin: calc(3.5rem + env(safe-area-inset-top) + 8px) 12px 0;
+    order: 1;
+    margin: 0 12px 8px;
+  }
+
+  .app > .env-password-banner + .app-main {
+    margin-top: calc(3.5rem + env(safe-area-inset-top));
+  }
+
+  .app > .tabbar {
+    order: 2;
   }
 
   /* Dismiss goes below the text, which then has the whole width: beside it the banner takes a fifth of the screen. */

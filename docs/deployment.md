@@ -23,9 +23,9 @@ ILD runs every loop run, chat and provider sign-in in a container on that engine
 from its own. [Which socket](#which-socket) lists the paths, and
 [Container run host](#container-run-host) says what ILD does with it.
 
-`ILD_INITIAL_PASSWORD` is deliberately not one of them. It seeds the bootstrap user on first
-login and is never its password again once that account exists, so requiring it would stop every
-already-seeded stack that has since dropped it from starting at all. Set it for a fresh
+`ILD_INITIAL_PASSWORD` is deliberately not one of them. It only creates the bootstrap user on
+first login: changing or removing it later leaves the stored password as it is, so requiring it
+would stop every already-seeded stack that has since dropped it from starting at all. Set it for a fresh
 install: unset, the account is never created and every login is rejected.
 
 The compose stack starts these services:

@@ -38,7 +38,7 @@ export default function EnvironmentPasswordWarning({
   );
 }
 
-/** The warning under the header, until dismissed for this sign-in. */
+/** The warning across the app, until dismissed for this sign-in. */
 export function EnvironmentPasswordBanner() {
   const { user } = useAuth();
   const [dismissed, setDismissed] = useState(

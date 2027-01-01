@@ -251,12 +251,12 @@ export const authService = {
     };
   },
 
-  /** Every device currently signed in as this user, most recently active first. */
   /** Changes the password and signs the user's other sessions out. */
   changePassword: async (currentPassword: string, newPassword: string): Promise<void> => {
     await api.post("/auth/change-password", { currentPassword, newPassword });
   },
 
+  /** Every device currently signed in as this user, most recently active first. */
   getSessions: async (): Promise<UserSession[]> => {
     return api.get<UserSession[]>("/auth/sessions");
   },

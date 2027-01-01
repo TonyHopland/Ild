@@ -118,7 +118,7 @@ public class AuthService : IAuthService
         if (now - session.LastSeenAt >= LastSeenWriteInterval)
             await _authStore.TouchSessionAsync(session.Id, now);
 
-        // The variable is read again here, so removing it also ends the warning for sessions already signed in.
+        // The flag counts only while the variable is set, so removing it and restarting also ends the warning for existing sessions.
         return new SessionIdentity(session.Id, session.User?.Username, session.UsesEnvironmentPassword && HasEnvironmentPassword);
     }
 
