@@ -25,6 +25,13 @@ public class RemoteProvider : IHasUpdatedAt
 
     public bool IsDefault { get; set; }
 
+    /// <summary>With <see cref="CommitEmail"/>, what runs in this provider's repositories commit under; both null is the one in Settings.</summary>
+    [MaxLength(256)]
+    public string? CommitName { get; set; }
+
+    [MaxLength(256)]
+    public string? CommitEmail { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime? UpdatedAt { get; set; }

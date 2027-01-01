@@ -49,6 +49,18 @@ public sealed class GitIdentityTests
             From(("GIT_AUTHOR_NAME", " Ada "), ("GIT_AUTHOR_EMAIL", "ada@example.test"), ("GIT_COMMITTER_NAME", "Bot"), ("GIT_COMMITTER_EMAIL", "bot@example.test ")),
             "Ada", "ada@example.test", "Bot", "bot@example.test");
 
+    [Theory]
+    [InlineData("Ada", "ild@localhost", true)]
+    [InlineData("", "", true)]
+    [InlineData("Ada", "", false)]
+    [InlineData("", "ada@example.test", false)]
+    [InlineData("Ada", "example.test", false)]
+    [InlineData("Ada", "ada @example.test", false)]
+    [InlineData("Ada", "<ada@example.test>", false)]
+    [InlineData("Ada\n", "ada@example.test", false)]
+    public void A_set_identity_is_a_whole_pair_git_can_store(string name, string email, bool accepted)
+        => Assert.Equal(accepted, CommitIdentity.TryRead(name, email, out _, out _));
+
     [Fact]
     public void A_commit_with_no_git_config_at_all_succeeds_under_the_default()
     {

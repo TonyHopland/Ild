@@ -79,7 +79,7 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
                 .Select(e => $"{e.Name}={e.Value}").Order(StringComparer.Ordinal));
 
     private KubernetesRunHost NewHost(KubernetesRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, IKubernetes? client = null, RunReadLimits? readLimits = null)
-        => new(client ?? _api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, Probe = services?.Probe, Refusals = services?.Refusals, InstalledUserTools = services?.InstalledUserTools, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ReadLimits = readLimits ?? RunReadLimits.Default, ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
+        => new(client ?? _api.Client(), options, FakeKubernetesApi.Namespace, new ProcessRunner(), _log) { AgentReadRoot = () => agentReadRoot ?? AgentIsolation.AgentReadRoot, Credentials = EgressProxyTests.Creds, Time = time ?? TimeProvider.System, Forwards = services?.Forwards, CommitIdentity = services?.CommitIdentity, Probe = services?.Probe, Refusals = services?.Refusals, InstalledUserTools = services?.InstalledUserTools, PreviewData = services?.PreviewData, ReadyPollInterval = TimeSpan.FromMilliseconds(10), Agents = () => agents ?? [], ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"), RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"), ReadLimits = readLimits ?? RunReadLimits.Default, ResolveIld = (_, _) => Task.FromResult(new[] { System.Net.IPAddress.Parse("10.96.0.20") }), ClusterNameServer = () => "10.96.0.10" };
 
     private string WorkingDirectory => RunPaths.WorkingDirectory(_run);
 
@@ -1914,6 +1914,28 @@ public sealed class KubernetesRunHostTests(KubernetesRunHostTests.BaseRepository
         Assert.DoesNotContain($"persistentvolumeclaims/{Name(_run)}", _api.Deleted);
         Assert.Single(_api.Names("configmaps"));
         Assert.Single(_api.Names("persistentvolumeclaims"));
+    }
+
+    [Fact]
+    public async Task A_run_pod_and_the_one_replacing_it_get_the_identity_that_applies_when_made_and_the_chat_pod_does_not()
+    {
+        var identity = new CommitIdentity("Grace", "grace@example.test");
+        _host = NewHost(Options(), services: new ExecRunHostServices
+        {
+            CommitIdentity = (repository, _) => Task.FromResult(repository == Repo ? identity : null),
+        });
+        var ct = TestContext.Current.CancellationToken;
+        string AuthorOf(string pod) => _api.Get<V1Pod>("pods", pod)!.Spec.Containers[0].Env.Single(e => e.Name == "GIT_AUTHOR_NAME").Value;
+
+        var ended = await EndRunPodAsync("Failed");
+        Assert.Equal("Grace", ended.Spec.Containers[0].Env.Single(e => e.Name == "GIT_AUTHOR_NAME").Value);
+        identity = new CommitIdentity("Hopper", "hopper@example.test");
+        using var process = await _host.StartCommandAsync(RunCommand.Prepared(Command(WorkingDirectory, "echo", "hi"), _run), ct);
+        await process.WaitForExitAsync(ct);
+        await _host.CreateChatFolderAsync(Guid.NewGuid(), "/unused", ct);
+
+        Assert.Equal("Hopper", AuthorOf(Name(_run)));
+        Assert.Equal("Ada", AuthorOf(RunNames.Chat(Instance)));
     }
 
     [Fact]

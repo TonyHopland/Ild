@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ILD.Core.Services.Implementations;
+using ILD.Core.Services.RunHosts;
 using ILD.Data.Entities;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -69,6 +71,51 @@ public class RemoteProvidersIntegrationTests(SharedApiFactory factory) : IClassF
             Assert.False(response.TryGetProperty("webhookSecret", out _));
             Assert.False(response.TryGetProperty("hasWebhookSecret", out _));
         }
+    }
+
+    [Fact]
+    public async Task A_commit_identity_is_the_providers_else_Settings_else_none_and_half_a_pair_is_refused()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var providerId = await SeedProviderAsync(factory, "Forgejo", "https://git.example.com");
+        var repositoryId = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Repositories.Add(new Repository { Id = repositoryId, Name = "app", CloneUrl = "https://git.example.com/acme/app.git", RemoteProviderId = Guid.Parse(providerId) });
+            await db.SaveChangesAsync(ct);
+        }
+        Task<CommitIdentity?> Used() => SavedCommitIdentity.ForRepositoryAsync(factory.Services.GetRequiredService<IServiceScopeFactory>(), repositoryId, ct);
+        Task<HttpResponseMessage> PutProvider(object identity)
+        {
+            var body = JsonSerializer.SerializeToNode(identity)!.AsObject();
+            (body["name"], body["type"], body["baseUrl"]) = ("prov", "Forgejo", "https://git.example.com");
+            return client.PutAsJsonAsync($"/api/v1/remoteproviders/{providerId}", body, ct);
+        }
+        Task<HttpResponseMessage> PutSettings(string name, string email)
+            => client.PutAsJsonAsync("/api/v1/settings/commit-identity", new { name, email }, ct);
+
+        Assert.Null(await Used());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await PutSettings("Ada", "")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PutSettings("Ada <x>", "ada@example.test")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutSettings(" Ada ", "ada@example.test")).StatusCode);
+        Assert.Equal(new CommitIdentity("Ada", "ada@example.test"), await Used());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await PutProvider(new { commitName = "Grace" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutProvider(new { commitName = "Grace", commitEmail = "grace@example.test" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutProvider(new { })).StatusCode);
+        Assert.Equal(new CommitIdentity("Grace", "grace@example.test"), await Used());
+
+        Assert.Equal(HttpStatusCode.OK, (await PutProvider(new { commitName = "", commitEmail = "" })).StatusCode);
+        Assert.Equal(new CommitIdentity("Ada", "ada@example.test"), await Used());
+
+        Assert.Equal(HttpStatusCode.OK, (await PutSettings("", "")).StatusCode);
+        Assert.Null(await Used());
+        var read = await client.GetFromJsonAsync<JsonElement>("/api/v1/settings/commit-identity", ct);
+        Assert.Equal("", read.GetProperty("name").GetString());
+        Assert.NotEqual("", read.GetProperty("fallback").GetProperty("email").GetString());
     }
 
     [Fact]

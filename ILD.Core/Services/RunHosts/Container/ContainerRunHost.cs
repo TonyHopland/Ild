@@ -83,7 +83,7 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
             made.Volume = await TolerateConflictAsync(() => _api.PostAsync("/volumes/create", new { Name = name, Labels = RunNames.Labels(_options.Instance, runId: owner) }, ct));
             made.Network = await TolerateConflictAsync(() => CreateInternalNetworkAsync(name, RunNames.Labels(_options.Instance, runId: owner), ct));
             var ild = await IldAddressAsync(name, $"run {owner:N}", ct);
-            made.Container = await CreateContainerAsync(owner, ild, tools, request.Dns, ct);
+            made.Container = await CreateContainerAsync(request, ild, tools, ct);
             await _api.PostAsync($"/containers/{Escaped(name)}/start", null, ct, HttpStatusCode.NotModified);
             _addresses[owner] = await WaitReadyAsync(name, $"run {owner:N}", ct);
         }
@@ -346,19 +346,21 @@ public sealed class ContainerRunHost : ExecRunHost, IDirectRouteEngine, IChatEng
     }
 
     /// <summary>Makes the run's container; false when an attempt had left it.</summary>
-    private async Task<bool> CreateContainerAsync(Guid owner, string ildAddress, RunToolEnvironment? tools, bool dns, CancellationToken ct)
+    private async Task<bool> CreateContainerAsync(RunEnvironmentRequest request, string ildAddress, RunToolEnvironment? tools, CancellationToken ct)
     {
+        var owner = request.OwnerId;
+        var identity = await RunGitIdentityAsync(request.RepositoryId, _options.GitIdentity, ct);
         var name = RunNames.Run(owner);
         var body = ContainerBody(
             env: new[] { $"HOME={RunPaths.HomeDirectory(owner)}" }
-                .Concat(_options.GitIdentity.Concat(_options.AgentTelemetry).Select(e => $"{e.Key}={e.Value}"))
+                .Concat(identity.Concat(_options.AgentTelemetry).Select(e => $"{e.Key}={e.Value}"))
                 .Concat(tools?.For(RunPaths.HomeDirectory(owner)) ?? []),
             labels: RunNames.Labels(_options.Instance, runId: owner),
             binds: new[] { $"{name}:{RunPaths.RunsRoot}:rw" }.Concat(ToolBinds(tools?.Zones ?? [])),
             // The volume's root, which the image gives the runner. An engine makes a missing working directory as root
             // (Podman does), and the runner could then not make the run's own directory in it: the runner makes that.
             workingDirectory: RunPaths.RunsRoot,
-            placement: new Placement(name, ildAddress, dns, await StateOwnerOptionAsync(ct)),
+            placement: new Placement(name, ildAddress, request.Dns, await StateOwnerOptionAsync(ct)),
             limits: (_options.MemoryBytes ?? 0, _options.NanoCpus ?? 0));
         // False when an attempt had left the container, or it is the run's own on a retry: started by the caller.
         return await PostCreateAsync(name, body, tolerateConflict: true, ct);

@@ -256,9 +256,9 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
         return facing == host ? [host] : [host, facing];
     }
 
-    public V1Pod Pod(Guid ownerId, V1OwnerReference owner, RunToolEnvironment? tools = null, string? ildAddress = null, bool dns = false, string? nameServer = null)
+    public V1Pod Pod(Guid ownerId, V1OwnerReference owner, RunToolEnvironment? tools = null, string? ildAddress = null, bool dns = false, string? nameServer = null, IReadOnlyDictionary<string, string>? gitIdentity = null)
     {
-        var pod = BuildPod(Meta(ownerId, owner), RunPaths.RunRoot(ownerId), RunPaths.HomeDirectory(ownerId), RunNames.Run(ownerId), tools?.For(RunPaths.HomeDirectory(ownerId)), tools?.Zones ?? [], limits: true, ildAddress, dns, nameServer);
+        var pod = BuildPod(Meta(ownerId, owner), RunPaths.RunRoot(ownerId), RunPaths.HomeDirectory(ownerId), RunNames.Run(ownerId), tools?.For(RunPaths.HomeDirectory(ownerId)), tools?.Zones ?? [], limits: true, ildAddress, dns, nameServer, gitIdentity);
         pod.Spec.Containers[0].Resources.Requests["memory"] = new(options.RunMemoryRequest);
         if (options.RunNodeSelector.Count > 0) pod.Spec.NodeSelector = options.RunNodeSelector.ToDictionary(p => p.Key, p => p.Value);
         if (options.RunTolerationSeconds is { } seconds)
@@ -285,7 +285,7 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
         return pod;
     }
 
-    private V1Pod BuildPod(V1ObjectMeta metadata, string root, string? home, string claimName, IEnumerable<string>? toolEnvironment, IReadOnlyList<RunToolMount> zones, bool limits, string? ildAddress, bool dns, string? nameServer = null)
+    private V1Pod BuildPod(V1ObjectMeta metadata, string root, string? home, string claimName, IEnumerable<string>? toolEnvironment, IReadOnlyList<RunToolMount> zones, bool limits, string? ildAddress, bool dns, string? nameServer = null, IReadOnlyDictionary<string, string>? gitIdentity = null)
     {
         return new V1Pod
         {
@@ -342,7 +342,7 @@ internal sealed class KubernetesManifests(KubernetesRunHostOptions options, stri
                         Env =
                         [
                             .. home is null ? [] : new[] { new V1EnvVar { Name = "HOME", Value = home } },
-                            .. options.GitIdentity.Concat(options.AgentTelemetry).Select(e => new V1EnvVar { Name = e.Key, Value = e.Value }),
+                            .. (gitIdentity ?? options.GitIdentity).Concat(options.AgentTelemetry).Select(e => new V1EnvVar { Name = e.Key, Value = e.Value }),
                             .. (toolEnvironment ?? []).Select(EnvVar),
                         ],
                         SecurityContext = new V1SecurityContext

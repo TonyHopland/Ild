@@ -101,7 +101,8 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
             await CreateIfMissingAsync(() => _client.CoreV1.CreateNamespacedPersistentVolumeClaimAsync(_manifests.Claim(owner, reference), _namespace, cancellationToken: ct));
             await CreateIfMissingAsync(() => _client.NetworkingV1.CreateNamespacedNetworkPolicyAsync(_manifests.Policy(owner, reference, request.Dns), _namespace, cancellationToken: ct));
             var ildAddress = request.Dns && RunFacingHost(new Uri(_options.IldUrl).Host) == new Uri(_options.IldUrl).Host ? null : await IldAddressAsync(ct);
-            await CreateIfMissingAsync(() => _client.CoreV1.CreateNamespacedPodAsync(_manifests.Pod(owner, reference, tools, ildAddress, request.Dns, NameServer()), _namespace, cancellationToken: ct));
+            var identity = await RunGitIdentityAsync(request.RepositoryId, _options.GitIdentity, ct);
+            await CreateIfMissingAsync(() => _client.CoreV1.CreateNamespacedPodAsync(_manifests.Pod(owner, reference, tools, ildAddress, request.Dns, NameServer(), identity), _namespace, cancellationToken: ct));
             var pod = await WaitReadyAsync(RunNames.Run(owner), $"run {owner:N}", ct);
             _podAddresses[owner] = pod.Status.PodIP;
         }
@@ -254,6 +255,10 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
             if (IsReady(pod) && pod.Metadata.DeletionTimestamp is null) return true;
             if (pod.Metadata.DeletionTimestamp is null && pod.Status?.Phase is not ("Failed" or "Succeeded")) return false;
 
+            // Read before the old pod goes: a lookup that fails leaves it to be replaced later. Without the run's record it keeps its own.
+            var identity = await ReadRunRequestAsync(owner, ct) is { } request
+                ? await RunGitIdentityAsync(request.RepositoryId, _options.GitIdentity, ct)
+                : null;
             Remember(owner, TerminationOf(pod));
             Logger?.LogInformation("The pod of run {Run} ended ({Why}); making it again on its volume", owner, WhyNotReady(pod));
             await DeletePodAndWaitAsync(name, ct);
@@ -270,6 +275,8 @@ public sealed class KubernetesRunHost : ExecRunHost, IDirectRouteEngine, IChatEn
                 Spec = pod.Spec,
             };
             fresh.Spec.NodeName = null;
+            foreach (var variable in fresh.Spec.Containers[0].Env ?? [])
+                if (identity?.GetValueOrDefault(variable.Name) is { } value) variable.Value = value;
             await CreateIfMissingAsync(() => _client.CoreV1.CreateNamespacedPodAsync(fresh, _namespace, cancellationToken: ct));
             var ready = await WaitReadyAsync(name, $"run {owner:N}", ct);
             _podAddresses[owner] = ready.Status.PodIP;

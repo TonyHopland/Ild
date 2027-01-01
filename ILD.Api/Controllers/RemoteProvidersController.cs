@@ -1,4 +1,5 @@
 using ILD.Core.Services.Interfaces;
+using ILD.Core.Services.RunHosts;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using Microsoft.AspNetCore.Mvc;
@@ -30,6 +31,8 @@ public class RemoteProvidersController : ControllerBase
         apiKey = string.IsNullOrEmpty(p.ApiKey) ? null : "***",
         hasApiKey = !string.IsNullOrEmpty(p.ApiKey),
         isDefault = p.IsDefault,
+        commitName = p.CommitName,
+        commitEmail = p.CommitEmail,
         createdAt = p.CreatedAt,
         updatedAt = p.UpdatedAt,
     };
@@ -65,6 +68,9 @@ public class RemoteProvidersController : ControllerBase
         if (!_providerTypes.IsSupported(request.Type))
             return BadRequest(new { error = $"Unsupported remote provider type '{request.Type}'." });
 
+        if (!CommitIdentity.TryRead(request.CommitName, request.CommitEmail, out var identity, out var error))
+            return BadRequest(new { error });
+
         var p = new ILD.Data.Entities.RemoteProvider
         {
             Id = Guid.NewGuid(),
@@ -73,6 +79,8 @@ public class RemoteProvidersController : ControllerBase
             Url = request.BaseUrl,
             ApiKey = string.IsNullOrEmpty(request.ApiKey) ? null : request.ApiKey,
             IsDefault = request.IsDefault,
+            CommitName = identity?.Name,
+            CommitEmail = identity?.Email,
             CreatedAt = DateTime.UtcNow,
         };
         _db.RemoteProviders.Add(p);
@@ -88,6 +96,10 @@ public class RemoteProvidersController : ControllerBase
         if (p == null) return NotFound();
         if (!_providerTypes.IsSupported(request.Type))
             return BadRequest(new { error = $"Unsupported remote provider type '{request.Type}'." });
+        if (!CommitIdentity.TryRead(request.CommitName ?? p.CommitName, request.CommitEmail ?? p.CommitEmail, out var identity, out var error))
+            return BadRequest(new { error });
+        p.CommitName = identity?.Name;
+        p.CommitEmail = identity?.Email;
         p.Name = request.Name;
         p.Type = request.Type;
         p.Url = request.BaseUrl;

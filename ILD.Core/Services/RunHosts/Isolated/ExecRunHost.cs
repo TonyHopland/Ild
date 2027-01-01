@@ -361,6 +361,13 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     /// <inheritdoc cref="ExecRunHostServices.SavedToolSettings"/>
     public Func<CancellationToken, Task<SavedToolSettings>>? SavedToolSettings { get; init; }
 
+    /// <inheritdoc cref="ExecRunHostServices.CommitIdentity"/>
+    public Func<Guid, CancellationToken, Task<CommitIdentity?>>? CommitIdentity { get; init; }
+
+    /// <summary>The git variables of a run in <paramref name="repositoryId"/>: what a person set, else <paramref name="fallback"/>.</summary>
+    protected async Task<IReadOnlyDictionary<string, string>> RunGitIdentityAsync(Guid repositoryId, IReadOnlyDictionary<string, string> fallback, CancellationToken ct)
+        => (CommitIdentity is null ? null : await CommitIdentity(repositoryId, ct))?.Variables ?? fallback;
+
     /// <summary>Checks, from the first environment made, that the network leaves no way out but the proxy; null runs no probe.</summary>
     public ILD.Core.Services.Implementations.Network.NetworkEnforcementProbe? Probe { get; init; }
 
