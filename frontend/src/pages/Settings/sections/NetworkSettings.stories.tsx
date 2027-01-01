@@ -43,12 +43,13 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** A row from an earlier day shows its date; one from today shows only the time. */
+/** Every row shows its date, today's too, and a long host wraps beside it. */
 export const RowsFromEarlierDays: Story = {
   beforeEach: () => {
     spyOn(networkService, "getLog").mockResolvedValue({
       entries: [
         row("a", "today.example", new Date().toISOString()),
+        row("d", `${"very-long-subdomain.".repeat(5)}example.com`, new Date().toISOString()),
         row("b", "yesterday.example", hoursAgo(30)),
         row("c", "lastweek.example", hoursAgo(24 * 7)),
       ],
@@ -61,7 +62,7 @@ export const RowsFromEarlierDays: Story = {
       (await log.findByText(host)).closest("tr")!.querySelector("td")!.textContent!;
     const earlier = new Date(hoursAgo(24 * 7));
     await expect(await when("lastweek.example")).toContain(earlier.toLocaleDateString());
-    await expect(await when("today.example")).not.toContain(new Date().toLocaleDateString());
+    await expect(await when("today.example")).toContain(new Date().toLocaleDateString());
   },
 };
 

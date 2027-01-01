@@ -69,12 +69,9 @@ function normalizeLogEntry(entry: NetworkLogEntry): NetworkLogEntry {
   return { ...entry, decision: normalizeDecision(entry.decision) };
 }
 
-/** The time of a row, with its date when it is not from today. */
-export function formatWhen(timestamp: string | number | Date, now: Date = new Date()): string {
+export function formatWhen(timestamp: string | number | Date): string {
   const at = new Date(timestamp);
-  return at.toDateString() === now.toDateString()
-    ? at.toLocaleTimeString()
-    : `${at.toLocaleDateString()} ${at.toLocaleTimeString()}`;
+  return `${at.toLocaleDateString()} ${at.toLocaleTimeString()}`;
 }
 
 /** The stored value is kept as sent, so it is read the way the backend reads it: trimmed, any case. */
@@ -1106,10 +1103,14 @@ export default function NetworkSettings() {
         }
         .net-table td { padding: 0.45rem 0.4rem; border-top: 1px solid var(--border); color: var(--text-2); vertical-align: top; }
         .net-log td { vertical-align: baseline; }
+        .net-log td:first-child { white-space: nowrap; }
+        /* A long host wraps, but its column never narrows below a readable width. */
+        .net-log th:nth-child(2) { min-width: 11rem; }
+        .net-log .net-host { overflow-wrap: anywhere; }
         .net-row-idle { opacity: 0.55; }
         .net-idle-note { font-size: 0.7rem; color: var(--text-3); margin-left: 0.4rem; }
         .net-host { font-family: monospace; color: var(--text); }
-        .net-port { color: var(--text-3); }
+        .net-port { white-space: nowrap; color: var(--text-3); }
         .net-sub { display: block; font-size: 0.72rem; color: var(--text-3); }
         td.net-sub { display: table-cell; }
         .net-sub .net-host { font-size: 0.72rem; }

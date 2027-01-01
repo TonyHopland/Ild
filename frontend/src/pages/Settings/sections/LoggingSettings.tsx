@@ -286,9 +286,13 @@ export default function LoggingSettings() {
                   <span className="log-caret" aria-hidden="true">
                     {expanded === line.id ? "▾" : "▸"}
                   </span>
-                  <span className="log-time">
+                  <time
+                    className="log-time"
+                    dateTime={line.timestamp}
+                    title={new Date(line.timestamp).toLocaleString()}
+                  >
                     {new Date(line.timestamp).toLocaleTimeString(undefined, { hour12: false })}
-                  </span>
+                  </time>
                   <span className={`log-level log-level-${line.level.toLowerCase()}`}>
                     {LEVEL_TAG[line.level]}
                   </span>

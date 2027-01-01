@@ -84,6 +84,24 @@
   font-size: 0.65rem;
   color: var(--text-3);
   flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* Phone: the message takes its own line, so the badge and the date do not squeeze it. */
+@media (max-width: 767px) {
+  .node-event-item {
+    flex-wrap: wrap;
+    row-gap: 0.15rem;
+  }
+
+  .node-event-message {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .node-event-time {
+    margin-left: auto;
+  }
 }
 
 .node-events-empty {

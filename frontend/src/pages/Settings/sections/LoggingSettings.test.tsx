@@ -399,6 +399,16 @@ describe("Logging settings log view", () => {
     expect(screen.getByText(/nothing matches that filter/i)).toBeTruthy();
   });
 
+  test("hovering a line's time tells the full date and time", async () => {
+    mockEntries([warning]);
+    render(<LoggingSettings />, { wrapper: WorkItemHubProvider });
+
+    await screen.findByText(warning.message);
+    expect(screen.getByRole("list").querySelector("time")!.title).toBe(
+      new Date(warning.timestamp).toLocaleString(),
+    );
+  });
+
   test("expands a line that carries a stack trace", async () => {
     mockEntries([failure]);
     render(<LoggingSettings />, { wrapper: WorkItemHubProvider });
