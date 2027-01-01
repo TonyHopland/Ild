@@ -44,7 +44,8 @@ public static class CliSettingsJson
 
     /// <summary>
     /// <paramref name="settings"/> in the one shape ILD keeps: OpenCode also takes a server named directly under
-    /// <c>mcp</c>, which is moved to <c>mcp.servers</c>, where the CLI itself writes it.
+    /// <c>mcp</c>, which is moved to <c>mcp.servers</c>, where the CLI itself writes it. <c>mcp.timeout</c> is a setting
+    /// of the CLI and stays, unless it has the <c>type</c> of a server.
     /// </summary>
     public static JsonObject Normalize(string providerType, JsonObject settings)
     {
@@ -52,6 +53,7 @@ public static class CliSettingsJson
         foreach (var (name, entry) in mcp.ToList())
         {
             if (name == "servers" || entry is not (null or JsonObject)) continue;
+            if (name == "timeout" && entry?["type"] is null) continue;
             mcp.Remove(name);
             ObjectAt(mcp, "servers")[name] = entry;
         }

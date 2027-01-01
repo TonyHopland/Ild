@@ -34,6 +34,12 @@ public class CliSettingsOwnershipTests
     }
 
     [Theory]
+    [InlineData("""{"mcp":{"timeout":{"startup":30000}}}""", """{"mcp":{"timeout":{"startup":30000}}}""")]
+    [InlineData("""{"mcp":{"timeout":{"type":"local"}}}""", """{"mcp":{"servers":{"timeout":{"type":"local"}}}}""")]
+    public void OpenCode_s_mcp_timeout_is_a_server_only_when_it_has_a_type(string typed, string stored)
+        => Assert.Equal(stored, CliSettingsJson.Stored("opencode", typed));
+
+    [Theory]
     [InlineData("""{"extraArgs":"--settings x.json"}""", null, null, "--settings")]
     [InlineData(null, """{"permissions":{"deny":["*"]}}""", null, "rule '*'")]
     [InlineData(null, """{"permissions":{"ask":["mcp__*"]}}""", null, "rule 'mcp__*'")]
