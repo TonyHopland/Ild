@@ -39,7 +39,6 @@ function repo(packageFeeds?: { name: string; missing: boolean }[]) {
     cloneUrl: "https://git.example.com/my-repo.git",
     remoteProviderId: "prov-1",
     defaultBranch: "main",
-    worktreesPath: null,
     hasPreviewEnv: false,
     createdAt: "2025-01-01T00:00:00Z",
     ...(packageFeeds ? { packageFeeds } : {}),

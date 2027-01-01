@@ -57,9 +57,6 @@ public sealed class StorageService : IStorageService
         foreach (var run in runs)
             scan.Add(run.WorktreePath!, RepositoryEntry(worktrees, run.RepositoryId, repositories), worktrees.Shared);
 
-        foreach (var repository in repositories.Values)
-            if (BaseRepoPath.Existing(repository, _config) is { } clone)
-                scan.Add(clone, RepositoryEntry(clones, repository.Id, repositories), clones.Shared);
         var reposStore = BaseRepoPath.StoreRoot(_config);
         var notAClone = clones.Entry("unowned", "Not a repository's clone");
         foreach (var directory in Subdirectories(reposStore, notAClone))

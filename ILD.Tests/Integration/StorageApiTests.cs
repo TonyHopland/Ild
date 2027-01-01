@@ -129,7 +129,7 @@ public class StorageApiTests
     internal static string WorktreesRoot(ApiFactory factory)
         => Path.GetFullPath(factory.Services.GetRequiredService<IConfiguration>()["App:WorktreesPath"]!);
 
-    internal static async Task<Guid> SeedRepositoryAsync(ApiFactory factory, string name, string? worktreesPath = null)
+    internal static async Task<Guid> SeedRepositoryAsync(ApiFactory factory, string name)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -140,7 +140,6 @@ public class StorageApiTests
             Name = name,
             RemoteProviderId = provider.Id,
             CloneUrl = $"https://example.com/{name}.git",
-            WorktreesPath = worktreesPath,
             CreatedAt = DateTime.UtcNow,
         };
         db.RemoteProviders.Add(provider);
@@ -212,7 +211,7 @@ public class StorageOverviewTests
         using var outside = new TempDir();
 
         var alpha = await SeedRepositoryAsync(factory, "alpha");
-        var beta = await SeedRepositoryAsync(factory, "beta", worktreesPath: Path.Combine(data, "custom", "beta"));
+        var beta = await SeedRepositoryAsync(factory, "beta");
         var gamma = await SeedRepositoryAsync(factory, "gamma");
         var deleted = Guid.NewGuid();
 
@@ -230,11 +229,11 @@ public class StorageOverviewTests
         WriteFile(Path.Combine(outside.Path, "big", "elsewhere.bin"), 8 * MiB);
         Directory.CreateSymbolicLink(Path.Combine(a1, "out-link"), Path.Combine(outside.Path, "big"));
 
-        // A worktree outside the worktrees root, and a custom clone path, both
-        // inside the data root: neither may also land in "other".
+        // A worktree outside the worktrees root but inside the data root may not
+        // also land in "other".
         var b1 = Path.Combine(data, "elsewhere", "b1");
         WriteFile(Path.Combine(b1, "own.bin"), 2 * MiB);
-        WriteFile(Path.Combine(data, "custom", "beta", ".git", "objects.bin"), 2 * MiB);
+        WriteFile(Path.Combine(data, "repos", beta.ToString("N"), ".git", "objects.bin"), 2 * MiB);
 
         // A run worktree that is itself a link is not descended into.
         var c1 = Path.Combine(worktrees, "c1");
@@ -302,7 +301,7 @@ public class StorageOverviewTests
         AssertAbout(128 * KiB + 2 * MiB, Bytes(Category(doc, "chat-sessions")));
         Assert.Equal(0, Bytes(Category(doc, "agent-installs")));
         // loose.bin and directories; not the 1 GiB sparse file's length, and not
-        // the custom clone or the out-of-root worktree a second time.
+        // the clones or the out-of-root worktree a second time.
         Assert.True(Bytes(Category(doc, "other")) < 1 * MiB, $"other = {Bytes(Category(doc, "other"))}");
 
         var temp = Category(doc, "temp");

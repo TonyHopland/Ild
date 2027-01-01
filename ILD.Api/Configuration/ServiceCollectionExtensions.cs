@@ -100,12 +100,7 @@ public static class ServiceCollectionExtensions
                 logger,
                 string.IsNullOrWhiteSpace(worktreesRoot) ? null : worktreesRoot,
                 mirrorsRoot: RepositoryManager.MirrorRoot(config),
-                isBaseRepository: async (path, _) =>
-                {
-                    using var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateScope();
-                    return RepositoryManager.IsBaseClone(
-                        path, config, await scope.ServiceProvider.GetRequiredService<ILD.Data.Stores.Interfaces.IProviderStore>().GetAllRepositoriesAsync());
-                });
+                isBaseRepository: (path, _) => ValueTask.FromResult(RepositoryManager.IsBaseClone(path, config)));
         });
         services.AddSingleton<IRemoteRetryDelay, RemoteRetryDelay>();
         services.AddSingleton<IPromptTemplateResolver, PromptTemplateResolver>();

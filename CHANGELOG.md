@@ -90,6 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The repository form no longer has Worktrees Path: ILD always makes its own clone of a repository.**
 - **ILD no longer mounts your `.gitconfig` into its container, and the `GIT_CONFIG` setting is gone.**
 - **Repositories no longer have "New items start in": a new work item always starts in the Backlog.**
 - **Webhooks and the Webhook Secret field are gone: ILD finds pull request changes by checking regularly.**
@@ -171,6 +172,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **A repository that used Worktrees Path is cloned again into ILD's data folder; its old folder is left alone.** Keep that folder until the runs started before the upgrade have ended.
 - **A script that sets the log level now needs a signed-in user's token.**
 - **Webhooks are gone, so delete any that point to ILD in your git host's settings.**
 - **Earlier logs may hold sign-in tokens: if others can read yours, use "Sign out everywhere else" in Settings → User after upgrading, then log out and in again.**

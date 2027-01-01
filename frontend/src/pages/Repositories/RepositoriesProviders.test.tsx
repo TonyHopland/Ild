@@ -110,7 +110,6 @@ function repo(id: string, name: string, remoteProviderId: string): Row {
     cloneUrl: `https://git.example.com/${name}.git`,
     remoteProviderId,
     defaultBranch: "main",
-    worktreesPath: null,
     createdAt: "2025-01-01T00:00:00Z",
     updatedAt: null,
   };
@@ -330,6 +329,57 @@ describe("Repositories page — providers", () => {
     retry.resolve(reply(200, [provider("prov-1", "Alpha Forge")]));
     await screen.findByRole("region", { name: "Alpha Forge" });
     expect(screen.queryByText(/Couldn't load the providers and repositories/)).toBeNull();
+  });
+});
+
+describe("Repositories page — issues of a repository", () => {
+  const withIssuesElsewhere = {
+    ...repo("repo-1", "alpha-app", "prov-1"),
+    issueProviderId: "prov-2",
+    issueProject: "contoso/Backlog",
+  };
+
+  test("the choice is hidden while there is only the code's provider", async () => {
+    renderPage(routedFetch({ providers: [provider("prov-1", "Alpha Forge")], repos: [] }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add repository" }));
+
+    expect(screen.getByLabelText("Default Branch")).toBeTruthy();
+    expect(screen.queryByLabelText("Issues")).toBeNull();
+  });
+
+  test("a second provider brings the choice, with a hint", async () => {
+    renderPage(
+      routedFetch({
+        providers: [provider("prov-1", "Alpha Forge"), provider("prov-2", "Beta Forge")],
+        repos: [],
+      }),
+    );
+
+    fireEvent.click((await screen.findAllByRole("button", { name: "+ Add repository" }))[0]);
+
+    const issues = screen.getByLabelText("Issues");
+    expect(document.getElementById(issues.getAttribute("aria-describedby")!)!.textContent).toBe(
+      "Where this repository's issues are, if not with its code.",
+    );
+  });
+
+  test("saving with no providers loaded keeps the stored provider and project", async () => {
+    const fetchMock = routedFetch({ providers: [], repos: [withIssuesElsewhere] });
+    renderPage(fetchMock);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(screen.queryByLabelText("Issues")).toBeNull();
+    expect(screen.queryByLabelText("Issue project")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+
+    await waitFor(() => {
+      const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+      expect(JSON.parse(put![1]!.body as string)).toMatchObject({
+        issueProviderId: "prov-2",
+        issueProject: "contoso/Backlog",
+      });
+    });
   });
 });
 

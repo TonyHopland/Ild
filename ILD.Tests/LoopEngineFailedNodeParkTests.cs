@@ -1,3 +1,4 @@
+using ILD.Tests.Fakes;
 using System.Collections.Concurrent;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.Implementations;
@@ -357,7 +358,7 @@ public class LoopEngineFailedNodeParkTests
     /// </summary>
     private sealed class StartWithInstall : IDisposable
     {
-        private readonly string _baseRepo = Directory.CreateTempSubdirectory("ild-park-start-base-").FullName;
+        private readonly string _baseRepo;
         private readonly string _dataPath = Directory.CreateTempSubdirectory("ild-park-start-data-").FullName;
 
         public Guid RepositoryId { get; } = Guid.NewGuid();
@@ -367,7 +368,7 @@ public class LoopEngineFailedNodeParkTests
 
         public StartWithInstall()
         {
-            Directory.CreateDirectory(Path.Combine(_baseRepo, ".git"));
+            _baseRepo = BaseClones.Create(_dataPath, RepositoryId);
             RepoManager.Setup(m => m.FetchAsync(It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<GitAuthOptions?>()))
                 .ReturnsAsync(true);
             RepoManager.Setup(m => m.ResetHardAsync(_baseRepo, "origin/main", It.IsAny<CancellationToken>()))
@@ -388,21 +389,18 @@ public class LoopEngineFailedNodeParkTests
                 Name = "r",
                 CloneUrl = "https://example.com/o/r.git",
                 DefaultBranch = "main",
-                WorktreesPath = _baseRepo,
                 RemoteProviderId = Guid.NewGuid(),
             });
             providers.Setup(s => s.GetRemoteProviderByIdAsync(It.IsAny<Guid>())).ReturnsAsync((RemoteProvider?)null);
             services.AddSingleton(providers.Object);
             services.AddSingleton(RepoManager.Object);
             services.AddSingleton(Preview.Object);
-            services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["App:DataPath"] = _dataPath })
-                .Build());
+            services.AddSingleton(BaseClones.Config(_dataPath));
         }
 
         public void Dispose()
         {
-            foreach (var dir in new[] { _baseRepo, _dataPath, Worktree })
+            foreach (var dir in new[] { _dataPath, Worktree })
                 try { Directory.Delete(dir, recursive: true); } catch { /* best effort */ }
         }
     }

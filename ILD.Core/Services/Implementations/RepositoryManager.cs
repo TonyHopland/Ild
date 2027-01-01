@@ -75,8 +75,7 @@ public class RepositoryManager : IRepositoryManager
     public static string MirrorRoot(IConfiguration? config) => BaseRepoPath.MirrorRoot(config);
 
     /// <inheritdoc cref="BaseRepoPath.IsBaseClone"/>
-    public static bool IsBaseClone(string path, IConfiguration? config, IEnumerable<ILD.Data.Entities.Repository> repositories)
-        => BaseRepoPath.IsBaseClone(path, config, repositories);
+    public static bool IsBaseClone(string path, IConfiguration? config) => BaseRepoPath.IsBaseClone(path, config);
 
     public async Task<(bool Success, string? Error)> CloneAsync(string cloneUrl, string targetPath, CancellationToken cancellationToken = default, GitAuthOptions? auth = null)
     {
@@ -1158,7 +1157,7 @@ public class RepositoryManager : IRepositoryManager
     public Task<string?> ResolveBaseRepoPathAsync(string worktreePath)
         => Task.FromResult(LocalWorktrees.TrustedRepositoryRoot(worktreePath));
 
-    // ILD's own base clone, which no agent writes, is found by the repository's row and never by where a run's own files point; git there runs on this machine
+    // ILD's own base clone, which no agent writes, is found by the repository's id and never by where a run's own files point; git there runs on this machine
     // whatever the run host is, where a path that the routing host sends to a run or chat is refused. The path is never decided by what is inside it.
     private async Task<(int ExitCode, string StdOut, string StdErr)> RunInBaseRepoAsync(string repoPath, params string[] args)
     {
@@ -1169,7 +1168,7 @@ public class RepositoryManager : IRepositoryManager
     }
 
     // ILD's own base clone is cloned, fetched and reset on this machine whatever the run host is. Which paths those are is
-    // told by the repository rows, never by what a directory holds: a run's or chat's path, and any other path on this disk, stays with the routing host, which refuses it.
+    // told by the path, never by what a directory holds: a run's or chat's path, and any other path on this disk, stays with the routing host, which refuses it.
     private async ValueTask<IRunRepositories> HostOfAsync(string path, CancellationToken ct)
         => _host.OwnDiskHostFor(path) is { } ownDisk && await _isBaseRepository(Path.GetFullPath(path), ct)
             ? ownDisk

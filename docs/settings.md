@@ -26,8 +26,7 @@ The **Settings** page has one section per subject. These sections are documented
 
 A repository's form also sets:
 
-- **Issues**: **With the code**, or another provider and its **Issue project**. See [Where a repository's issues are](configuration.md#where-a-repositorys-issues-are).
-- **Worktrees Path**: an existing clone of the repository for ILD to use as its base clone. It is used only if the folder has a `.git`; worktrees are not made there.
+- **Issues**: shown when there is a remote provider besides the one chosen for the code. **With the code**, or another provider and its **Issue project**. See [Where a repository's issues are](configuration.md#where-a-repositorys-issues-are).
 - **Custom .env**: secrets given to preview processes, stored encrypted and never written into the worktree. See [Giving a preview its own configuration](configuration.md#giving-a-preview-its-own-configuration).
 - **Keep preview data between runs** and **Reset preview data**. See [Preview volumes](configuration.md#preview-volumes).
 - **Parallelism**: how many of its work items run at once; 0 is unlimited.

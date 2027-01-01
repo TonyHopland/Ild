@@ -18,9 +18,6 @@ public class RepositoryDto
     [StringLength(256)]
     public string DefaultBranch { get; set; } = "main";
 
-    [StringLength(1024)]
-    public string? WorktreesPath { get; set; }
-
     /// <summary>
     /// Raw text of the repository's custom <c>.env</c> file. Write-only from the
     /// client's perspective: it is accepted on create/update but never echoed back

@@ -343,7 +343,7 @@ The credentials themselves stay environment variables (`ILD_PASSWORD`, `ILD_USER
 
 ## Where a repository's issues are
 
-The repository form (Settings → Repositories) has one choice, **Issues**. **With the code** is the default. Pick another provider from Settings and name the project there, `owner/repo` on GitHub and Forgejo or `organisation/project` on Azure DevOps, when the backlog is elsewhere. Agents list and read issues there, and may link and comment on issues of that provider and of the code's provider. The provider's login is used only for its own server. A provider that repositories name here cannot be deleted while they do.
+The repository form (Settings → Repositories) has one choice, **Issues**, shown when there is a remote provider besides the one chosen for the code. **With the code** is the default. Pick another provider from Settings and name the project there, `owner/repo` on GitHub and Forgejo or `organisation/project` on Azure DevOps, when the backlog is elsewhere. Agents list and read issues there, and may link and comment on issues of that provider and of the code's provider. The provider's login is used only for its own server. A provider that repositories name here cannot be deleted while they do.
 
 A person may link a work item to an issue on any server. Without a provider that covers the address, ILD shows the link and never calls it ([ADR-0046](adr/0046-a-work-item-links-an-issue-and-agents-only-propose-comments.md)).
 

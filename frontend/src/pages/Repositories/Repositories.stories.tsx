@@ -11,7 +11,6 @@ const repository = (id: string, name: string, extra: Partial<Repository>): Repos
   cloneUrl: `https://git.example.com/example/${name}.git`,
   address: `git.example.com/example/${name}`,
   defaultBranch: "main",
-  worktreesPath: null,
   createdAt: "2026-01-01T00:00:00Z",
   ...extra,
 });
@@ -76,5 +75,19 @@ export const IssuesOnAnotherProvider: Story = {
     await expect(project.getBoundingClientRect().right).toBeLessThanOrEqual(
       canvasElement.querySelector(".modal-content")!.getBoundingClientRect().right,
     );
+  },
+};
+
+export const IssuesHiddenWithOneProvider: Story = {
+  beforeEach: () => {
+    spyOn(remoteProviderService, "getEvery").mockResolvedValue([
+      { id: "p1", name: "Forge", type: "Forgejo", baseUrl: "https://git.example.com" },
+    ] as RemoteProvider[]);
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click((await canvas.findAllByRole("button", { name: "Edit" }))[1]);
+    await expect(canvas.getByLabelText("Default Branch")).toBeVisible();
+    await expect(canvas.queryByLabelText("Issues")).toBeNull();
   },
 };

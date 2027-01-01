@@ -93,8 +93,8 @@ public class ChatRepositoryCloneApiTests : IClassFixture<ChatRepositoryCloneApiT
 
         // The credentialed half is ILD's own clone and fetch of the base clone runs
         // use, with the repository's provider credentials, and nothing more.
-        var widgetsBase = BaseRepoPath.Fallback(widgetsId, _host.Configuration);
-        var gadgetsBase = BaseRepoPath.Fallback(gadgetsId, _host.Configuration);
+        var widgetsBase = BaseRepoPath.Of(widgetsId, _host.Configuration);
+        var gadgetsBase = BaseRepoPath.Of(gadgetsId, _host.Configuration);
         var clones = _host.Git.Calls.Where(c => c.Method == nameof(IRepositoryManager.CloneAsync)).ToList();
         Assert.Equal(new[] { widgetsBase, gadgetsBase }.Order(StringComparer.Ordinal), clones.Select(c => c.Path).Order(StringComparer.Ordinal));
         Assert.Contains(_host.Git.Calls, c => c.Method == nameof(IRepositoryManager.FetchAsync) && c.Path == widgetsBase);
@@ -353,7 +353,7 @@ public class ChatRepositoryCloneApiTests : IClassFixture<ChatRepositoryCloneApiT
         Assert.Equal("FetchFailed", fetchFailed.Outcome);
         Assert.Contains("fetch", fetchFailed.Error, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(Directory.EnumerateFileSystemEntries(scheduledScratch));
-        Assert.False(Directory.Exists(BaseRepoPath.Fallback(unreachableId, _host.Configuration)),
+        Assert.False(Directory.Exists(BaseRepoPath.Of(unreachableId, _host.Configuration)),
             "a failed fresh base clone must leave no folder behind");
     }
 
@@ -383,7 +383,7 @@ public class ChatRepositoryCloneApiTests : IClassFixture<ChatRepositoryCloneApiT
         Assert.NotEqual(results[0].Path, results[2].Path);
         Assert.Equal(2, Directory.GetDirectories(Path.Combine(scratch, "repos")).Length);
         Assert.Equal(remote.CloneUrlWithoutUserInfo, Git(Path.Combine(scratch, results[0].Path!), "config", "--get", "remote.origin.url"));
-        var spacedBase = BaseRepoPath.Fallback(spaced, _host.Configuration);
+        var spacedBase = BaseRepoPath.Of(spaced, _host.Configuration);
         Assert.Single(_host.Git.Calls, c => c.Method == nameof(IRepositoryManager.CloneAsync) && c.Path == spacedBase);
         Assert.Equal(1, gate.MostAtOnceFor(spacedBase));
     }
@@ -410,7 +410,7 @@ public class ChatRepositoryCloneApiTests : IClassFixture<ChatRepositoryCloneApiT
         Assert.False(later.Changed);
         AssertCheckout(scratch, later.Path, "main", remote.Head("main"));
         Assert.Single(_host.Git.Calls, c => c.Method == nameof(IRepositoryManager.CloneAsync));
-        Assert.True(Directory.Exists(Path.Combine(BaseRepoPath.Fallback(repoId, _host.Configuration), ".git")));
+        Assert.True(Directory.Exists(Path.Combine(BaseRepoPath.Of(repoId, _host.Configuration), ".git")));
     }
 
     private static async Task WaitUntilHeldAsync(BaseGitGate gate, Task<CloneResult> call)

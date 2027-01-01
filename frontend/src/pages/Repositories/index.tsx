@@ -32,7 +32,6 @@ export default function Repositories() {
   const [issueProviderId, setIssueProviderId] = useState("");
   const [issueProject, setIssueProject] = useState("");
   const [defaultBranch, setDefaultBranch] = useState("main");
-  const [worktreesPath, setWorktreesPath] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<{ id: string; message: string } | null>(null);
   // The setup checklist links here with ?new=provider to open the new-provider dialog at once.
@@ -121,7 +120,6 @@ export default function Repositories() {
     setIssueProviderId(repo.issueProviderId ?? "");
     setIssueProject(repo.issueProject ?? "");
     setDefaultBranch(repo.defaultBranch || "main");
-    setWorktreesPath(repo.worktreesPath || "");
     setSelectedFeeds(repo.packageFeeds?.map((f) => f.name) ?? []);
     setKeepPreviewData(repo.keepPreviewData ?? false);
     setParallelism(repo.parallelism ?? 0);
@@ -144,7 +142,6 @@ export default function Repositories() {
     setIssueProviderId("");
     setIssueProject("");
     setDefaultBranch("main");
-    setWorktreesPath("");
     setSelectedFeeds([]);
     setKeepPreviewData(false);
     setParallelism(0);
@@ -185,7 +182,6 @@ export default function Repositories() {
       issueProviderId,
       issueProject,
       defaultBranch,
-      worktreesPath: worktreesPath || null,
       packageFeeds: selectedFeeds,
       keepPreviewData,
       parallelism,
@@ -247,6 +243,9 @@ export default function Repositories() {
     else reposByProvider.set(repo.remoteProviderId, [repo]);
   }
   const reposOf = (providerId: string) => reposByProvider.get(providerId) ?? [];
+
+  // Hiding the fields leaves what is stored in them: the save sends it either way.
+  const showIssues = remoteProviderId !== "" && providers.some((p) => p.id !== remoteProviderId);
 
   // Feed names are matched ignoring case, as the server does.
   const sameFeed = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -521,42 +520,50 @@ export default function Repositories() {
                   ))}
                 </select>
               </div>
-              <div className="form-group">
-                <label htmlFor="repoIssues">Issues</label>
-                <select
-                  id="repoIssues"
-                  value={issueProviderId}
-                  onChange={(e) => {
-                    setIssueProviderId(e.target.value);
-                    setIssueProject("");
-                  }}
-                >
-                  <option value="">With the code</option>
-                  {providers
-                    .filter((p) => p.id !== remoteProviderId)
-                    .map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.type})
-                      </option>
-                    ))}
-                </select>
-              </div>
-              {issueProviderId && (
-                <div className="form-group">
-                  <label htmlFor="repoIssueProject">Issue project</label>
-                  <input
-                    id="repoIssueProject"
-                    type="text"
-                    value={issueProject}
-                    onChange={(e) => setIssueProject(e.target.value)}
-                    placeholder={
-                      providers.find((p) => p.id === issueProviderId)?.type === "AzureDevOps"
-                        ? "organisation/project"
-                        : "owner/repo"
-                    }
-                    required
-                  />
-                </div>
+              {showIssues && (
+                <>
+                  <div className="form-group">
+                    <label htmlFor="repoIssues">Issues</label>
+                    <select
+                      id="repoIssues"
+                      value={issueProviderId}
+                      aria-describedby="repoIssuesHint"
+                      onChange={(e) => {
+                        setIssueProviderId(e.target.value);
+                        setIssueProject("");
+                      }}
+                    >
+                      <option value="">With the code</option>
+                      {providers
+                        .filter((p) => p.id !== remoteProviderId)
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.type})
+                          </option>
+                        ))}
+                    </select>
+                    <span className="repo-hint" id="repoIssuesHint">
+                      Where this repository&apos;s issues are, if not with its code.
+                    </span>
+                  </div>
+                  {issueProviderId && (
+                    <div className="form-group">
+                      <label htmlFor="repoIssueProject">Issue project</label>
+                      <input
+                        id="repoIssueProject"
+                        type="text"
+                        value={issueProject}
+                        onChange={(e) => setIssueProject(e.target.value)}
+                        placeholder={
+                          providers.find((p) => p.id === issueProviderId)?.type === "AzureDevOps"
+                            ? "organisation/project"
+                            : "owner/repo"
+                        }
+                        required
+                      />
+                    </div>
+                  )}
+                </>
               )}
               <div className="form-group">
                 <label htmlFor="repoDefaultBranch">Default Branch</label>
@@ -568,15 +575,6 @@ export default function Repositories() {
                     branchTyped.current = true;
                     setDefaultBranch(e.target.value);
                   }}
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="repoWorktreesPath">Worktrees Path</label>
-                <input
-                  id="repoWorktreesPath"
-                  type="text"
-                  value={worktreesPath}
-                  onChange={(e) => setWorktreesPath(e.target.value)}
                 />
               </div>
               <div className="form-group">

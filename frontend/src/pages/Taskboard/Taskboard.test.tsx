@@ -119,7 +119,6 @@ function makeRepo(overrides: Partial<Repository> = {}): Repository {
     remoteProviderId: "rp-1",
     cloneUrl: "https://example.com/repo.git",
     defaultBranch: "main",
-    worktreesPath: null,
     createdAt: "2025-01-01T00:00:00Z",
     ...overrides,
   };

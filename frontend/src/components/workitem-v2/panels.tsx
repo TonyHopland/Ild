@@ -1150,7 +1150,6 @@ function RepoEnvEditor({
           cloneUrl: repository.cloneUrl,
           remoteProviderId: repository.remoteProviderId,
           defaultBranch: repository.defaultBranch,
-          worktreesPath: repository.worktreesPath,
           ...env.pendingWrite,
         });
       }

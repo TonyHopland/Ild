@@ -8,6 +8,7 @@ using ILD.Data.DTOs;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using ILD.Tests.Fakes;
 using Moq;
 
 namespace ILD.Tests;
@@ -71,13 +72,13 @@ public class RunReclaimerTests : IDisposable
         // Simulates CleanupToDone (worktree destroyed, branch left) or a manually
         // deleted worktree: the branch must still be found through the run's
         // Repository instead of leaking forever.
-        var baseRepo = NewTempDir();
-        Directory.CreateDirectory(Path.Combine(baseRepo, ".git"));
+        var dataPath = NewTempDir();
         var repositoryId = Guid.NewGuid();
+        var baseRepo = BaseClones.Create(dataPath, repositoryId);
 
         var providers = new Mock<IProviderStore>();
         providers.Setup(p => p.GetRepositoryByIdAsync(repositoryId))
-            .ReturnsAsync(new Repository { Id = repositoryId, Name = "r", CloneUrl = "https://x/r.git", WorktreesPath = baseRepo });
+            .ReturnsAsync(new Repository { Id = repositoryId, Name = "r", CloneUrl = "https://x/r.git" });
 
         var repo = new Mock<IRepositoryManager>();
         repo.Setup(r => r.LocalBranchExistsAsync(baseRepo, "ild/wi-a-run-1")).ReturnsAsync(true);
@@ -86,7 +87,7 @@ public class RunReclaimerTests : IDisposable
         var run = Run(worktree: "/nonexistent/worktree", branch: "ild/wi-a-run-1");
         run.RepositoryId = repositoryId;
 
-        var ok = await new RunReclaimer(repo.Object, providers.Object, new LocalRunHost(repositories: repo.Object), new AgentTerminalHolds()).ReclaimLocalStateAsync(run);
+        var ok = await new RunReclaimer(repo.Object, providers.Object, new LocalRunHost(repositories: repo.Object), new AgentTerminalHolds(), config: BaseClones.Config(dataPath)).ReclaimLocalStateAsync(run);
 
         Assert.True(ok);
         repo.Verify(r => r.PruneWorktreesAsync(baseRepo), Times.Once);

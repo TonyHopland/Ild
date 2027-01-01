@@ -1,3 +1,6 @@
+using Moq;
+using ILD.Data.Entities;
+using ILD.Data.Stores.Interfaces;
 using ILD.Core.Services.Implementations.Files;
 using ILD.Core.Services.RunHosts;
 using ILD.Core.Services.RunHosts.Local;
@@ -591,6 +594,24 @@ public sealed class RepositoryManagerTests : IDisposable
         var basePath = await mgr.ResolveBaseRepoPathAsync(wtPath);
         Assert.NotNull(basePath);
         Assert.Equal(Repo, Path.GetFullPath(basePath));
+    }
+
+    [Fact]
+    public async Task A_worktree_of_a_clone_outside_the_repos_folder_stays_usable_and_is_reclaimed_without_the_clone()
+    {
+        // A run parked while its repository still named a clone of its own: only the worktree's pointer leads there.
+        var mgr = NewManager(Path.Combine(_tmp, "wt"));
+        var worktree = await mgr.CreateWorktreeAsync(Repo, "parked", RepoId);
+        var reclaimer = new RunReclaimer(mgr, Mock.Of<IProviderStore>(), new LocalRunHost(repositories: mgr),
+            new AgentTerminalHolds(), config: BaseClones.Config(Path.Combine(_tmp, "data")));
+
+        Assert.True(await mgr.ValidateWorktreeHealthAsync(worktree));
+        Assert.True(await reclaimer.ReclaimLocalStateAsync(
+            new LoopRun { Id = Guid.NewGuid(), WorktreePath = worktree, BranchName = "parked", RepositoryId = RepoId }));
+
+        Assert.False(Directory.Exists(worktree));
+        Assert.Empty(GitOutput(Repo, "branch", "--list", "parked").Trim());
+        Assert.True(Directory.Exists(Path.Combine(Repo, ".git")));
     }
 
     [Fact]

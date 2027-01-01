@@ -1130,7 +1130,6 @@ export interface Repository {
   /** What work items name the repository by, taken from its clone URL; null when that gives none. */
   address?: string | null;
   defaultBranch: string | null;
-  worktreesPath: string | null;
   // Custom .env injected into preview processes. Masked in this payload: the
   // server sends only whether one is set, via `hasPreviewEnv`, and `previewEnv` is
   // populated only when submitting. The plaintext comes from the separate
