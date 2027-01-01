@@ -664,10 +664,6 @@ export default function AiProviders() {
           overflow: visible;
         }
 
-        .provider-list .repo-row-line {
-          grid-template-columns: 1fr auto;
-        }
-
         .provider-list .repo-actions {
           flex-wrap: wrap;
         }

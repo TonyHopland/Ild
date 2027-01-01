@@ -26,6 +26,28 @@ test(
   },
 );
 
+test("a repository's actions end where its provider's do", async ({ server, page }) => {
+  server.on("GET", "/repositories/*/preview-env", () => ({}));
+  server.on("GET", "/repositories", () => [repository]);
+  server.on("GET", "/remoteproviders", () => [
+    { id: repository.remoteProviderId, name: "Forge", type: "GitHub" },
+  ]);
+  await page.goto("/repositories");
+  const rightEdge = async (scope: string) => {
+    const box = await page
+      .locator(scope)
+      .getByRole("button", { name: "Edit" })
+      .last()
+      .boundingBox();
+    return box!.x + box!.width;
+  };
+  const repositoryDelete = page.locator(".repo-row").getByRole("button", { name: "Delete" });
+  await expect(repositoryDelete).toBeVisible();
+  const deleteBox = (await repositoryDelete.boundingBox())!;
+
+  expect(deleteBox.x + deleteBox.width).toBeCloseTo(await rightEdge(".provider-card-header"), 0);
+});
+
 test(
   "a repository's code can move to another provider and leave its issues behind",
   { tag: "@phone" },
