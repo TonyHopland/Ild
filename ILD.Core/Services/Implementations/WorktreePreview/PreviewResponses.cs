@@ -186,7 +186,7 @@ internal sealed class PreviewResponses(PreviewProxyBase proxyBase)
     private static List<WorktreePreviewProfileResponse> ProfilesOf(LoadedPreviewConfig loaded)
         => loaded.Config?.Preview?.Profiles
             .Where(entry => entry.Value != null)
-            .Select(entry => new WorktreePreviewProfileResponse { Name = entry.Key, Services = StoppedRows(entry.Value) })
+            .Select(entry => new WorktreePreviewProfileResponse { Name = entry.Key, SelfContained = entry.Value.SelfContained, Services = StoppedRows(entry.Value) })
             .ToList() ?? new();
 
     /// <summary>The snapshot a start begins with: starting, and <paramref name="pending"/> services (all by default) waiting their turn.</summary>

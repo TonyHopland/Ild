@@ -847,7 +847,7 @@ public class RunChecksTests : IDisposable
         var error = await Assert.ThrowsAsync<CheckUnavailableException>(() => checks.StartAsync(run, "nope", ct: Ct));
 
         Assert.Contains("all", error.Message);
-        Assert.Contains("gated", await checks.ListChecksAsync(run, Ct));
+        Assert.Contains(new DefinedCheck("gated"), await checks.ListChecksAsync(run, Ct));
     }
 
     [Fact]

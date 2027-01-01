@@ -19,7 +19,7 @@ namespace ILD.Core.Services.Implementations.Checks;
 public sealed record CheckNodeResult(
     string Check, string Status, string TreeHash, string Attempts,
     IReadOnlyList<string> FailedTests, IReadOnlyList<string> FlakyTests, bool DefinitionChanged, string? DefinitionError = null,
-    int AttemptCount = 0, CheckTestCounts? TestCounts = null, Guid? ExecutionId = null, string? Error = null)
+    int AttemptCount = 0, CheckTestCounts? TestCounts = null, Guid? ExecutionId = null, string? Error = null, bool OnDemand = false)
 {
     public const string Passed = "passed";
     public const string Failed = "failed";
@@ -79,7 +79,7 @@ public static class CheckNodeResults
         IReadOnlyList<CheckExecution>? executions = null)
     {
         var results = new List<CheckNodeResult>();
-        foreach (var (name, tree, changed, definitionError) in await checks.ReadCurrentAsync(runId, names, ct))
+        foreach (var (name, tree, changed, definitionError, onDemand) in await checks.ReadCurrentAsync(runId, names, ct))
         {
             var own = executions?.Where(e => e.Check == name) ?? await checks.ListAsync(runId, name, ct);
             var atTree = own
@@ -89,7 +89,7 @@ public static class CheckNodeResults
             var latest = atTree.FirstOrDefault(e => !IsStopped(e)) ?? atTree.FirstOrDefault();
             if (latest is null)
             {
-                results.Add(new CheckNodeResult(name, CheckResultFields.NotRun, tree, "", [], [], changed, definitionError));
+                results.Add(new CheckNodeResult(name, CheckResultFields.NotRun, tree, "", [], [], changed, definitionError, OnDemand: onDemand));
                 continue;
             }
 
@@ -101,7 +101,7 @@ public static class CheckNodeResults
                 summary.Attempts > 0 ? summary.Description : "",
                 FailedTests(summary),
                 FlakyTests(summary),
-                changed, definitionError, summary.Attempts, CheckTestCounts.Of(summary), latest.Id, latest.Error));
+                changed, definitionError, summary.Attempts, CheckTestCounts.Of(summary), latest.Id, latest.Error, onDemand));
         }
         return results;
     }
@@ -206,7 +206,11 @@ public static class CheckNodeResults
         if (!PromptPlaceholderRegistry.TryCheckPlaceholder(key, out var check, out var field))
             return "";
         if (check is null)
-            return string.Equals(field, CheckResultFields.Status, StringComparison.OrdinalIgnoreCase) ? Overall(results) : Summary(results);
+        {
+            // These speak of all checks, which leaves the on-demand ones out; one is read by naming it.
+            var all = results.Where(x => !x.OnDemand).ToList();
+            return string.Equals(field, CheckResultFields.Status, StringComparison.OrdinalIgnoreCase) ? Overall(all) : Summary(all);
+        }
 
         var r = results.FirstOrDefault(x => string.Equals(x.Check, check, StringComparison.OrdinalIgnoreCase));
         if (r is null)

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace ILD.Core.Services.Implementations;
 
 /// <summary>A worktree's <c>ild.config.json</c> as read: whether it defines previews at all, and if so the parsed document.</summary>
@@ -30,6 +32,19 @@ internal sealed class CheckConfig
     public List<string>? Paths { get; set; }
     public List<string>? Aliases { get; set; }
     public CheckReportConfig? Report { get; set; }
+
+    // Fields added to a definition stay out of its JSON while unset, so the hash of a check that does not use them holds.
+
+    /// <summary>The self-contained preview profile a throwaway copy of which is started for the check.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Preview { get; set; }
+
+    /// <summary>The check runs only when it is named; "all checks" leaves it out.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OnDemand { get; set; }
+
+    /// <summary>The definition of the profile <see cref="Preview"/> names, attached when the file is read.</summary>
+    internal PreviewProfileConfig? PreviewProfile { get; set; }
 }
 
 internal sealed class CheckReportConfig
@@ -46,6 +61,9 @@ internal sealed class PreviewRootConfig
 
 internal sealed class PreviewProfileConfig
 {
+    /// <summary>The profile brings all it needs: it never gets the repository's preview <c>.env</c> or kept preview data.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SelfContained { get; set; }
     public List<string>? Volumes { get; set; }
     public List<PreviewCommandConfig> Install { get; set; } = new();
     public List<PreviewServiceConfig> Services { get; set; } = new();

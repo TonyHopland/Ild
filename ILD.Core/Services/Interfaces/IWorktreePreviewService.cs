@@ -65,6 +65,27 @@ public sealed record WorktreePreviewStartOptions(
     bool StartDependencies = false);
 
 /// <summary>
+/// A throwaway copy of the self-contained profile <see cref="ProfileName"/> of the git tree <see cref="Tree"/>, for the check
+/// execution <see cref="ExecutionId"/> of the run in <see cref="WorktreePath"/>.
+/// </summary>
+public sealed record PreviewCopyRequest(
+    Guid RunId, Guid ExecutionId, string WorktreePath, string Tree, string ProfileName,
+    IReadOnlyList<PackageFeedCredential>? PackageFeeds = null);
+
+/// <summary>A running throwaway copy. Disposing it stops its services and removes its files.</summary>
+public interface IPreviewCopy : IAsyncDisposable
+{
+    /// <summary>The port of each port alias of the profile, in any case.</summary>
+    IReadOnlyDictionary<string, int> Ports { get; }
+}
+
+/// <summary>The copy did not start; <see cref="Log"/> is what its services, or else its install steps, printed.</summary>
+public sealed class PreviewCopyFailedException(string message, string log, Exception inner) : InvalidOperationException(message, inner)
+{
+    public string Log { get; } = log;
+}
+
+/// <summary>
 /// Whose preview data a preview's named volumes (<c>${VOLUME:name}</c>) are: the run's
 /// repository and its Keep preview data between runs setting, read when the start or
 /// install begins, and the work item named when another preview is refused for it.
@@ -179,6 +200,17 @@ public sealed record WorktreePreviewValidationResult(
 
 public interface IWorktreePreviewService
 {
+    /// <summary>
+    /// Starts a copy that has its own checkout of the tree, ports, state and logs, apart from the worktree's preview: it
+    /// neither counts as running nor takes a hostname, and gets no <c>.env</c> or kept preview data. Answers once every
+    /// service is healthy.
+    /// </summary>
+    /// <exception cref="PreviewCopyFailedException">It did not start; nothing is left of it.</exception>
+    Task<IPreviewCopy> StartCopyAsync(PreviewCopyRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Ends the run's processes and removes the copies an ILD that stopped without disposing them left in it.</summary>
+    Task EndCopiesLeftBehindAsync(Guid runId, string worktreePath, CancellationToken cancellationToken = default);
+
     Task<WorktreePreviewResponse> GetStatusAsync(string worktreePath, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -358,6 +390,10 @@ public sealed class NoopPreviewService : IWorktreePreviewService
         => throw new NotImplementedException();
     public bool IsPreviewRunning(string worktreePath) => false;
     public string PreviewState(string worktreePath) => "stopped";
+    public Task<IPreviewCopy> StartCopyAsync(PreviewCopyRequest request, CancellationToken cancellationToken = default)
+        => throw new NotImplementedException();
+    public Task EndCopiesLeftBehindAsync(Guid runId, string worktreePath, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
     public bool AnyPreviewRunning() => false;
     public Task<PreviewTarget> ResolvePreviewTargetAsync(string hostLabel, IWorkItemManager workItems, CancellationToken cancellationToken = default)
         => Task.FromResult(PreviewTarget.Failed(

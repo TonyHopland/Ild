@@ -63,7 +63,7 @@ Reclaiming a finished run's **Worktree**, local branch and AI session snapshots 
 _Avoid_: reset, purge, archive run
 
 **Worktree Preview**:
-A live, running instance of a **WorkItem**'s **Worktree**, started on demand so a human can click through the work in progress. Exposes named services with ports and public URLs, and is started/stopped/inspected via the work item's preview endpoints (`startPreview`/`stopPreview`/`getPreview`). Surfaced in the work item dialog's **Preview** tab.
+A live, running instance of a **WorkItem**'s **Worktree**, started on demand so a human can click through the work in progress. Exposes named services with ports and public URLs, and is started/stopped/inspected via the work item's preview endpoints (`startPreview`/`stopPreview`/`getPreview`). Surfaced in the work item dialog's **Preview** tab. A **self-contained** profile gets no preview `.env` or kept preview data; a **Check** may name one to run against a throwaway copy of it, which is not a Worktree Preview ([ADR-0060](docs/adr/0060-a-checks-preview-is-self-contained.md)).
 _Avoid_: QA, staging, live env
 
 ### Node Types
@@ -93,7 +93,7 @@ Assigns one or more **Loop Variables** with no AI, command or worktree access. `
 _Avoid_: assign node, variable node, setter
 
 **Check Node**:
-Runs the repository's **Checks** at the worktree's current tree through ILD's check service and waits for them. `config.checks` names the checks to run; empty or absent means every check the repository defines (a repository that defines none passes). It routes `on_success` when every check passed and `on_failure` when one failed or could not be run. Its Output reports each check at the current tree (on `on_failure`, only the failed ones). A result already stored for the tree is reused, so coming back with nothing changed runs nothing. Two warnings never fail the node and are shown in the Output, on the run's Checks section and at a Human or PR approval: **flaky tests** at the tested tree, and **definition changed in this branch** (the check's definition in the worktree differs from the one in `ild.config.json` on `origin/<base>`, or the base has no such check).
+Runs the repository's **Checks** at the worktree's current tree through ILD's check service and waits for them. `config.checks` names the checks to run; empty or absent means every check the repository defines that is not **on demand** (`onDemand`, run only when named; a repository that defines none passes). It routes `on_success` when every check passed and `on_failure` when one failed or could not be run. Its Output reports each check at the current tree (on `on_failure`, only the failed ones). A result already stored for the tree is reused, so coming back with nothing changed runs nothing. Two warnings never fail the node and are shown in the Output, on the run's Checks section and at a Human or PR approval: **flaky tests** at the tested tree, and **definition changed in this branch** (the check's definition in the worktree differs from the one in `ild.config.json` on `origin/<base>`, or the base has no such check).
 _Avoid_: test node
 
 **PR Node**:

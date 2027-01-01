@@ -466,6 +466,11 @@ public sealed class PreviewProxyIntegrationTests : IAsyncLifetime
     /// </summary>
     internal sealed class StubPreviewService : IWorktreePreviewService
     {
+        public Task<IPreviewCopy> StartCopyAsync(PreviewCopyRequest request, CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+        public Task EndCopiesLeftBehindAsync(Guid runId, string worktreePath, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
         private readonly Func<string, PreviewTarget> _resolve;
 
         public StubPreviewService(Func<string, PreviewTarget> resolve) => _resolve = resolve;

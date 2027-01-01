@@ -276,6 +276,8 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
         var profile = PreviewConfigLoader.Resolve(loaded, options.ProfileName);
         if (!plan.ReplacesRuntime)
             FindService(profile, scope.ServiceName!);
+        if (profile.Config.SelfContained)
+            options = options with { CustomEnv = null, Volumes = null };
 
         while (true)
         {
@@ -410,6 +412,12 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
                     return _ctx.Responses.BuildResponse(loaded, runtime!);
                 }
 
+                // A service joins the running runtime, with its .env and volumes, which a self-contained profile may not get.
+                if (runtime != null && (profile.Config.SelfContained != runtime.SelfContained
+                    || (runtime.SelfContained && runtime.ProfileName != profile.Name)))
+                    throw new InvalidOperationException(
+                        $"The running preview is of profile '{runtime.ProfileName}', which cannot take a service of '{profile.Name}' as a self-contained profile runs on its own. Stop the preview first.");
+
                 order = ServicesToLaunch(scope, profile, runtime);
                 if (runtime == null)
                     await EndLeftBehindAsync(cancellationToken);
@@ -425,7 +433,7 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
             if (runtime == null)
             {
                 lease = await _ctx.ClaimPreviewDataAsync(options.Volumes, WorktreePath, holdsGate: true, cancellationToken);
-                runtime = await CreateRuntimeAsync(profile, options, lease, mode, cancellationToken, progress);
+                runtime = await CreateRuntimeAsync(profile, options, lease, mode, cancellationToken, progress, fullStart: scope.IsWhole);
                 if (plan.RegistersBeforeHealth)
                 {
                     _runtime = runtime;
@@ -638,10 +646,22 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
         PreviewDataClaims.Lease? lease,
         NetworkMode mode,
         CancellationToken cancellationToken,
-        StartProgress progress)
+        StartProgress progress,
+        bool fullStart)
     {
         var publicHost = _ctx.ResolvePublicHost(options.PublicHost);
-        var stateDirectory = await _ctx.Launcher.BuildStateDirectoryAsync(WorktreePath, cancellationToken);
+        string stateDirectory, sharedStateDirectory;
+        if (_ctx.Copy is { } copy)
+        {
+            (stateDirectory, sharedStateDirectory) = (copy.StateDirectory, copy.SharedStateDirectory);
+            await _ctx.Host.CreateDirectoryAsync(stateDirectory, cancellationToken);
+        }
+        else
+        {
+            stateDirectory = sharedStateDirectory = await _ctx.Launcher.BuildStateDirectoryAsync(WorktreePath, cancellationToken);
+            if (profile.Config.SelfContained)
+                stateDirectory = await _ctx.Launcher.BuildProfileStateDirectoryAsync(sharedStateDirectory, profile.Name, empty: fullStart, cancellationToken);
+        }
         var logDirectory = PreviewPaths.BuildLogDirectory(WorktreePath);
 
         var ports = _ctx.Ports.AllocatePorts(profile.Config, options.PortOverrides);
@@ -661,6 +681,9 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
             options.WorkItemId)
         {
             ServiceCount = profile.Services.Count,
+            SharedStateDirectory = sharedStateDirectory,
+            SelfContained = profile.Config.SelfContained,
+            CopyOfRun = _ctx.Copy?.RunId,
         };
 
         await ReportAsync(progress, response =>
@@ -691,6 +714,8 @@ internal sealed class WorktreePreviewLifecycle : IDisposable
     /// </summary>
     private async Task EndLeftBehindAsync(CancellationToken cancellationToken)
     {
+        // A copy is new, and what runs unowned in its run is the run's own preview.
+        if (_ctx.Copy is not null) return;
         if (_ctx.Host.HolderOf(WorktreePath) is not { } holder) return;
         if (_ctx.Lifecycles.Any(other => other.Runtime != null && _ctx.Host.HolderOf(other.WorktreePath) == holder)) return;
         try

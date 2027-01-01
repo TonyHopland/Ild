@@ -1,3 +1,4 @@
+using ILD.Core.Services.Interfaces;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.EntityFrameworkCore;
 using System.Data.Common;
@@ -18,7 +19,9 @@ public sealed class CheckExecutionRecovery(IServiceScopeFactory scopes, ILogger<
         try
         {
             using var scope = scopes.CreateScope();
-            var cancelled = await scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>().CancelUnfinishedAsync(ct: cancellationToken);
+            var store = scope.ServiceProvider.GetRequiredService<ICheckExecutionStore>();
+            await EndPreviewCopiesAsync(scope.ServiceProvider, await store.ListUnfinishedRunIdsAsync(cancellationToken), cancellationToken);
+            var cancelled = await store.CancelUnfinishedAsync(ct: cancellationToken);
             if (cancelled > 0)
                 log.LogInformation("Marked {Count} check execution(s) cancelled that an earlier process left unfinished", cancelled);
         }
@@ -29,4 +32,21 @@ public sealed class CheckExecutionRecovery(IServiceScopeFactory scopes, ILogger<
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    // A run with an unfinished check may still run that check, and the copy of a preview started for it.
+    private async Task EndPreviewCopiesAsync(IServiceProvider services, IReadOnlyList<Guid> runIds, CancellationToken cancellationToken)
+    {
+        foreach (var runId in runIds)
+        {
+            try
+            {
+                if (await services.GetRequiredService<ILoopRunStore>().GetByIdAsync(runId) is { WorktreePath: { Length: > 0 } worktree })
+                    await services.GetRequiredService<IWorktreePreviewService>().EndCopiesLeftBehindAsync(runId, worktree, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Could not end what the unfinished checks of run {RunId} left running", runId);
+            }
+        }
+    }
 }

@@ -1337,7 +1337,7 @@
     "type": "object",
     "properties": {
       "checks": {
-        "description": "Names of the checks to run, as defined in ild.config.json. Default: every check.",
+        "description": "Names of the checks to run, as defined in ild.config.json. Default: every check that is not on demand; an on-demand one runs only when named here.",
         "type": [
           "array",
           "null"

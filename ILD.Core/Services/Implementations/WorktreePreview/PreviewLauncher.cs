@@ -53,6 +53,16 @@ internal sealed class PreviewLauncher(
         return stateDirectory;
     }
 
+    /// <summary>The state directory a self-contained profile has to itself below <paramref name="stateDirectory"/>, emptied first when <paramref name="empty"/>.</summary>
+    public async Task<string> BuildProfileStateDirectoryAsync(string stateDirectory, string profileName, bool empty, CancellationToken cancellationToken)
+    {
+        var own = Path.Combine(stateDirectory, "self-contained", PreviewPaths.WorktreeSlug(profileName)[..16]);
+        if (empty && !await _host.DeleteAsync([own], cancellationToken))
+            throw new InvalidOperationException($"The state of preview profile '{profileName}' from an earlier start could not be removed.");
+        await _host.CreateDirectoryAsync(own, cancellationToken);
+        return own;
+    }
+
     /// <param name="onProgress">
     /// Told which step is about to run (1-based index, total, the command as written in the
     /// config), and with null once the steps are done.
@@ -158,7 +168,10 @@ internal sealed class PreviewLauncher(
             var stdoutTask = PumpStreamAsync(process.StandardOutput, writer, writeGate, cancellationToken);
             var stderrTask = PumpStreamAsync(process.StandardError, writer, writeGate, cancellationToken);
 
-            return new ManagedPreviewProcess(service, process, writer, writeGate, stdoutTask, stderrTask, logPath, feeds, hostname);
+            return new ManagedPreviewProcess(service, process, writer, writeGate, stdoutTask, stderrTask, logPath, feeds, hostname)
+            {
+                Marked = resolved.CopyOfRun is not null,
+            };
         }
         catch
         {
@@ -182,7 +195,7 @@ internal sealed class PreviewLauncher(
 
         try
         {
-            if (!process.Process.HasExited)
+            if (process.Marked || !process.Process.HasExited)
             {
                 if (!process.Process.TryKill(out var failure))
                 {
@@ -286,7 +299,7 @@ internal sealed class PreviewLauncher(
     {
         var workingDirectory = await ResolveWorkingDirectoryAsync(step.Cwd, runtime, currentPortAlias, cancellationToken);
         var environment = MergePreviewEnvironment(
-            BuildDefaultEnvironment(runtime.StateDirectory),
+            BuildDefaultEnvironment(runtime.SharedStateDirectory),
             step.Env,
             value => PreviewTemplates.Resolve(value, runtime, currentPortAlias),
             runtime.CustomEnv,
@@ -299,7 +312,8 @@ internal sealed class PreviewLauncher(
             mode,
             feeds.Path is null ? [] : [feeds.Path],
             RunInFor(runtime.WorktreePath),
-            ILD.Core.Services.RunHosts.Isolated.RunPaths.ChatOf(runtime.WorktreePath) is not null);
+            ILD.Core.Services.RunHosts.Isolated.RunPaths.ChatOf(runtime.WorktreePath) is not null,
+            runtime.CopyOfRun);
     }
 
     /// <summary>
@@ -522,8 +536,8 @@ internal sealed class PreviewLauncher(
     // What the caller sets on the process is passed on as such, and the credential file with it, so a host that starts the
     // command in a run of its own keeps the variables and copies the file in. It runs in the worktree's run, or nowhere.
     internal RunCommand PreparedCommand(ResolvedStep resolved)
-        => RunCommand.Prepared(BuildPreviewProcess(resolved), environment: CommandEnvironment.Of(resolved.Environment), files: resolved.Files, networkMode: resolved.NetworkMode)
-            with { RunIn = resolved.RunIn, EgressProxy = ProxyFor(resolved) };
+        => RunCommand.Prepared(BuildPreviewProcess(resolved), ownerId: resolved.CopyOfRun ?? default, environment: CommandEnvironment.Of(resolved.Environment), files: resolved.Files, networkMode: resolved.NetworkMode)
+            with { RunIn = resolved.RunIn, EgressProxy = ProxyFor(resolved), MarkProcesses = resolved.CopyOfRun is not null };
 
     // The proxy a preview command is pointed at, signed for the run it runs in: none in network mode Off, or where no proxy runs.
     private string? ProxyFor(ResolvedStep resolved)
@@ -546,6 +560,9 @@ internal sealed class PreviewLauncher(
         try
         {
             await process.WaitForExitAsync(cancellationToken);
+            // What an install step of a throwaway copy left running would outlive the copy.
+            if (resolved.CopyOfRun is not null)
+                process.TryKill(out _);
         }
         catch (OperationCanceledException)
         {
@@ -560,7 +577,7 @@ internal sealed class PreviewLauncher(
 
     internal sealed record ResolvedStep(
         string Command, string WorkingDirectory, IReadOnlyDictionary<string, string> Environment,
-        NetworkMode NetworkMode = NetworkMode.Monitor, IReadOnlyList<string>? Files = null, Guid? RunIn = null, bool Chat = false);
+        NetworkMode NetworkMode = NetworkMode.Monitor, IReadOnlyList<string>? Files = null, Guid? RunIn = null, bool Chat = false, Guid? CopyOfRun = null);
 
     private sealed record CommandResult(int ExitCode, string StdOut, string StdErr);
 }

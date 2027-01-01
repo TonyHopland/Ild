@@ -91,6 +91,7 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
             if (!checks.TryAdd(name, check))
                 throw new CheckUnavailableException($"Check name '{name}' is defined twice (names are not case-sensitive).");
             ValidateCheck(name, check);
+            AttachPreview(name, check, config?.Preview);
         }
         return checks;
     }
@@ -106,12 +107,43 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
             return checks;
         try
         {
-            foreach (var (name, check) in JsonSerializer.Deserialize<IldWorkspaceConfig>(json, JsonOptions)?.Checks ?? [])
+            var config = JsonSerializer.Deserialize<IldWorkspaceConfig>(json, JsonOptions);
+            foreach (var (name, check) in config?.Checks ?? [])
                 if (check is not null)
+                {
+                    check.PreviewProfile = ProfileOf(config!.Preview, check);
                     checks[name] = check;
+                }
         }
         catch (JsonException) { /* an unreadable file defines nothing */ }
         return checks;
+    }
+
+    private static PreviewProfileConfig? ProfileOf(PreviewRootConfig? preview, CheckConfig check)
+        => check.Preview is { } name && preview?.Profiles is { } profiles && profiles.TryGetValue(name.Trim(), out var profile) ? profile : null;
+
+    /// <summary>Attaches the profile a check's <c>preview</c> names, which must be a valid self-contained one that has every port the command asks for.</summary>
+    private static void AttachPreview(string name, CheckConfig check, PreviewRootConfig? preview)
+    {
+        if (check.Preview is null)
+            return;
+        var profile = ProfileOf(preview, check)
+            ?? throw new CheckUnavailableException($"Check '{name}' names preview profile '{check.Preview}', which {ConfigFileName} does not define.");
+        if (!profile.SelfContained)
+            throw new CheckUnavailableException($"Check '{name}' names preview profile '{check.Preview}', which is not \"selfContained\": true. A check's preview gets no .env, so it must bring everything it needs.");
+        try
+        {
+            ValidateProfile(check.Preview.Trim(), profile);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new CheckUnavailableException($"Check '{name}' cannot use preview profile '{check.Preview}': {ex.Message}");
+        }
+
+        foreach (var alias in PreviewTemplates.PortAliasesOf(check.Command))
+            if (!profile.Services.Any(s => string.Equals(s.Port, alias, StringComparison.OrdinalIgnoreCase)))
+                throw new CheckUnavailableException($"Check '{name}' uses ${{PORT:{alias}}}, but preview profile '{check.Preview}' has no port '{alias}'.");
+        check.PreviewProfile = profile;
     }
 
     public static LoadedPreviewConfig RequireConfigured(LoadedPreviewConfig loaded)
@@ -275,12 +307,12 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
     internal static bool IsSafeServiceName(string? name) => name != null && SafeServiceNameRegex.IsMatch(name);
 
     /// <summary>
-    /// True for an absolute http(s) URL whose host, as parsed, is the service's own loopback. The health probe is
+    /// True for an absolute http(s) URL, or a tcp URL with a port, whose host, as parsed, is the service's own loopback. The health probe is
     /// made from ILD's network position, so it may only ever name the run's own address, never a host the agent chose.
     /// </summary>
     internal static bool IsOwnLoopbackHealthUrl(string url)
         => Uri.TryCreate(url, UriKind.Absolute, out var uri)
-           && uri.Scheme is "http" or "https"
+           && (uri.Scheme is "http" or "https" || (uri.Scheme == "tcp" && uri.Port > 0))
            && uri.Host is "127.0.0.1" or "localhost" or "[::1]" or "0.0.0.0";
 
     internal static string HealthUrlNotLoopbackMessage(string serviceName)

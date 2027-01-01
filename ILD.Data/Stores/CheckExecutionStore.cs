@@ -219,6 +219,13 @@ public sealed class CheckExecutionStore(AppDbContext db) : ICheckExecutionStore
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
         => await db.CheckExecutions.Where(c => c.Id == id).ExecuteDeleteAsync(ct);
 
+    public async Task<IReadOnlyList<Guid>> ListUnfinishedRunIdsAsync(CancellationToken ct = default)
+        => await db.CheckExecutions
+            .Where(c => c.State == CheckExecutionState.Queued || c.State == CheckExecutionState.Running)
+            .Select(c => c.LoopRunId)
+            .Distinct()
+            .ToListAsync(ct);
+
     public async Task<int> CancelUnfinishedAsync(Guid? loopRunId = null, CancellationToken ct = default)
         => await db.CheckExecutions
             .Where(c => (loopRunId == null || c.LoopRunId == loopRunId) && (c.State == CheckExecutionState.Queued || c.State == CheckExecutionState.Running))

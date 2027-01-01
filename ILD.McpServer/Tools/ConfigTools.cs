@@ -47,7 +47,7 @@ public sealed class ConfigTools
         "Each service declares a 'port' alias; ILD allocates an actual free port (preferring 'suggestedPort' when free) and exposes it to that service's command/env/healthUrl as ${PORT}.",
         "Reference another service's allocated port with ${PORT:<alias>} to wire services together (e.g. a frontend proxying to the backend).",
         "Commands run under /bin/sh from 'cwd' (relative to the worktree root). Install steps run before any service starts.",
-        "A service is ready when an HTTP GET of its resolved 'healthUrl' succeeds. Set 'public': true on the user-facing service.",
+        "A service is ready when an HTTP GET of its resolved 'healthUrl' succeeds, or, for a tcp:// one, when it accepts a connection. Set 'public': true on the user-facing service.",
         "When the ILD instance is configured with a preview proxy base, services are reached on wildcard subdomains — wi-<workItemId> for the single 'public' service, wi-<workItemId>-<serviceName> for any other — and the allocated port is never exposed directly. Mark exactly one service 'public': true; with several, the bare wi-<workItemId> form names none of them and each must be addressed by name. Service names appear in hostnames, so keep them to letters, digits and hyphens. ILD rewrites the Host header to the loopback target so host-checking dev servers work unchanged; set 'rewriteHost': false on a service that must see the browser-facing hostname.",
         "A preview's wi-<workItemId> address differs for every work item. A service another application uses can set 'hostname' (for example \"backend\") and then also answers at <hostname>.<preview proxy base> for browsers and http://<hostname>.preview.ild/ for agents and previews in other runs. The first running service with a name has it across all repositories of the ILD; one started while it is taken runs at its usual address. Calls from a browser need CORS on the service, and a server that passes calls on must send them through the proxy in HTTP_PROXY."
       ],
@@ -72,7 +72,8 @@ public sealed class ConfigTools
         "services[].cwd": "Optional. Working directory relative to the worktree root.",
         "services[].port": "Required. Port alias; ILD allocates a real free port for it and surfaces it as ${PORT}.",
         "services[].suggestedPort": "Optional but recommended. Preferred port (used when free); must be > 0.",
-        "services[].healthUrl": "Required. URL polled until it responds; marks the service ready. Typically uses ${PORT}.",
+        "selfContained": "Optional, default false. The profile brings all it needs, its database included: it never gets the repository's preview .env or kept preview data, and its state is empty at every full start. A check's preview must be such a profile.",
+        "services[].healthUrl": "Required. URL polled until it responds; marks the service ready. Typically uses ${PORT}. A service that speaks no HTTP (a database) uses tcp://127.0.0.1:${PORT}, ready once it accepts a connection; bind it to ${HOST}.",
         "services[].healthTimeoutSeconds": "Optional, default 300. Seconds to wait for healthUrl to respond (1-3600). A service that exits sooner fails at once with its exit code. Compile in an install step rather than raising this for slow cold builds.",
         "services[].public": "Optional. Set true on the user-facing service whose URL is surfaced to the user.",
         "services[].publicUrl": "Optional. Override for the advertised public URL; may use ${PUBLIC_HOST} and ${PORT}.",
@@ -84,6 +85,8 @@ public sealed class ConfigTools
         "run.detect": "Optional, default true. false: the run gets only run.tools.",
         "run.ignoreScripts": "Optional, default false. true: tools installed for this repository alone (npm:…, cargo:…) install with their install scripts off. They are always off for the shared toolchains.",
         "checks": "Optional. The repository's test suites by name: a run asks ILD to run them, and ILD keeps each result by the exact contents of the worktree. A name is at most 128 characters, starts with a letter or digit, holds only letters, digits, '.', '_' and '-', and is unique regardless of case.",
+        "checks.<name>.preview": "Optional. A preview profile with selfContained: true. ILD starts a throwaway copy of it from the worktree as it is, with ports, state and logs of its own, runs the check and removes the copy. ${PORT:name} in command expands to the copy's port.",
+        "checks.<name>.onDemand": "Optional, default false. The check runs only when named; running all checks leaves it out.",
         "checks.<name>.command": "Required. Shell command that runs the suite in the run's worktree and, when 'report' is set, writes the report itself. A check has no install step and a run starts from a fresh checkout, so install dependencies first: <install from the lockfile> && <run the tests>. Prefer an install that reuses what is already there, and call the project's own copy of a tool. The check's own output (reports, temporary files) must be ignored by git: a file git does not ignore that appears while it runs restarts the check.",
         "checks.<name>.cwd": "Optional. Directory the command runs in: a relative path inside the worktree, without '..'. Defaults to the worktree root.",
         "checks.<name>.paths": "Optional. Globs limiting the files that decide whether a stored result is still valid; without them the whole worktree counts. Each is a path without '..', relative to the worktree root, not to the check's cwd: with cwd \"frontend\", write \"frontend/src/**\".",
@@ -134,6 +137,7 @@ public sealed class ConfigTools
           "profile": {
             "type": "object",
             "properties": {
+              "selfContained": { "type": "boolean" },
               "volumes": {
                 "type": "array",
                 "items": { "type": "string", "pattern": "^[A-Za-z0-9-]+$" }
@@ -165,6 +169,8 @@ public sealed class ConfigTools
               "cwd": { "type": "string", "minLength": 1 },
               "paths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
               "aliases": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+              "preview": { "type": "string", "minLength": 1 },
+              "onDemand": { "type": "boolean" },
               "report": {
                 "type": "object",
                 "properties": {

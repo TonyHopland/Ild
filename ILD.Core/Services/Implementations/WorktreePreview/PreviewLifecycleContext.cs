@@ -35,8 +35,10 @@ internal sealed class PreviewLifecycleContext : IDisposable
         IEgressPolicy? egressPolicy = null,
         IConfiguration? configuration = null,
         PreviewTimings? timings = null,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        PreviewCopyPlace? copy = null)
     {
+        Copy = copy;
         Host = host;
         Probe = probe;
         Logger = logger ?? NullLogger.Instance;
@@ -51,6 +53,9 @@ internal sealed class PreviewLifecycleContext : IDisposable
         Config = new PreviewConfigLoader(host);
         _configuration = configuration ?? new ConfigurationBuilder().Build();
     }
+
+    /// <summary>Set for the context of one throwaway copy; null for the worktrees' own previews.</summary>
+    public PreviewCopyPlace? Copy { get; }
 
     public IRunWorkspace Host { get; }
     public IPreviewHealthProbe Probe { get; }

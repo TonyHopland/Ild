@@ -54,8 +54,8 @@ public interface IRunChecks
     /// <summary>A task that completes the next time one of the run's executions ends (in any state). Take it before reading the executions' state, so an ending in between is not missed.</summary>
     Task NextFinishAsync(Guid runId);
 
-    /// <summary>The names of the checks the run's repository defines, in the order its config gives.</summary>
-    Task<IReadOnlyList<string>> ListChecksAsync(Guid runId, CancellationToken ct = default);
+    /// <summary>The checks the run's repository defines, in the order its config gives.</summary>
+    Task<IReadOnlyList<DefinedCheck>> ListChecksAsync(Guid runId, CancellationToken ct = default);
 
     /// <summary>The tree hash a check would be run at now (its paths applied), uncommitted changes included.</summary>
     Task<string> CurrentTreeHashAsync(Guid runId, string check, CancellationToken ct = default);
@@ -120,12 +120,20 @@ public interface IRunChecks
 public sealed record CheckStart(IReadOnlyList<CheckExecution> Executions, string TreeHash, bool Cached, bool Joined);
 
 /// <summary>One check at the worktree as it is, <see cref="Check"/> named as it was asked for.</summary>
-public sealed record CheckCurrentTree(string Check, string TreeHash, bool DefinitionChanged, string? DefinitionError);
+public sealed record CheckCurrentTree(string Check, string TreeHash, bool DefinitionChanged, string? DefinitionError, bool OnDemand = false);
+
+/// <summary>A check of <c>ild.config.json</c>. One that is <see cref="OnDemand"/> runs only when named: "all checks" leaves it out.</summary>
+public sealed record DefinedCheck(string Name, bool OnDemand = false)
+{
+    public override string ToString() => OnDemand ? $"{Name} (on demand)" : Name;
+
+    public static string Listed(IEnumerable<DefinedCheck> checks) => string.Join(", ", checks);
+}
 
 /// <summary>A tree a check was run at: its latest attempt, and how the finished attempts at the latest definition did.</summary>
 public sealed record CheckTestedTree(
     string Check, string TreeHash, IReadOnlyList<string> Labels, Guid LatestExecutionId, CheckExecutionState State,
-    int Attempts, int PassedAttempts, DateTime LastAt);
+    int Attempts, int PassedAttempts, DateTime LastAt, bool OnDemand = false);
 
 /// <summary>The check has no finished execution at a tree a comparison needs.</summary>
 public sealed class CheckNotTestedException(string check, string treeHash)

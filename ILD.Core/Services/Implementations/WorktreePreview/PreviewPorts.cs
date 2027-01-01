@@ -3,8 +3,14 @@ using System.Net.Sockets;
 
 namespace ILD.Core.Services.Implementations;
 
-/// <summary>Chooses the ports a preview's services listen on. <paramref name="isPortAvailable"/> is how a port is probed: binding it on loopback unless a test supplies its own.</summary>
-internal sealed class PreviewPorts(Func<int, bool>? isPortAvailable = null)
+/// <summary>
+/// Chooses the ports a preview's services listen on. <paramref name="isPortAvailable"/> is how a port is probed: binding it
+/// on loopback unless a test supplies its own. <paramref name="held"/> are the ports of the live throwaway copies, which no
+/// preview is given. With <paramref name="inUse"/> the ports are a copy's: none is a suggested one, none is one of those, and
+/// each is held until <see cref="Release"/>. The probe alone cannot see a port that is not yet listening, or one a run's
+/// container holds.
+/// </summary>
+internal sealed class PreviewPorts(Func<int, bool>? isPortAvailable = null, HashSet<int>? held = null, Func<IEnumerable<int>>? inUse = null)
 {
     // Below the ports the system hands out on its own (32768 and up on Linux, 49152 and up elsewhere) and below
     // Kubernetes' node ports (30000-32767).
@@ -13,6 +19,7 @@ internal sealed class PreviewPorts(Func<int, bool>? isPortAvailable = null)
     private const int ChosenPortTries = 100;
 
     private readonly Func<int, bool> _isPortAvailable = isPortAvailable ?? IsPortAvailable;
+    private readonly HashSet<int> _held = held ?? [];
 
     /// <summary>
     /// Allocates every profile service's port: an override where the caller gave one,
@@ -20,8 +27,23 @@ internal sealed class PreviewPorts(Func<int, bool>? isPortAvailable = null)
     /// </summary>
     public Dictionary<string, int> AllocatePorts(PreviewProfileConfig profile, IReadOnlyDictionary<string, int>? overrides)
     {
+        lock (_held)
+        {
+            var ports = Allocate(profile, overrides, [.. _held, .. inUse?.Invoke() ?? []]);
+            if (inUse is not null)
+                _held.UnionWith(ports.Values);
+            return ports;
+        }
+    }
+
+    public void Release(IEnumerable<int> ports)
+    {
+        lock (_held) _held.ExceptWith(ports);
+    }
+
+    private Dictionary<string, int> Allocate(PreviewProfileConfig profile, IReadOnlyDictionary<string, int>? overrides, HashSet<int> reservedPorts)
+    {
         var ports = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var reservedPorts = new HashSet<int>();
 
         if (overrides != null)
         {
@@ -71,7 +93,7 @@ internal sealed class PreviewPorts(Func<int, bool>? isPortAvailable = null)
     /// </summary>
     private int ChoosePort(PreviewServiceConfig service, ISet<int> reserved)
     {
-        var suggested = service.SuggestedPort;
+        var suggested = inUse is null ? service.SuggestedPort : null;
         return suggested is > 0 && !reserved.Contains(suggested.Value) && _isPortAvailable(suggested.Value)
             ? suggested.Value
             : FindFreePort(reserved, _isPortAvailable);
@@ -140,7 +162,8 @@ internal sealed class PreviewPorts(Func<int, bool>? isPortAvailable = null)
         if (ports.ContainsKey(service.Port))
             return;
 
-        var reserved = new HashSet<int>(ports.Values);
+        HashSet<int> reserved;
+        lock (_held) reserved = [.. ports.Values, .. _held];
         int port;
         if (overrides != null && overrides.TryGetValue(service.Port, out var overridden))
         {

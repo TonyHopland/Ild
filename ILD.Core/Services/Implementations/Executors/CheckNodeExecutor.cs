@@ -49,7 +49,7 @@ public sealed class CheckNodeExecutor : INodeExecutor
         var checks = ctx.Services.GetRequiredService<IRunChecks>();
         var logger = ctx.Services.GetRequiredService<ILogger<CheckNodeExecutor>>();
         var ct = ctx.CancellationToken;
-        var (names, error) = await ChooseAsync(checks, ctx, ct);
+        var (names, onlyOnDemand, error) = await ChooseAsync(checks, ctx, ct);
         if (error is not null)
         {
             yield return new NodeOutcome.Fail(EdgeType.OnFailure, error);
@@ -59,7 +59,9 @@ public sealed class CheckNodeExecutor : INodeExecutor
         // A repository with no checks has nothing to fail: the loop goes on, and the output says so.
         if (names.Count == 0)
         {
-            yield return new NodeOutcome.Success(EdgeType.OnSuccess, CheckNodeResults.Summary([]));
+            yield return new NodeOutcome.Success(EdgeType.OnSuccess, onlyOnDemand
+                ? "Every check in ild.config.json is on demand, and this node names none."
+                : CheckNodeResults.Summary([]));
             yield break;
         }
 
@@ -249,24 +251,29 @@ public sealed class CheckNodeExecutor : INodeExecutor
         return null;
     }
 
-    private static async Task<(List<string> Names, string? Error)> ChooseAsync(IRunChecks checks, NodeExecutionContext ctx, CancellationToken ct)
+    /// <summary>The checks the node names, or else every one that is not on demand; <c>OnlyOnDemand</c> when that leaves none of some.</summary>
+    private static async Task<(List<string> Names, bool OnlyOnDemand, string? Error)> ChooseAsync(IRunChecks checks, NodeExecutionContext ctx, CancellationToken ct)
     {
-        var defined = await ListDefinedAsync(checks, ctx.Run.Id, ct);
-        if (defined.Error is not null)
-            return ([], defined.Error);
+        var (defined, error) = await ListDefinedAsync(checks, ctx.Run.Id, ct);
+        if (error is not null)
+            return ([], false, error);
         var wanted = NodeConfig.Parse<NodeConfig.Check>(ctx.Node.Config).Checks?
             .Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+        var names = defined.Select(d => d.Name).ToList();
         if (wanted.Count == 0)
-            return (defined.Names.ToList(), null);
+        {
+            var all = defined.Where(d => !d.OnDemand).Select(d => d.Name).ToList();
+            return (all, all.Count == 0 && names.Count > 0, null);
+        }
 
-        var missing = wanted.Where(w => !defined.Names.Contains(w, StringComparer.OrdinalIgnoreCase)).ToList();
+        var missing = wanted.Where(w => !names.Contains(w, StringComparer.OrdinalIgnoreCase)).ToList();
         if (missing.Count > 0)
-            return ([], $"Check {string.Join(", ", missing.Select(m => $"'{m}'"))} is not defined in ild.config.json. It defines: {string.Join(", ", defined.Names)}.");
+            return ([], false, $"Check {string.Join(", ", missing.Select(m => $"'{m}'"))} is not defined in ild.config.json. It defines: {DefinedCheck.Listed(defined)}.");
         // The names as the repository spells them.
-        return (wanted.Select(w => defined.Names.First(d => string.Equals(d, w, StringComparison.OrdinalIgnoreCase))).ToList(), null);
+        return (wanted.Select(w => names.First(d => string.Equals(d, w, StringComparison.OrdinalIgnoreCase))).ToList(), false, null);
     }
 
-    private static async Task<(IReadOnlyList<string> Names, string? Error)> ListDefinedAsync(IRunChecks checks, Guid runId, CancellationToken ct)
+    private static async Task<(IReadOnlyList<DefinedCheck> Checks, string? Error)> ListDefinedAsync(IRunChecks checks, Guid runId, CancellationToken ct)
     {
         try { return (await checks.ListChecksAsync(runId, ct), null); }
         catch (CheckUnavailableException ex) { return ([], ex.Message); }

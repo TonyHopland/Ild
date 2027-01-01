@@ -17,6 +17,7 @@ namespace ILD.Core.Services.Implementations;
 public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposable
 {
     private readonly PreviewLifecycleContext _lifecycles;
+    private readonly PreviewCopies _copies;
     private readonly IRunWorkspace _host;
     private readonly ILogger<WorktreePreviewService> _logger;
 
@@ -66,11 +67,14 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
         _logger = logger;
         var timings = new PreviewTimings();
         var previewNotifier = new PreviewNotifier(notifier, logger);
+        var probe = new HttpPreviewHealthProbe(httpClientFactory, host, timings);
+        var launcher = new PreviewLauncher(host, egressProxy, credentials, environment ?? ProcessEnvironment.Current, previewNotifier, timings, logger);
+        var heldPorts = new HashSet<int>();
         _lifecycles = new PreviewLifecycleContext(
             host,
-            new HttpPreviewHealthProbe(httpClientFactory, host, timings),
-            new PreviewLauncher(host, egressProxy, credentials, environment ?? ProcessEnvironment.Current, previewNotifier, timings, logger),
-            new PreviewPorts(isPortAvailable),
+            probe,
+            launcher,
+            new PreviewPorts(isPortAvailable, heldPorts),
             new PreviewResponses(proxyBase),
             claims,
             previewNotifier,
@@ -78,7 +82,16 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
             configuration,
             timings,
             logger);
+        _copies = new PreviewCopies(
+            host,
+            place => new PreviewLifecycleContext(
+                host, probe, launcher, new PreviewPorts(isPortAvailable, heldPorts, LivePorts), egressPolicy: egressPolicy,
+                configuration: configuration, timings: timings, logger: logger, copy: place),
+            logger);
     }
+
+    private IEnumerable<int> LivePorts()
+        => _lifecycles.Lifecycles.SelectMany(lifecycle => lifecycle.Runtime?.Ports.Values ?? Enumerable.Empty<int>());
 
     /// <summary>The waits a preview makes on its services. Tests shorten them.</summary>
     internal PreviewTimings Timings => _lifecycles.Timings;
@@ -204,6 +217,8 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
         var found = PreviewConfigLoader.Find(loaded, profileName);
         var profile = found.Config;
         PreviewConfigLoader.ValidateVolumes(found.Name, profile);
+        if (profile.SelfContained)
+            (customEnv, volumes) = (null, null);
 
         var mode = await _lifecycles.LaunchModeAsync(cancellationToken);
         var launcher = _lifecycles.Launcher;
@@ -211,7 +226,10 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
         // The install runs outside the gate, holding the preview data through its own lease.
         using (var lease = await _lifecycles.ClaimPreviewDataAsync(volumes, normalized, holdsGate: false, cancellationToken))
         {
-            var stateDirectory = await launcher.BuildStateDirectoryAsync(normalized, cancellationToken);
+            var sharedStateDirectory = await launcher.BuildStateDirectoryAsync(normalized, cancellationToken);
+            var stateDirectory = profile.SelfContained
+                ? await launcher.BuildProfileStateDirectoryAsync(sharedStateDirectory, found.Name, empty: false, cancellationToken)
+                : sharedStateDirectory;
             var logDirectory = PreviewPaths.BuildLogDirectory(normalized);
 
             // Install needs no ports or running services — build a port-less runtime so
@@ -228,7 +246,10 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
                 new List<ManagedPreviewProcess>(),
                 DotEnvParser.Parse(customEnv),
                 new PackageFeedFileShare(packageFeeds ?? [], launcher.FeedFilePrefix(normalized, "install"), _logger),
-                await PreviewVolumes.CreateFoldersAsync(_host, _host, normalized, profile.Volumes, volumes, stateDirectory, _logger, cancellationToken));
+                await PreviewVolumes.CreateFoldersAsync(_host, _host, normalized, profile.Volumes, volumes, stateDirectory, _logger, cancellationToken))
+            {
+                SharedStateDirectory = sharedStateDirectory,
+            };
 
             await launcher.RunInstallStepsAsync(profile.Install, runtime, mode, cancellationToken);
             return new WorktreeInstallResult(true);
@@ -327,5 +348,18 @@ public sealed class WorktreePreviewService : IWorktreePreviewService, IDisposabl
         return PreviewUrls.SelectPreviewTarget(workItemId, serviceName, rows) with { WorktreePath = runtime.WorktreePath };
     }
 
-    public void Dispose() => _lifecycles.Dispose();
+    public Task<IPreviewCopy> StartCopyAsync(PreviewCopyRequest request, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_lifecycles.IsDisposed, this);
+        return _copies.StartAsync(request, cancellationToken);
+    }
+
+    public Task EndCopiesLeftBehindAsync(Guid runId, string worktreePath, CancellationToken cancellationToken = default)
+        => _copies.EndLeftBehindAsync(runId, worktreePath, cancellationToken);
+
+    public void Dispose()
+    {
+        _copies.Dispose();
+        _lifecycles.Dispose();
+    }
 }
