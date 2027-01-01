@@ -1,0 +1,48 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@antithesishq/bombadil':
+        specifier: 0.9.0
+        version: 0.9.0
+    optionalDependencies:
+      '@embedded-postgres/linux-arm64':
+        specifier: 19.0.0-beta.20
+        version: 19.0.0-beta.20
+      '@embedded-postgres/linux-x64':
+        specifier: 19.0.0-beta.20
+        version: 19.0.0-beta.20
+
+packages:
+
+  '@antithesishq/bombadil@0.9.0':
+    resolution: {integrity: sha512-y1AYo/0XdtvEsvRjrffNGDgFPc3+yr0RiAON7aoPkGLUa75bIZqkSYbMCGkvTUOZQlX2t1wXA5nLnFpaQl9X9w==}
+    hasBin: true
+
+  '@embedded-postgres/linux-arm64@19.0.0-beta.20':
+    resolution: {integrity: sha512-udssxM2AwCAmeXbCdOzjOCniaB+86ugiV2y9SheNDgYfHLAXx2aVbFK/lyHCVo9mJM7sepiPL9UI9hgX6wZwfw==}
+    engines: {node: '>=16'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@embedded-postgres/linux-x64@19.0.0-beta.20':
+    resolution: {integrity: sha512-vUwUAHtqSWCEzp4H7qyiykmSsTpVHjQuKGrrPkY4bQEo7MsP8tSRU7Hgy51Pbqe7v0DYfWfOoxLY8SgT3XdPUA==}
+    engines: {node: '>=16'}
+    cpu: [x64]
+    os: [linux]
+
+snapshots:
+
+  '@antithesishq/bombadil@0.9.0': {}
+
+  '@embedded-postgres/linux-arm64@19.0.0-beta.20':
+    optional: true
+
+  '@embedded-postgres/linux-x64@19.0.0-beta.20':
+    optional: true
