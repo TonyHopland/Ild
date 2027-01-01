@@ -97,7 +97,6 @@ function provider(id: string, name: string, extra: Row = {}): Row {
     baseUrl: `https://${id}.example.com`,
     apiKey: "***",
     hasApiKey: true,
-    webhookSecret: null,
     createdAt: "2025-01-01T00:00:00Z",
     updatedAt: null,
     ...extra,
@@ -222,7 +221,7 @@ describe("Repositories page — providers", () => {
     expect((screen.getByLabelText("Remote Provider") as HTMLSelectElement).value).toBe("prov-2");
   });
 
-  test("the create form offers the server's types and posts a webhook secret", async () => {
+  test("the create form offers the server's types and posts the provider", async () => {
     const state = { providers: [] as Row[], repos: [] as Row[] };
     const fetchMock = routedFetch(state);
     renderPage(fetchMock);
@@ -232,7 +231,6 @@ describe("Repositories page — providers", () => {
     await screen.findByRole("option", { name: "GitHub" });
 
     expect(screen.queryByRole("option", { name: "GitLab" })).toBeNull();
-    expect((screen.getByLabelText("Webhook Secret") as HTMLInputElement).value).not.toBe("");
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "GitHub" } });
     fireEvent.change(screen.getByLabelText("Type"), { target: { value: "GitHub" } });
@@ -246,7 +244,12 @@ describe("Repositories page — providers", () => {
       ([url, options]) => String(url).endsWith("/remoteproviders") && options?.method === "POST",
     );
     expect(postCall).toBeTruthy();
-    expect(JSON.parse(String(postCall?.[1]?.body ?? "{}")).webhookSecret).toBeTruthy();
+    expect(JSON.parse(String(postCall?.[1]?.body ?? "{}"))).toEqual({
+      name: "GitHub",
+      type: "GitHub",
+      baseUrl: "https://github.com",
+      apiKey: "",
+    });
 
     await waitFor(() => expect(card("GitHub")).toBeTruthy());
     expect(
@@ -256,7 +259,7 @@ describe("Repositories page — providers", () => {
 
   test("the edit form pre-fills the provider and saves it", async () => {
     const fetchMock = routedFetch({
-      providers: [provider("prov-1", "Forgejo", { webhookSecret: "***" })],
+      providers: [provider("prov-1", "Forgejo")],
       repos: [],
     });
     renderPage(fetchMock);
@@ -268,9 +271,6 @@ describe("Repositories page — providers", () => {
     const nameInput = screen.getByLabelText("Name") as HTMLInputElement;
     expect(nameInput.value).toBe("Forgejo");
     expect((screen.getByLabelText("API Key") as HTMLInputElement).placeholder).toBe("(unchanged)");
-    expect((screen.getByLabelText("Webhook Secret") as HTMLInputElement).placeholder).toBe(
-      "(unchanged)",
-    );
 
     fireEvent.change(nameInput, { target: { value: "Forgejo Updated" } });
     fireEvent.click(screen.getByText("Update"));
@@ -283,18 +283,6 @@ describe("Repositories page — providers", () => {
     await waitFor(() => expect(card("Forgejo Updated")).toBeTruthy());
   });
 
-  test("the webhook secret can be regenerated in the form", async () => {
-    renderPage(routedFetch({ providers: [], repos: [] }));
-
-    fireEvent.click(await screen.findByRole("button", { name: "+ New provider" }));
-
-    const webhookSecretInput = screen.getByLabelText("Webhook Secret") as HTMLInputElement;
-    const initialValue = webhookSecretInput.value;
-    fireEvent.click(screen.getByText("Generate"));
-
-    expect(webhookSecretInput.value).not.toBe("");
-    expect(webhookSecretInput.value).not.toBe(initialValue);
-  });
   test("lists that fail to load say so instead of asking for a first provider, and Retry loads them", async () => {
     const fetchMock = routedFetch({ providers: [provider("prov-1", "Alpha Forge")], repos: [] });
     const route = fetchMock.getMockImplementation()!;

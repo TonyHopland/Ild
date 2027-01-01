@@ -53,10 +53,10 @@ public static class PrNodeEdges
     /// Why a PR node is being resumed, in prose the next node can act on: a
     /// headline for <paramref name="edge"/> plus whatever detail is available —
     /// the failing checks behind <c>on_ci_failed</c>, the review behind
-    /// <c>on_rejected</c>. Both resume paths (heartbeat poller and webhook) send
-    /// this as the signal's output, so an agent asked to fix red CI is told what
-    /// broke instead of inferring it. <paramref name="detail"/> is a caller's own
-    /// better text (a webhook's review comment) and replaces the snapshot-derived
+    /// <c>on_rejected</c>. The heartbeat and the Merge action send this as the
+    /// signal's output, so an agent asked to fix red CI is told what broke
+    /// instead of inferring it. <paramref name="detail"/> is a caller's own
+    /// better text (a batch of comments) and replaces the snapshot-derived
     /// detail; an unknown or absent edge still yields a sentence rather than the
     /// empty string that made this necessary.
     ///

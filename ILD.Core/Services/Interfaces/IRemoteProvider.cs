@@ -58,8 +58,6 @@ public interface IRemoteProvider
     /// when no provider matches or the call fails (a failure of the request is logged).
     /// </summary>
     Task<bool> DisablePullRequestAutoMergeAsync(string repoUrl, string prNumber);
-    Task RegisterWebhookAsync(string repoUrl, string callbackUrl);
-    Task UnregisterWebhookAsync(string repoUrl, string callbackUrl);
     Task<RemotePrStatus> GetPullRequestStatusAsync(string repoUrl, string prNumber);
 
     /// <summary>

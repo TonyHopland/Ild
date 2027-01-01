@@ -155,9 +155,9 @@ public class PrNodeEdgesTests
                 {
                     new RemotePrConversationEntry("review", "alice", "stale snapshot text", DateTime.UtcNow, "CHANGES_REQUESTED"),
                 }),
-            detail: "the webhook's own comment");
+            detail: "the caller's own comment");
 
-        Assert.Contains("the webhook's own comment", reason);
+        Assert.Contains("the caller's own comment", reason);
         Assert.DoesNotContain("stale snapshot text", reason);
     }
 }

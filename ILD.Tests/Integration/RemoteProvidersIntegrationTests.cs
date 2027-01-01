@@ -52,6 +52,26 @@ public class RemoteProvidersIntegrationTests(SharedApiFactory factory) : IClassF
     }
 
     [Fact]
+    public async Task A_client_that_still_sends_a_webhook_secret_can_create_and_update_a_provider()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var request = new { name = "old client", type = "Forgejo", baseUrl = "https://git.example.com", webhookSecret = "left-over" };
+
+        var created = await client.PostAsJsonAsync("/api/v1/remoteproviders", request, ct);
+        Assert.True(created.IsSuccessStatusCode, $"create -> {(int)created.StatusCode}");
+        var body = await created.Content.ReadFromJsonAsync<JsonElement>(ct);
+        var updated = await client.PutAsJsonAsync($"/api/v1/remoteproviders/{body.GetProperty("id").GetString()}", request, ct);
+        Assert.True(updated.IsSuccessStatusCode, $"update -> {(int)updated.StatusCode}");
+
+        foreach (var response in new[] { body, await updated.Content.ReadFromJsonAsync<JsonElement>(ct) })
+        {
+            Assert.False(response.TryGetProperty("webhookSecret", out _));
+            Assert.False(response.TryGetProperty("hasWebhookSecret", out _));
+        }
+    }
+
+    [Fact]
     public async Task Test_returns_the_result_as_data_for_a_stored_provider()
     {
         var client = await factory.CreateAuthenticatedClientAsync();

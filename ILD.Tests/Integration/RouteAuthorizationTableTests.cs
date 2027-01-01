@@ -11,7 +11,7 @@ namespace ILD.Tests.Integration;
 
 /// <summary>
 /// Every controller route the running app maps and does not open to anonymous callers is
-/// refused without a token, and refused to the agent token unless it is an agent-or-user route.
+/// refused without a token, and refused to the agent token unless it is an agent-surface route.
 /// Read from the endpoint data source, so a route added later is probed without being listed.
 /// </summary>
 public class RouteAuthorizationTableTests(RouteAuthorizationTableTests.Host host) : IClassFixture<RouteAuthorizationTableTests.Host>
@@ -25,7 +25,7 @@ public class RouteAuthorizationTableTests(RouteAuthorizationTableTests.Host host
         public async ValueTask DisposeAsync() => await Factory.DisposeAsync();
     }
 
-    private sealed record Probe(string Verb, string Path, bool AgentOrUser, bool AgentSurface);
+    private sealed record Probe(string Verb, string Path, bool AgentSurface);
 
     private static string ValueFor(RoutePatternParameterPart part)
     {
@@ -52,10 +52,9 @@ public class RouteAuthorizationTableTests(RouteAuthorizationTableTests.Host host
                 }))));
             var policies = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(a => a.Policy).ToList();
             var agentSurface = policies.Contains(IldAuthentication.AgentSurfacePolicy);
-            var agentOrUser = agentSurface || policies.Contains(IldAuthentication.AgentOrUserPolicy);
             var verbs = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["GET"];
             foreach (var verb in verbs)
-                probes.Add(new Probe(verb, path, agentOrUser, agentSurface));
+                probes.Add(new Probe(verb, path, agentSurface));
         }
         return probes;
     }
@@ -92,7 +91,7 @@ public class RouteAuthorizationTableTests(RouteAuthorizationTableTests.Host host
                 if (asGrant.StatusCode != HttpStatusCode.Forbidden)
                     mismatches.Add($"{probe.Verb} {probe.Path} (grant token) → {(int)asGrant.StatusCode}");
             }
-            if (probe.AgentOrUser) continue;
+            if (probe.AgentSurface) continue;
             using var asAgent = await agent.SendAsync(new HttpRequestMessage(new HttpMethod(probe.Verb), probe.Path), TestContext.Current.CancellationToken);
             if (asAgent.StatusCode != HttpStatusCode.Forbidden)
                 mismatches.Add($"{probe.Verb} {probe.Path} (agent token) → {(int)asAgent.StatusCode}");

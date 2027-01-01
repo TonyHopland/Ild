@@ -178,8 +178,8 @@ public record RemotePrSnapshot(
 /// <summary>
 /// The wire form of a <see cref="RemotePrSnapshot"/> persisted on
 /// <c>LoopRun.PrSnapshot</c>. One owner for both directions: the heartbeat
-/// poller writes through <see cref="Serialize"/>, and the taskboard projection,
-/// the webhook resume path and the PR node read back through
+/// poller writes through <see cref="Serialize"/>, and the taskboard projection
+/// and the PR node read back through
 /// <see cref="TryParse"/>. Camel-cased because the API hands the stored blob to
 /// the frontend verbatim, which is also why the writer's options and the
 /// readers' cannot be allowed to drift apart in separate copies.

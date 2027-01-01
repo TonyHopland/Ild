@@ -1,4 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
 using ILD.Data;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
@@ -63,7 +62,6 @@ public class PrAutoMergeStateTests
             HumanFeedbackReason = HumanFeedbackReasons.PrAwaitingMerge,
             RecoveryPolicy = RecoveryPolicy.AutoResume,
             PrUrl = PrUrl,
-            RepositoryId = WebhookOwner.RepositoryId,
             CurrentNodeId = prNode.Id,
             StartedAt = DateTime.UtcNow,
             PrAutoMerge = state,
@@ -527,33 +525,28 @@ public class PrAutoMergeStateTests
     }
 
     [Fact]
-    public async Task A_merge_webhook_handled_with_a_run_loaded_before_it_moved_on_does_not_revert_it()
+    public async Task A_merge_read_for_a_run_that_moved_on_during_the_forge_fetch_is_recorded_and_does_not_revert_it()
     {
         using var db = new TestDb();
-        var seeded = await SeedParkedRunAsync(db, null);
-        var events = new Mock<IEventLogService>();
-        // The comment is recorded after the run was loaded and before the merge is booked.
-        events.Setup(e => e.AppendAsync(seeded.Run.Id, It.IsAny<EventType>(), It.IsAny<string>(),
-                It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<string?>()))
-            .Returns(async () =>
-            {
-                await MoveOnAsync(db, seeded.Run.Id);
-                return 1L;
-            });
-        var workItems = new Mock<IWorkItemManager>();
+        var seeded = await SeedParkedRunAsync(db, null, LoopOutputs.OnMerged);
+        var remote = new Mock<IRemoteProvider>();
+        remote.Setup(r => r.GetPullRequestSnapshotAsync(RepoUrl, "7")).Returns(async () =>
+        {
+            await MoveOnAsync(db, seeded.Run.Id);
+            return Green() with { State = "closed", Merged = true };
+        });
+        var workItems = MergeAllowed();
         workItems.Setup(m => m.RecordMergeAsync("wi-1", seeded.Run.Id, PrUrl, It.IsAny<WorkItemActor?>(), It.IsAny<DateTime?>()))
             .Returns(() => new LoopRunStore(db.Fresh()).SetPrMergedAsync(seeded.Run.Id));
-        var service = new PrSyncService(
-            new LoopRunStore(db.Fresh()), WebhookOwner.Store, events.Object, workItems.Object, Mock.Of<ILoopEngine>(),
-            Mock.Of<IPrStatusPoller>(), TestActors.Instance,
-            new AgentTerminalHolds(), Mock.Of<IServiceScopeFactory>());
+        var engine = new Mock<ILoopEngine>();
 
-        await service.HandleWebhookAsync(new WebhookPayload("pull_request.merged", "repo-1", "7", PrUrl, "looks good", "merged"), WebhookOwner.SignedBy);
+        await Poller(db, remote.Object, workItems.Object, engine: engine.Object).PollOnceAsync(TestContext.Current.CancellationToken);
 
         var reread = await RereadAsync(db, seeded.Run.Id);
         Assert.True(reread.IsPrMerged);
         Assert.NotEqual(seeded.Run.CurrentNodeId, reread.CurrentNodeId);
         Assert.Equal("Question", reread.HumanFeedbackReason);
+        engine.Verify(e => e.SignalNodeResultAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<NodeSignal>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Theory]

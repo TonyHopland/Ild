@@ -3,12 +3,6 @@ import { ApiError, RemoteProvider, RemoteProviderTypeOption } from "../../types"
 import { remoteProviderService } from "../../services/auth";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
 
-function generateWebhookSecret(): string {
-  const bytes = new Uint8Array(32);
-  globalThis.crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
 const sameType = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 interface ProviderDialogProps {
@@ -24,9 +18,6 @@ export default function ProviderDialog({ provider, onClose, onSaved }: ProviderD
   const [type, setType] = useState(provider?.type ?? "");
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? "");
   const [apiKey, setApiKey] = useState("");
-  const [webhookSecret, setWebhookSecret] = useState(() =>
-    provider ? "" : generateWebhookSecret(),
-  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,13 +65,9 @@ export default function ProviderDialog({ provider, onClose, onSaved }: ProviderD
         if (apiKey) {
           data.apiKey = apiKey;
         }
-        if (webhookSecret) {
-          data.webhookSecret = webhookSecret;
-        }
         await remoteProviderService.update(provider.id, data);
       } else {
         data.apiKey = apiKey;
-        data.webhookSecret = webhookSecret;
         await remoteProviderService.create(data);
       }
       await onSaved();
@@ -181,25 +168,6 @@ export default function ProviderDialog({ provider, onClose, onSaved }: ProviderD
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                 />
-              </div>
-            </div>
-            <div className="form-group">
-              <label htmlFor="rpWebhookSecret">Webhook Secret</label>
-              <div className="rp-secret-input-row">
-                <input
-                  id="rpWebhookSecret"
-                  type="password"
-                  placeholder={provider?.webhookSecret ? "(unchanged)" : ""}
-                  value={webhookSecret}
-                  onChange={(e) => setWebhookSecret(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-small"
-                  onClick={() => setWebhookSecret(generateWebhookSecret())}
-                >
-                  {provider ? "Regenerate" : "Generate"}
-                </button>
               </div>
             </div>
             {error && (

@@ -83,23 +83,6 @@ public class RemoteProviderService : IRemoteProvider
         }
     }
 
-    public async Task RegisterWebhookAsync(string repoUrl, string callbackUrl)
-    {
-        var resolved = await ResolveAsync(repoUrl);
-        if (resolved == null) return;
-        try { await resolved.Adapter.RegisterWebhookAsync(_http, resolved, callbackUrl); }
-        catch { }
-    }
-
-    public async Task UnregisterWebhookAsync(string repoUrl, string callbackUrl)
-    {
-        var resolved = await ResolveAsync(repoUrl);
-        if (resolved == null) return;
-
-        try { await resolved.Adapter.UnregisterWebhookAsync(_http, resolved, callbackUrl); }
-        catch { }
-    }
-
     public async Task<RemotePrStatus> GetPullRequestStatusAsync(string repoUrl, string prNumber)
     {
         var resolved = await ResolveAsync(repoUrl);

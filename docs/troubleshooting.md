@@ -60,10 +60,6 @@ ILD keeps the id it has on the board in `instance-id` in its data folder. Make s
 
 A claim ends when its ILD is not heard from for 15 minutes, so an item stays `Running` only while the ILD that claimed it answers. The card names it. An ILD that still has a live run for an item whose claim ended takes it back when it starts, or when it reaches the server again, also while the scheduler is paused. Check on that ILD whether the run is still going, and stop it there if not.
 
-**Webhook updates are not reaching ILD**
-
-The webhook routes take no ILD token: the git host proves itself with the provider's webhook secret alone, and a missing or mismatched secret is a 401. Set the same secret on the repository's own remote provider in ILD and in the git host's webhook settings (another provider's secret is answered, but updates nothing), and remove any `?access_token=` from the webhook URL.
-
 **Preview URLs are not reachable from the host**
 
 A preview's own port is not published: the browser reaches it through ILD's port, on a `wi-<workItemId>` host under `ILD_PREVIEW_PROXY_BASE`. ILD's log says why it answers 404, for most causes only at `Debug` level; see [Worktree preview proxy](deployment.md#worktree-preview-proxy).

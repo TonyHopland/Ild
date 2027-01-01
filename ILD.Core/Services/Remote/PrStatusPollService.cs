@@ -28,8 +28,7 @@ public interface IPrStatusPollService
 /// <c>on_comment</c> joins them from a different evidence base: not a state of
 /// the snapshot but the run's own delivery ledger, decided by
 /// <see cref="PrCommentDelivery"/>. This is the one place every throttle on it
-/// is applied, which is why the comment webhook only wakes this pass rather than
-/// firing an edge of its own.
+/// is applied.
 ///
 /// It is also the only place ILD merges a pull request whose Merge permission is Allow: once, on the first
 /// tick the pull request may be merged, ahead of every edge. See <see cref="TryAutoMergeAsync"/>. And it

@@ -154,7 +154,7 @@ public interface ILoopEngine
     Task<IEnumerable<Guid>> GetActiveRunIdsAsync();
 
     /// <summary>
-    /// Deliver the outcome of an externally-signalled node (PR webhook,
+    /// Deliver the outcome of an externally-signalled node (PR heartbeat,
     /// human-feedback API, scheduled timer, etc.) and re-enter the run loop.
     /// </summary>
     Task SignalNodeResultAsync(Guid runId, Guid runNodeId, NodeSignal signal);

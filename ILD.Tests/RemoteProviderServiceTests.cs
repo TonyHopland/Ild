@@ -1775,49 +1775,6 @@ public class RemoteProviderServiceTests
         Assert.Equal(AzureRepoUrl, RemotePrUrl.ExtractRepoUrl($"{AzureRepoUrl}/pullrequest/7"));
     }
 
-    [Fact]
-    public async Task RegisterWebhookAsync_azure_devops_subscribes_with_the_secret_as_the_basic_password()
-    {
-        using var db = new TestDb();
-        db.Context.RemoteProviders.Add(new RemoteProvider
-        {
-            Id = Guid.NewGuid(),
-            Name = "azure",
-            Type = "AzureDevOps",
-            Url = AzureOrganizationUrl,
-            ApiKey = "pat-token",
-            WebhookSecret = "hook-secret",
-        });
-        db.Context.SaveChanges();
-
-        var handler = new AzureHandler()
-            .On(u => u.EndsWith("/repositories/app?api-version=7.1", StringComparison.Ordinal),
-                "{\"id\":\"repo-guid\",\"project\":{\"id\":\"proj-guid\"}}")
-            .On(_ => true, "{}");
-
-        await CreateService(db, handler).RegisterWebhookAsync(AzureRepoUrl, "https://ild.example/api/v1/webhooks/azuredevops");
-
-        var subscriptions = handler.Calls.Where(c => c.Url.Contains("/_apis/hooks/subscriptions")).ToList();
-        Assert.Equal(3, subscriptions.Count);
-        Assert.All(subscriptions, s => Assert.Contains("\"basicAuthPassword\":\"hook-secret\"", s.Body));
-        Assert.All(subscriptions, s => Assert.Contains("repo-guid", s.Body));
-        Assert.Contains(subscriptions, s => s.Body.Contains("git.pullrequest.merged"));
-    }
-
-    [Fact]
-    public async Task RegisterWebhookAsync_azure_devops_registers_nothing_without_a_secret_to_verify_against()
-    {
-        // The Basic password is the whole verification; a subscription created
-        // without one could only ever deliver requests the controller rejects.
-        using var db = new TestDb();
-        AddAzureDevOps(db);
-
-        var handler = new AzureHandler().On(_ => true, "{}");
-        await CreateService(db, handler).RegisterWebhookAsync(AzureRepoUrl, "https://ild.example/api/v1/webhooks/azuredevops");
-
-        Assert.Empty(handler.Calls);
-    }
-
     [Theory]
     // Server, with a virtual directory in front of the collection.
     [InlineData(
@@ -1846,36 +1803,6 @@ public class RemoteProviderServiceTests
         Assert.Null(result.Error);
         Assert.Equal(expectedApiUrl, Assert.Single(handler.Calls).Url);
         Assert.Equal($"{repoUrl}/pullrequest/42", result.HtmlUrl);
-    }
-
-    [Fact]
-    public async Task RegisterWebhookAsync_azure_devops_server_subscribes_at_the_collection_root()
-    {
-        // Service hooks live above the project, which on Server is the
-        // collection — past any virtual directory the host serves it under.
-        using var db = new TestDb();
-        db.Context.RemoteProviders.Add(new RemoteProvider
-        {
-            Id = Guid.NewGuid(),
-            Name = "azure",
-            Type = "AzureDevOps",
-            Url = "https://tfs.contoso.com/tfs",
-            ApiKey = "pat-token",
-            WebhookSecret = "hook-secret",
-        });
-        db.Context.SaveChanges();
-
-        var handler = new AzureHandler()
-            .On(u => u.EndsWith("/repositories/app?api-version=7.1", StringComparison.Ordinal),
-                "{\"id\":\"repo-guid\",\"project\":{\"id\":\"proj-guid\"}}")
-            .On(_ => true, "{}");
-
-        await CreateService(db, handler).RegisterWebhookAsync(
-            "https://tfs.contoso.com/tfs/DefaultCollection/widgets/_git/app", "https://ild.example/hook");
-
-        Assert.All(
-            handler.Calls.Where(c => c.Url.Contains("/hooks/subscriptions")),
-            s => Assert.StartsWith("https://tfs.contoso.com/tfs/DefaultCollection/_apis/hooks/subscriptions", s.Url));
     }
 
     [Fact]

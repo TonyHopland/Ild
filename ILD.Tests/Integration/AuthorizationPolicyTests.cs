@@ -256,53 +256,16 @@ public class AuthorizationPolicyTests(SharedApiFactory factory) : IClassFixture<
         }
     }
 
-    /// <summary>
-    /// An Azure DevOps service hook proves itself with the Basic credential in its Authorization header,
-    /// which is the webhook secret and never an ILD token: a session in the query does not stand in for it.
-    /// </summary>
     [Fact]
-    public async Task An_azure_devops_webhook_is_let_in_by_the_secret_in_its_basic_credential_and_by_nothing_else()
+    public async Task A_proxys_basic_credential_beside_the_access_token_query_does_not_hide_the_token()
     {
-        const string webhookSecret = "azure-hook-secret";
-        using (var scope = factory.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ILD.Data.Entities.AppDbContext>();
-            db.RemoteProviders.Add(new ILD.Data.Entities.RemoteProvider
-            {
-                Id = Guid.NewGuid(),
-                Name = "azure",
-                Type = "AzureDevOps",
-                Url = "https://dev.azure.com/contoso",
-                WebhookSecret = webhookSecret,
-            });
-            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-        }
-
         var token = await factory.GetAdminTokenAsync();
         var client = factory.CreateClient();
-        System.Net.Http.Headers.AuthenticationHeaderValue Basic(string secret)
-            => new("Basic", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"ild:{secret}")));
-        var payload = """
-            {"eventType":"git.pullrequest.merged","resource":{"pullRequestId":7,"status":"completed",
-             "repository":{"id":"repo-guid","webUrl":"https://dev.azure.com/contoso/widgets/_git/app"}}}
-            """;
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "cHJveHk6c2VjcmV0");
 
-        HttpRequestMessage Hook(string url, string secret)
-        {
-            var request = new HttpRequestMessage(HttpMethod.Post, url)
-            {
-                Content = JsonContent.Create(JsonDocument.Parse(payload).RootElement),
-            };
-            request.Headers.Authorization = Basic(secret);
-            return request;
-        }
+        var response = await client.GetAsync($"/api/v1/auth/me?access_token={token}", TestContext.Current.CancellationToken);
 
-        var withSecret = await client.SendAsync(Hook("/api/v1/webhooks/azuredevops", webhookSecret), TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.OK, withSecret.StatusCode);
-
-        // An operator's session is no substitute for the secret.
-        var wrongSecret = await client.SendAsync(Hook($"/api/v1/webhooks/azuredevops?access_token={token}", "not-the-secret"), TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.Unauthorized, wrongSecret.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     /// <summary>

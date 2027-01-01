@@ -99,7 +99,7 @@ public abstract record NodeOutcome
     public sealed record Retrying(int Attempt, int MaxAttempts, string Error, TimeSpan Delay) : NodeOutcome;
 
     /// <summary>
-    /// Node is awaiting an external action (human response, webhook). The
+    /// Node is awaiting an external action (human response, pull request). The
     /// engine parks the run in <c>WaitingHuman</c> and the work item in
     /// <c>HumanFeedback</c>. When the signal arrives the engine re-enters
     /// the node and the node consumes <c>Run.ExternalActionResult</c>.

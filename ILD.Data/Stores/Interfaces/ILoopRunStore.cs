@@ -25,7 +25,6 @@ public interface ILoopRunStore
 
     /// <summary>Every session row of the run's agent terminals, those with nothing used included.</summary>
     Task<IReadOnlyList<AgentTerminalUsage>> GetAgentTerminalSessionsAsync(Guid runId);
-    Task<IReadOnlyList<LoopRun>> GetAllByPrUrlAsync(string prUrl);
 
     /// <summary>
     /// The most recent run whose isolated worktree is at <paramref name="worktreePath"/>.
@@ -405,7 +404,7 @@ public interface ILoopRunStore
 
     /// <summary>
     /// Marks the run's pull request merged (<c>IsPrMerged</c>, <c>UpdatedAt</c>) without
-    /// touching any other column, so a webhook holding a row loaded earlier cannot revert
+    /// touching any other column, so a caller holding a row loaded earlier cannot revert
     /// the engine's position.
     /// </summary>
     Task SetPrMergedAsync(Guid runId);

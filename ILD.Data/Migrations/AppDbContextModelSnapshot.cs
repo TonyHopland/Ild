@@ -1409,8 +1409,6 @@ namespace ILD.Data.Migrations
 
                     b.HasIndex("LoopTemplateVersionId");
 
-                    b.HasIndex("PrUrl");
-
                     b.HasIndex("Status");
 
                     b.HasIndex("WorkItemId");
@@ -1959,10 +1957,6 @@ namespace ILD.Data.Migrations
 
                     b.Property<string>("Url")
                         .IsRequired()
-                        .HasMaxLength(1024)
-                        .HasColumnType("character varying(1024)");
-
-                    b.Property<string>("WebhookSecret")
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
 

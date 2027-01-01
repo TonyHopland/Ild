@@ -137,7 +137,7 @@ public class GracefulShutdownDrainTests
     [Fact]
     public async Task Nothing_launches_once_the_host_is_stopping()
     {
-        // A claim, resume or webhook landing mid-shutdown would otherwise spawn a
+        // A claim, resume or heartbeat landing mid-shutdown would otherwise spawn a
         // driver the drain has already walked past — one nothing parks and
         // nothing waits for.
         var stopping = new ShutdownState();

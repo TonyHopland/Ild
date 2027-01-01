@@ -8,7 +8,7 @@ namespace ILD.Core.Services.Implementations.Executors;
 /// <summary>
 /// Pure I/O human-feedback node: renders the prompt, then either parks
 /// the run (first entry, no external action result) or routes based on
-/// the captured response (re-entry after webhook/API signal).
+/// the captured response (re-entry after an API signal).
 /// </summary>
 public sealed class HumanNodeExecutor : INodeExecutor
 {

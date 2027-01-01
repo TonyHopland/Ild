@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ILD.Core.Services.Interfaces;
@@ -15,11 +14,10 @@ namespace ILD.Core.Services.Implementations.RemoteProviders;
 /// <c>{org}.visualstudio.com</c>) and self-hosted Azure DevOps Server, which is
 /// served by whatever host the provider is configured with. Shares only the
 /// scaffolding of <see cref="RemoteGitProviderAdapterBase"/> — every REST call,
-/// the auth scheme and the webhook check are its own, because Azure DevOps is
-/// not Gitea-shaped: repositories live under an organisation (a collection, on
-/// Server) *and* a project, the API is versioned per request, PR conversation is
-/// threads rather than issue comments, and its service hooks carry no signature
-/// at all.
+/// and the auth scheme are its own, because Azure DevOps is not Gitea-shaped:
+/// repositories live under an organisation (a collection, on Server) *and* a
+/// project, the API is versioned per request, and PR conversation is threads
+/// rather than issue comments.
 /// </summary>
 public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProviderAdapterBase
 {
@@ -48,24 +46,8 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
     /// </summary>
     private const string BuildPolicyTypeId = "0609b952-1397-4640-95ec-e00a01b2c241";
 
-    /// <summary>
-    /// The username half of the Basic credential a service hook is registered
-    /// with. Azure DevOps has no per-subscription identity, so only the password
-    /// half is a secret and only it is verified.
-    /// </summary>
-    private const string WebhookBasicAuthUsername = "ild";
-
-    private static readonly string[] SubscribedEventTypes =
-    {
-        "git.pullrequest.merged",
-        "git.pullrequest.updated",
-        "ms.vss-code.git-pullrequest-comment-event",
-    };
-
     public override string ProviderType => "AzureDevOps";
     public override int? MaxPullRequestDescriptionLength => 4000;
-    public override string WebhookRouteSegment => "azuredevops";
-    protected override string SignatureHeaderName => "Authorization";
 
     /// <summary>
     /// The configured host and nothing else, as Forgejo and GitHub Enterprise
@@ -657,45 +639,6 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
         return await read(stream);
     }
 
-    public override async Task RegisterWebhookAsync(HttpClient http, ResolvedRemoteRepository repo, string callbackUrl)
-    {
-        // The Basic password IS the verification, so a subscription registered
-        // without a secret is one whose deliveries can never be admitted.
-        if (string.IsNullOrEmpty(repo.Provider.WebhookSecret))
-            return;
-
-        ApplyHeaders(http, repo.Provider);
-
-        // Service-hook subscriptions are keyed by the repository's and project's
-        // ids, not their names, and are created at organisation scope.
-        var git = await GetObjectAsync(http, Versioned(GitApi(repo)));
-        var repositoryId = ReadString(git, "id");
-        var projectId = ReadString(Child(git, "project"), "id");
-        if (repositoryId is null || projectId is null)
-            return;
-
-        foreach (var eventType in SubscribedEventTypes)
-        {
-            using var response = await http.PostAsJsonAsync(
-                Versioned($"{OrganizationApi(repo)}/_apis/hooks/subscriptions"),
-                new
-                {
-                    publisherId = "tfs",
-                    eventType,
-                    resourceVersion = "1.0",
-                    consumerId = "webHooks",
-                    consumerActionId = "httpRequest",
-                    publisherInputs = new { projectId, repository = repositoryId },
-                    consumerInputs = new
-                    {
-                        url = callbackUrl,
-                        basicAuthUsername = WebhookBasicAuthUsername,
-                        basicAuthPassword = repo.Provider.WebhookSecret,
-                    },
-                });
-        }
-    }
-
     public override async Task<bool> DeleteBranchAsync(HttpClient http, ResolvedRemoteRepository repo, string branchName)
     {
         ApplyHeaders(http, repo.Provider);
@@ -716,85 +659,6 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
             Versioned($"{GitApi(repo)}/refs"),
             new[] { new { name = refName, oldObjectId = objectId, newObjectId = DeletedObjectId } });
         return resp.IsSuccessStatusCode;
-    }
-
-    /// <summary>
-    /// Azure DevOps service hooks carry no signature of any kind; a subscription
-    /// authenticates itself with the Basic credential it was registered with, so
-    /// that credential's password half <b>is</b> the webhook secret. Absent
-    /// header, non-Basic header, undecodable credential or unset secret all fail
-    /// closed, and the comparison is fixed-time exactly as the HMAC path is.
-    /// </summary>
-    public override bool VerifyWebhookSignature(string body, IReadOnlyDictionary<string, string> headers, string secret)
-    {
-        if (string.IsNullOrEmpty(secret))
-            return false;
-
-        var header = GetHeader(headers, SignatureHeaderName);
-        if (header is null || !header.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        string credential;
-        try
-        {
-            credential = Encoding.UTF8.GetString(Convert.FromBase64String(header["Basic ".Length..].Trim()));
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
-
-        var separator = credential.IndexOf(':');
-        if (separator < 0)
-            return false;
-
-        return CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(credential[(separator + 1)..]),
-            Encoding.UTF8.GetBytes(secret));
-    }
-
-    public override WebhookPayload? ParseWebhookPayload(string body, IReadOnlyDictionary<string, string> headers)
-    {
-        using var doc = JsonDocument.Parse(body);
-        var root = doc.RootElement;
-        var eventType = ReadString(root, "eventType") ?? string.Empty;
-        var resource = Child(root, "resource");
-        if (resource is null)
-            return null;
-
-        // The comment event nests the pull request; the lifecycle events are the
-        // pull request.
-        var isComment = eventType.Contains("pullrequest-comment", StringComparison.OrdinalIgnoreCase);
-        var pr = isComment ? Child(resource.Value, "pullRequest") : resource;
-        if (pr is null)
-            return null;
-
-        var repositoryId = ReadString(Child(pr.Value, "repository"), "id")
-            ?? ReadString(Child(pr.Value, "repository"), "name")
-            ?? "unknown";
-        var prNumber = ReadScalar(pr.Value, "pullRequestId");
-        var prUrl = WebUrlFromPayload(pr.Value, prNumber);
-
-        if (isComment)
-        {
-            var content = ReadString(Child(resource.Value, "comment"), "content");
-            return string.IsNullOrWhiteSpace(content)
-                ? null
-                : new WebhookPayload("pull_request.comment", repositoryId, prNumber, prUrl, content, null);
-        }
-
-        var status = (ReadString(pr.Value, "status") ?? string.Empty).ToLowerInvariant();
-        if (status == "completed")
-            return new WebhookPayload("pull_request.merged", repositoryId, prNumber, prUrl, null, "merged");
-        if (status == "abandoned")
-            return new WebhookPayload("pull_request.rejected", repositoryId, prNumber, prUrl, null, "closed");
-
-        // An open PR only reaches an edge through a reviewer having voted it
-        // down; every other update is a refresh the poller already covers.
-        var (_, changesRequested, _) = ReadReviewers(pr.Value);
-        return changesRequested
-            ? new WebhookPayload("pull_request.rejected", repositoryId, prNumber, prUrl, null, "changes_requested")
-            : null;
     }
 
     /// <summary>
@@ -863,10 +727,6 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
     private static string PrApi(ResolvedRemoteRepository repo, string prNumber)
         => $"{GitApi(repo)}/pullrequests/{Uri.EscapeDataString(prNumber)}";
 
-    /// <summary>The organisation (or, on a legacy collection URL, the collection) root above the project.</summary>
-    private static string OrganizationApi(ResolvedRemoteRepository repo)
-        => repo.ApiBase[..repo.ApiBase.LastIndexOf('/')];
-
     private static string WebUrl(ResolvedRemoteRepository repo, string prNumber)
         => $"{repo.ApiBase}/_git/{Uri.EscapeDataString(repo.Repo)}/pullrequest/{prNumber}";
 
@@ -875,15 +735,6 @@ public sealed partial class AzureDevOpsRemoteGitProviderAdapter : RemoteGitProvi
 
     private static string RefName(string branch)
         => branch.StartsWith("refs/", StringComparison.Ordinal) ? branch : $"refs/heads/{branch}";
-
-    private static string? WebUrlFromPayload(JsonElement pr, string? prNumber)
-    {
-        var repoWebUrl = ReadString(Child(pr, "repository"), "webUrl");
-        if (repoWebUrl is not null && prNumber is not null)
-            return $"{repoWebUrl.TrimEnd('/')}/pullrequest/{prNumber}";
-
-        return ReadString(Child(Child(pr, "_links"), "web"), "href") ?? ReadString(pr, "url");
-    }
 
     /// <summary>
     /// A reviewer's stance is their vote: Azure DevOps scores approval positive

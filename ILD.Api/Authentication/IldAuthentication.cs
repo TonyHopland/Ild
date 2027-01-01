@@ -12,8 +12,7 @@ namespace ILD.Api.Authentication;
 /// per-launch token ILD issues to each run and chat it starts (see <see cref="ILD.Core.Services.Interfaces.IAgentTokenService"/>),
 /// and the <c>external-agent</c>, an AI session outside ILD presenting the token of a temporary
 /// grant the operator created (see <see cref="ILD.Core.Services.Interfaces.IExternalAgentGrantService"/>).
-/// "Agent or user" is any caller ILD itself launched or the operator; an external agent is admitted
-/// only by <see cref="AgentSurfacePolicy"/>.
+/// An external agent is admitted only by <see cref="AgentSurfacePolicy"/>.
 ///
 /// The fallback policy is the point of the whole arrangement: an endpoint that
 /// says nothing about authorization is user-only. A coding agent that finds an
@@ -38,13 +37,6 @@ public static class IldAuthentication
 
     /// <summary>The claim carrying the id of the sign-in session a <c>user</c> principal presented.</summary>
     public const string UserSessionIdClaim = "ild:user-session-id";
-
-    /// <summary>
-    /// Any authenticated caller, agent included. The opt-out from the user-only
-    /// fallback: the agent API surface, plus the webhook routes whose external
-    /// callers present an operator-configured token of either kind.
-    /// </summary>
-    public const string AgentOrUserPolicy = "AgentOrUser";
 
     /// <summary>
     /// What the agent API (<c>/api/v1/agent/*</c>) and the MCP endpoint admit: the user, ILD's own agents
@@ -79,10 +71,6 @@ public static class IldAuthentication
         services.AddAuthorizationBuilder()
             .SetFallbackPolicy(userOnly)
             .AddPolicy(UserOnlyPolicy, userOnly)
-            .AddPolicy(AgentOrUserPolicy, policy => policy
-                .AddAuthenticationSchemes(Scheme)
-                .RequireAuthenticatedUser()
-                .RequireRole(AgentRole, UserRole))
             .AddPolicy(AgentSurfacePolicy, policy => policy
                 .AddAuthenticationSchemes(Scheme)
                 .RequireAuthenticatedUser()

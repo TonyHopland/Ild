@@ -23,9 +23,6 @@ public class RemoteProvider : IHasUpdatedAt
     [MaxLength(1024)]
     public string? ApiKey { get; set; }
 
-    [MaxLength(512)]
-    public string? WebhookSecret { get; set; }
-
     public bool IsDefault { get; set; }
 
     public DateTime CreatedAt { get; set; }

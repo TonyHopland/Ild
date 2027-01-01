@@ -26,11 +26,6 @@ public static class PrAuthor
     /// <summary>A comment is a person's when a person wrote it: not ILD, whatever the account, and not a bot.</summary>
     public static bool IsPerson(RemotePrReviewItem item) => !PrCommentMarker.WasPostedByIld(item) && IsPerson(item.Author);
 
-    /// <summary>Whether the snapshot holds a review requesting changes written after <paramref name="alreadyCounted"/>, by anyone.</summary>
-    public static bool HasChangesRequestedAfter(RemotePrSnapshot snapshot, DateTime? alreadyCounted)
-        => snapshot.Conversation.Any(e => e.Kind == "review" && string.Equals(e.State, "CHANGES_REQUESTED", StringComparison.Ordinal)
-            && (alreadyCounted is null || e.CreatedAt.ToUniversalTime() > alreadyCounted.Value.ToUniversalTime()));
-
     /// <summary>
     /// When the newest review that requested changes was written, in UTC, if a person wrote it (bot reviews are
     /// ignored) and it is newer than <paramref name="alreadyCounted"/>, the time of the newest review that already

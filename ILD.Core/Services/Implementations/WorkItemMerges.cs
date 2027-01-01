@@ -185,7 +185,7 @@ internal sealed class WorkItemMerges
         }
 
         // The history entry goes in first, ahead of the snapshot read, the branch and the edge: the WorkItem Server keeps
-        // whoever reports a merge first, and the forge's merge webhook (recorded as "pr webhook") races this call. What is
+        // whoever reports a merge first, and the heartbeat (recorded as "pr merge") races this call. What is
         // left is the instant between the forge's answer and this write, which is accepted: it is a single call, where the
         // work after it takes seconds.
         if (merged)

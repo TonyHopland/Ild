@@ -21,7 +21,7 @@ The **Settings** page has one section per subject. These sections are documented
 
 **Settings → Repositories** lists remote providers (GitHub, Forgejo or Azure DevOps) and the repositories under each.
 
-1. **+ New provider**: give it a name, type, base URL and API key. The webhook secret is for the provider's webhooks. **Test** checks the connection.
+1. **+ New provider**: give it a name, type, base URL and API key. **Test** checks the connection.
 2. **+ Add repository** under the provider: name, clone URL and default branch.
 
 A repository's form also sets:
