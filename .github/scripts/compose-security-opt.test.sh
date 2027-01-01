@@ -284,8 +284,8 @@ model="$compose_file"
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
   resolved="$(mktmp)"
   compose_err="$(mktmp)"
-  # Dummies for the `${VAR:?...}` fail-if-unset variables and the bare
-  # `${ILD_PASSWORD}`; their values are irrelevant to what is asserted, they
+  # Dummies for the `${VAR:?...}` fail-if-unset variables and any bare
+  # `${VAR}`; their values are irrelevant to what is asserted, they
   # only have to let interpolation complete. stderr is kept out of $resolved so
   # a future compose warning is reported rather than parsed as part of the model.
   #

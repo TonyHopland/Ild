@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Interfaces;
+using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Security;
 using ILD.Data.Stores.Interfaces;
@@ -319,6 +320,67 @@ public class AuthServiceTests
         Assert.Empty(await svc.GetSessionsAsync(token));
         Assert.False(await svc.RevokeSessionAsync(token, Guid.NewGuid()));
         Assert.Equal(0, await svc.RevokeOtherSessionsAsync(token));
+    }
+
+    private const string NewPassword = "a-much-longer-password";
+
+    [Theory]
+    [InlineData("nope", NewPassword, ChangePasswordResult.WrongCurrentPassword)]
+    [InlineData("secret", "elevenchars", ChangePasswordResult.TooShort)]
+    [InlineData("twelve-chars", "twelve-chars", ChangePasswordResult.SameAsCurrent)]
+    public async Task ChangePassword_refuses_and_keeps_the_old_password(string current, string next, ChangePasswordResult expected)
+    {
+        using var db = new TestDb();
+        var password = expected == ChangePasswordResult.SameAsCurrent ? current : "secret";
+        var svc = Make(db, password);
+        var token = (await svc.LoginAsync("admin", password)).SessionToken!;
+
+        Assert.Equal(expected, await svc.ChangePasswordAsync(token, current, next));
+
+        Assert.True((await svc.LoginAsync("admin", password)).Success);
+    }
+
+    [Fact]
+    public async Task ChangePassword_replaces_the_password_and_signs_out_only_the_other_sessions()
+    {
+        using var db = new TestDb();
+        var svc = Make(db);
+        var phone = await LoginAsync(svc);
+        var desktop = await LoginAsync(svc);
+
+        Assert.Equal(ChangePasswordResult.Changed, await svc.ChangePasswordAsync(phone, "secret", NewPassword));
+
+        Assert.NotNull(await svc.AuthenticateSessionAsync(phone));
+        Assert.Null(await svc.AuthenticateSessionAsync(desktop));
+        Assert.False((await svc.LoginAsync("admin", "secret")).Success);
+        Assert.True((await svc.LoginAsync("admin", NewPassword)).Success);
+    }
+
+    [Fact]
+    public async Task The_environment_password_flag_follows_the_password_typed_until_it_is_changed()
+    {
+        using var db = new TestDb();
+        var svc = Make(db);
+        var token = await LoginAsync(svc);
+        Assert.True((await svc.AuthenticateSessionAsync(token))!.UsesEnvironmentPassword);
+        // The variable removed and the server restarted.
+        Assert.False((await Make(db, password: "").AuthenticateSessionAsync(token))!.UsesEnvironmentPassword);
+
+        await svc.ChangePasswordAsync(token, "secret", NewPassword);
+
+        Assert.False((await svc.AuthenticateSessionAsync(token))!.UsesEnvironmentPassword);
+        Assert.False((await svc.LoginAsync("admin", NewPassword)).UsesEnvironmentPassword);
+    }
+
+    [Fact]
+    public async Task A_blank_environment_password_is_never_flagged()
+    {
+        using var db = new TestDb();
+
+        var result = await Make(db, password: "  ").LoginAsync("admin", "  ");
+
+        Assert.True(result.Success);
+        Assert.False(result.UsesEnvironmentPassword);
     }
 
     /// <summary>

@@ -5,5 +5,6 @@ public record AuthResult(
     string? SessionToken,
     string? Username,
     string? ErrorMessage,
-    DateTime? ExpiresAt = null
+    DateTime? ExpiresAt = null,
+    bool UsesEnvironmentPassword = false
 );

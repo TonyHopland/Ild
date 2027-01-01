@@ -39,4 +39,9 @@ public interface IAuthService
     /// except the calling one. Returns how many were revoked.
     /// </summary>
     Task<int> RevokeOtherSessionsAsync(string sessionToken);
+
+    /// <summary>
+    /// Replaces the password of the user the session belongs to. A change signs the user's other sessions out and keeps the calling one.
+    /// </summary>
+    Task<ChangePasswordResult> ChangePasswordAsync(string sessionToken, string currentPassword, string newPassword);
 }

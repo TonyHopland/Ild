@@ -99,6 +99,7 @@ interface BackendLoginResponse {
   username: string;
   /** Absent when the absolute-expiry setting is disabled. */
   expiresAt?: string | null;
+  usesEnvironmentPassword: boolean;
 }
 
 function pageQuery(opts?: { skip?: number; take?: number }): string {
@@ -164,6 +165,8 @@ function notifyTokenListeners(token: string | null) {
   });
 }
 
+export const ENV_PASSWORD_WARNING_DISMISSED_KEY = "env_password_warning_dismissed";
+
 export const authService = {
   login: async (username: string, password: string): Promise<{ user: User; token: string }> => {
     const response = await api.post<BackendLoginResponse>("/auth/login", {
@@ -179,6 +182,7 @@ export const authService = {
         id: response.username,
         username: response.username,
         createdAt: new Date().toISOString(),
+        usesEnvironmentPassword: response.usesEnvironmentPassword,
       },
     };
   },
@@ -215,6 +219,8 @@ export const authService = {
   },
 
   setAuth: (user: User, token: string): void => {
+    // A new sign-in shows the warning again, also in a tab that dismissed it before signing out.
+    sessionStorage.removeItem(ENV_PASSWORD_WARNING_DISMISSED_KEY);
     localStorage.setItem("auth_token", token);
     localStorage.setItem("auth_user", JSON.stringify(user));
     notifyTokenListeners(token);
@@ -243,6 +249,11 @@ export const authService = {
     return () => {
       signingOutListeners.delete(stop);
     };
+  },
+
+  /** Changes the password and signs the user's other sessions out. */
+  changePassword: async (currentPassword: string, newPassword: string): Promise<void> => {
+    await api.post("/auth/change-password", { currentPassword, newPassword });
   },
 
   /** Every device currently signed in as this user, most recently active first. */

@@ -76,7 +76,7 @@ services:
       - "8080:8080"
     environment:
       - ILD_USERNAME=${ILD_USERNAME:-admin}
-      - ILD_PASSWORD=${ILD_PASSWORD}
+      - ILD_INITIAL_PASSWORD=${ILD_INITIAL_PASSWORD:-}
       - ILD_DATA_PATH=/data
       - ILD_WORKTREES_PATH=/worktrees
       - "ILD_DB_CONNECTION_STRING=Host=postgres;Port=5432;Database=IldCore;Username=ild_core;Password=${ILD_DB_PASSWORD:?Set ILD_DB_PASSWORD in your .env (generate one with: openssl rand -hex 32)}"
@@ -107,9 +107,9 @@ services:
       # `:-` an explicit empty value would be overridden by the default and there
       # would be no way to disable it without editing this file.
       - ILD_PREVIEW_PROXY_BASE=${ILD_PREVIEW_PROXY_BASE-http://ild.localhost:8080}
-      - ILD_WORKITEM_SERVER_URL=${ILD_WORKITEM_SERVER_URL:-http://workitem-server:8081}
+      - ILD_INITIAL_WORKITEM_SERVER_URL=${ILD_INITIAL_WORKITEM_SERVER_URL:-http://workitem-server:8081}
       # Unset, ILD seeds itself with the first of the server's keys.
-      - ILD_WORKITEM_SERVER_API_KEY=${ILD_WORKITEM_SERVER_API_KEY:-}
+      - ILD_INITIAL_WORKITEM_SERVER_API_KEY=${ILD_INITIAL_WORKITEM_SERVER_API_KEY:-}
       - "WORKITEM_API_KEYS=${WORKITEM_API_KEYS:?Set WORKITEM_API_KEYS in your .env (generate one with: openssl rand -hex 32)}"
       # Attachment sizes, in whole MB. The same values reach workitem-server
       # above, which enforces them again on its own. See docs/configuration.md.

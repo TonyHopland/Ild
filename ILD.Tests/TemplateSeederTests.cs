@@ -19,8 +19,8 @@ public class TemplateSeederTests
         using var db = new TestDb();
         var environment = new TestProcessEnvironment
         {
-            { "ILD_WORKITEM_SERVER_URL", "http://workitems.example" },
-            { "ILD_WORKITEM_SERVER_API_KEY", explicitKey },
+            { "ILD_INITIAL_WORKITEM_SERVER_URL", "http://workitems.example" },
+            { "ILD_INITIAL_WORKITEM_SERVER_API_KEY", explicitKey },
             { "WORKITEM_API_KEYS", " first-key, second-key" },
         };
 

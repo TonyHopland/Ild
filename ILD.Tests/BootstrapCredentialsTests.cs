@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ILD.Tests;
 
 /// <summary>
-/// The bootstrap admin comes from <c>ILD_USERNAME</c> and <c>ILD_PASSWORD</c>, read
+/// The bootstrap admin comes from <c>ILD_USERNAME</c> and <c>ILD_INITIAL_PASSWORD</c>, read
 /// through a reader a test supplies rather than the process environment. Driven
 /// through <see cref="AuthService.LoginAsync"/>, because what the rules decide is
 /// who can sign in first.
@@ -29,7 +29,7 @@ public class BootstrapCredentialsTests
         string? username, string password, string expectedUsername, string expectedPassword)
     {
         using var db = new TestDb();
-        var svc = Make(db, new() { ["ILD_USERNAME"] = username, ["ILD_PASSWORD"] = password });
+        var svc = Make(db, new() { ["ILD_USERNAME"] = username, ["ILD_INITIAL_PASSWORD"] = password });
 
         var result = await svc.LoginAsync(expectedUsername, expectedPassword);
 
@@ -41,7 +41,7 @@ public class BootstrapCredentialsTests
     public async Task A_configured_username_stops_admin_from_bootstrapping()
     {
         using var db = new TestDb();
-        var svc = Make(db, new() { ["ILD_USERNAME"] = "tony", ["ILD_PASSWORD"] = "secret" });
+        var svc = Make(db, new() { ["ILD_USERNAME"] = "tony", ["ILD_INITIAL_PASSWORD"] = "secret" });
 
         Assert.False((await svc.LoginAsync("admin", "secret")).Success);
         Assert.True((await svc.LoginAsync("tony", "secret")).Success);
@@ -51,7 +51,7 @@ public class BootstrapCredentialsTests
     public async Task The_password_is_not_trimmed()
     {
         using var db = new TestDb();
-        var svc = Make(db, new() { ["ILD_PASSWORD"] = " spaced " });
+        var svc = Make(db, new() { ["ILD_INITIAL_PASSWORD"] = " spaced " });
 
         Assert.False((await svc.LoginAsync("admin", "spaced")).Success);
     }
@@ -62,7 +62,7 @@ public class BootstrapCredentialsTests
     public async Task Without_a_password_there_is_no_bootstrap_user(string? password)
     {
         using var db = new TestDb();
-        var svc = Make(db, new() { ["ILD_USERNAME"] = "tony", ["ILD_PASSWORD"] = password });
+        var svc = Make(db, new() { ["ILD_USERNAME"] = "tony", ["ILD_INITIAL_PASSWORD"] = password });
 
         Assert.False((await svc.LoginAsync("tony", password ?? "")).Success);
         Assert.False((await svc.LoginAsync("admin", password ?? "")).Success);

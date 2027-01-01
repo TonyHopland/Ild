@@ -27,11 +27,11 @@ cp .env.example .env
 docker compose up -d --build    # or: podman compose up -d --build
 ```
 
-Compose refuses to start until `.env` supplies the five secrets it treats as required: `WORKITEM_API_KEYS`, `ILD_SESSION_TOKEN_PEPPER`, and the three database passwords. Generate each with `openssl rand -hex 32`. Set `ILD_PASSWORD` as well — compose does not enforce that one, but without it the first login has no account to create. `ILD_SECRET_KEY` is optional but strongly recommended: without it, provider API keys and repository `.env` files are stored in the database in plain text.
+Compose refuses to start until `.env` supplies the five secrets it treats as required: `WORKITEM_API_KEYS`, `ILD_SESSION_TOKEN_PEPPER`, and the three database passwords. Generate each with `openssl rand -hex 32`. Set `ILD_INITIAL_PASSWORD` as well — compose does not enforce that one, but without it the first login has no account to create. `ILD_SECRET_KEY` is optional but strongly recommended: without it, provider API keys and repository `.env` files are stored in the database in plain text.
 
 It also needs `ILD_CONTAINER_SOCKET_HOST`, the path of your Docker or Podman socket on the machine the engine runs on; `.env.example` leaves it empty and lists the usual paths in a comment (rootless Podman is the recommended engine). A socket of the host's `root` group, as rootful Podman on Linux has, also needs `ILD_CONTAINER_SOCKET_GRANT=1` (the socket goes to the gid `ILD_CONTAINER_SOCKET_GID`, default 10099), which makes ILD root-equivalent on that host. See [Which socket](docs/deployment.md#which-socket).
 
-This starts `postgres` (compose network only), `workitem-server` (8081), and `ild` (8080), and builds the runner image agents run in. Keep ILD on port 8080 outside its container too. Open <http://localhost:8080> and log in with `admin` (or your `ILD_USERNAME`) and the `ILD_PASSWORD` you supplied.
+This starts `postgres` (compose network only), `workitem-server` (8081), and `ild` (8080), and builds the runner image agents run in. Keep ILD on port 8080 outside its container too. Open <http://localhost:8080> and log in with `admin` (or your `ILD_USERNAME`) and the `ILD_INITIAL_PASSWORD` you supplied. That value is used at the first sign-in only: change the password in Settings → User, and ILD warns you until you do.
 
 See [docs/deployment.md](docs/deployment.md) for volumes, bind mounts, and first-startup behavior, and [docs/development.md](docs/development.md) to run from source.
 

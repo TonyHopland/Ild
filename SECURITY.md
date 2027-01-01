@@ -23,8 +23,10 @@ security fixes. Pin to a commit you have reviewed for production-like use.
 ILD is designed to be **self-hosted by a trusted operator**, typically as a single-admin
 instance. Understanding the trust boundaries matters when deploying it:
 
-- **Authentication** is a single bootstrap user (`ILD_USERNAME` / `ILD_PASSWORD`). The
-  password is stored hashed with PBKDF2-SHA256 (salted, 100k iterations); session tokens
+- **Authentication** is a single bootstrap user (`ILD_USERNAME` / `ILD_INITIAL_PASSWORD`, the
+  latter used only to create the user). The password can be changed in the app, which signs
+  out the other sessions, and the app warns while it still equals `ILD_INITIAL_PASSWORD`.
+  It is stored hashed with PBKDF2-SHA256 (salted, 100k iterations); session tokens
   are cryptographically random and are stored only as a hash. **When
   `ILD_SESSION_TOKEN_PEPPER` is set** — which the compose stack requires — that hash is
   an HMAC-SHA256 keyed on it, so a session row cannot be forged by anything that can
@@ -66,7 +68,8 @@ instance. Understanding the trust boundaries matters when deploying it:
 
 ## Hardening checklist for deployments
 
-- Set a strong `ILD_PASSWORD` and `WORKITEM_API_KEYS`.
+- Set a strong `ILD_INITIAL_PASSWORD` and `WORKITEM_API_KEYS`, and change the password in the
+  app after the first sign-in.
 - Set `ILD_SECRET_KEY` to enable encryption at rest, and back the key up.
 - Set `ILD_SESSION_TOKEN_PEPPER`, and generate the three database passwords
   (`POSTGRES_PASSWORD`, `ILD_DB_PASSWORD`, `WORKITEM_DB_PASSWORD`) per deployment. The

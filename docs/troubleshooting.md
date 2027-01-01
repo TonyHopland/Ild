@@ -2,7 +2,17 @@
 
 **Login returns 401 even with the configured password**
 
-`ILD_PASSWORD` is only used when the bootstrap user is first created. After that, auth uses the stored PBKDF2 hash and a persisted session token. Changing `ILD_PASSWORD` after the user exists has no effect.
+`ILD_INITIAL_PASSWORD` is only used when the bootstrap user is first created. After that, sign-in uses the stored hash, and changing the variable has no effect. Change the password in **Settings → User**. A new `ILD_USERNAME` creates a second account at its first sign-in, and the old one keeps working.
+
+**I forgot the password**
+
+Delete the user's row, then sign in with the environment values, which creates it again. This also deletes that user's signed-in devices and preferences. Set `ILD_INITIAL_PASSWORD` in `.env` first and apply it with `docker compose up -d`. Then, with your own user name in place of `admin`:
+
+```bash
+docker compose exec postgres psql -U postgres -d IldCore -c "DELETE FROM \"Users\" WHERE \"Username\" = 'admin';"
+```
+
+Change the password in **Settings → User** once you are in.
 
 **The poller is not claiming work**
 

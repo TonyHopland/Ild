@@ -38,6 +38,9 @@ public static class IldAuthentication
     /// <summary>The claim carrying the id of the sign-in session a <c>user</c> principal presented.</summary>
     public const string UserSessionIdClaim = "ild:user-session-id";
 
+    /// <summary>Present on a <c>user</c> principal whose password is still the one in the environment.</summary>
+    public const string UsesEnvironmentPasswordClaim = "ild:uses-environment-password";
+
     /// <summary>
     /// What the agent API (<c>/api/v1/agent/*</c>) and the MCP endpoint admit: the user, ILD's own agents
     /// and external-agent grants. The only policy that admits <see cref="ExternalAgentRole"/>.

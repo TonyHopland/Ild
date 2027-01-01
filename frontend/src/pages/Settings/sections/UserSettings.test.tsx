@@ -18,7 +18,10 @@ afterEach(() => {
   localStorage.clear();
 });
 
+const refreshUser = vi.fn(async () => {});
+
 beforeEach(() => {
+  refreshUser.mockClear();
   localStorage.clear();
   vi.spyOn(useAuthHook, "useAuth").mockReturnValue({
     user: { id: "1", username: "testuser", createdAt: "2025-01-01" },
@@ -27,6 +30,7 @@ beforeEach(() => {
     isLoading: false,
     login: vi.fn(),
     logout: vi.fn(),
+    refreshUser,
   } as any);
 });
 
@@ -211,6 +215,47 @@ describe("User settings signed-in devices", () => {
 
     await screen.findByText(/must be an integer between 0/i);
     expect(put).not.toHaveBeenCalled();
+  });
+});
+
+describe("User settings change password", () => {
+  const type = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const submit = (confirm = "a-much-longer-password") => {
+    type("Current password", "the-old-password");
+    type("New password", "a-much-longer-password");
+    type("Confirm new password", confirm);
+    fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+  };
+
+  test("sends nothing while the two new passwords differ", () => {
+    vi.spyOn(authServices.authService, "getSessions").mockResolvedValue([]);
+    const change = vi.spyOn(authServices.authService, "changePassword");
+    render(<UserSettings />);
+
+    submit("a-much-longer-passwort");
+
+    expect(screen.getByRole("alert").textContent).toBe("The new passwords do not match.");
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  test("shows the API's refusal, then confirms a change and reloads the sessions", async () => {
+    const getSessions = vi.spyOn(authServices.authService, "getSessions").mockResolvedValue([]);
+    const change = vi
+      .spyOn(authServices.authService, "changePassword")
+      .mockRejectedValueOnce({ status: 400, message: "The current password is wrong." })
+      .mockResolvedValue(undefined);
+    render(<UserSettings />);
+
+    submit();
+    expect((await screen.findByRole("alert")).textContent).toBe("The current password is wrong.");
+
+    submit();
+    expect(await screen.findByText(/Your other sessions were signed out/)).toBeTruthy();
+    expect(change).toHaveBeenLastCalledWith("the-old-password", "a-much-longer-password");
+    expect(refreshUser).toHaveBeenCalledOnce();
+    expect(getSessions).toHaveBeenCalledTimes(2);
+    expect((screen.getByLabelText("Current password") as HTMLInputElement).value).toBe("");
   });
 });
 
