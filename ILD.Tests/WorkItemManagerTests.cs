@@ -1693,7 +1693,7 @@ public class WorkItemManagerTests
         client.Setup(c => c.GetAsync(It.IsAny<WorkItemServerOptions>(), id, It.IsAny<CancellationToken>()))
             .Returns((WorkItemServerOptions o, string i, CancellationToken ct) => db.ServerClient.GetAsync(o, i, ct));
         client.Setup(c => c.DeleteAsync(It.IsAny<WorkItemServerOptions>(), id, It.IsAny<WorkItemActor>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("500"));
+            .ThrowsAsync(new HttpRequestException("500", null, System.Net.HttpStatusCode.InternalServerError));
         var mgr = new WorkItemManagerBuilder(db) { Server = client.Object }.Build();
 
         await Assert.ThrowsAsync<HttpRequestException>(() => mgr.DeleteAsync(TestActors.Human, id));

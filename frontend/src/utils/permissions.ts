@@ -54,7 +54,7 @@ export const PERMISSIONS: readonly PermissionInfo[] = [
     key: "createWorkItems",
     label: "Create follow-up work items",
     means: {
-      ask: "Each follow-up item the run creates, and each edit of one it created, is a request a person decides. The run does not wait.",
+      ask: "Each follow-up item the run creates, and each edit or delete of one it created, is a request a person decides. The run does not wait.",
       allow: "The run creates work items in the Backlog and edits the ones it created.",
     },
   },

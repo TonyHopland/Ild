@@ -68,7 +68,7 @@ internal sealed class WorkItemReader
     {
         if (ids.Count == 0) return new Dictionary<string, WorkItemBrief>();
         var found = await _server.GetBriefsAsync(await _options.ResolveForWorkItemAsync(ids.First()), ids.ToList());
-        return found.ToDictionary(b => b.Id, b => new WorkItemBrief(b.Title, b.RepositoryId, b.UnconfirmedRepositoryId));
+        return found.ToDictionary(b => b.Id, b => new WorkItemBrief(b.Title, b.RepositoryId, b.UnconfirmedRepositoryId, b.Status));
     }
 
     private async Task<WorkItemView> ViewOfAsync(WorkItemServerOptions opts, RemoteWorkItem remote)

@@ -4,6 +4,7 @@ import { type ApiError, LoopRunStatus, WorkItem, WorkItemStatus } from "../../ty
 import { loopRunService, workItemService } from "../../services/auth";
 import { useFeedbackPrompt } from "../../hooks/useRenderedPrompt";
 import ConfirmModal from "../ConfirmModal";
+import { deleteWorkItemQuestion } from "../../utils/requests";
 import AgentTerminal from "../AgentTerminal";
 import LoopRunTerminal from "../LoopRunTerminal";
 import OpenAgentPicker, { type AgentChoice } from "./OpenAgentPicker";
@@ -843,7 +844,7 @@ export default function WorkItemModalV2({
       <ConfirmModal
         isOpen={showDeleteConfirm}
         title="Delete Work Item"
-        message={`Are you sure you want to delete "${workItem.title}"?`}
+        message={deleteWorkItemQuestion(workItem.title)}
         onConfirm={handleDeleteConfirm}
         onCancel={() => setShowDeleteConfirm(false)}
       />

@@ -67,14 +67,14 @@ public sealed class AgentEditPermissionTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private AgentControllers Agent()
+    private AgentControllers Agent(System.Security.Claims.ClaimsPrincipal? principal = null)
     {
         var controller = new AgentControllers(
             _manager, new Mock<ILoopTemplateManager>().Object, _db.LoopRuns, _db.Context, new Mock<IWorkItemPreview>().Object,
             _sessions, AgentSessions.Actors(_db, _manager));
         controller.ControllerContext = new ControllerContext
         {
-            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Run, _runId) },
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = principal ?? AgentTokenTestExtensions.AgentPrincipal(AgentTokenSource.Run, _runId) },
         };
         return controller;
     }
@@ -110,6 +110,28 @@ public sealed class AgentEditPermissionTests : IDisposable
         => Agent().WorkItems.CreateWorkItem(
             new AgentWorkItemCreateRequest { Title = title, RepositoryId = _repository.Id.ToString() },
             new RequestAsker(_requests, _sessions, _db.LoopRuns), NoIssueLinks.Instance);
+
+    /// <summary>A grant with every item in its scope, so that under Allow only the deletion itself makes it ask.</summary>
+    private async Task<System.Security.Claims.ClaimsPrincipal> GrantAsync(ActorPermissionState editWorkItems)
+    {
+        var grant = new ExternalAgentGrant
+        {
+            Id = Guid.NewGuid(), Name = "ext", TokenHash = "h", CreatedBy = "ada", CreatedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddDays(1),
+            Permissions = new ActorPermissions { EditWorkItems = editWorkItems, Scope = ActorScope.All },
+        };
+        _db.Context.ExternalAgentGrants.Add(grant);
+        await _db.Context.SaveChangesAsync(Ct);
+        return new(new System.Security.Claims.ClaimsIdentity(
+            [
+                new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, ILD.Api.Authentication.IldAuthentication.ExternalAgentRole),
+                new System.Security.Claims.Claim(ILD.Api.Authentication.IldAuthentication.SessionSourceClaim, "grant"),
+                new System.Security.Claims.Claim(ILD.Api.Authentication.IldAuthentication.SessionIdClaim, grant.Id.ToString()),
+            ],
+            "ILD", System.Security.Claims.ClaimTypes.Name, System.Security.Claims.ClaimTypes.Role));
+    }
+
+    private Task<IActionResult> DeleteAsync(string id, System.Security.Claims.ClaimsPrincipal? caller = null, string? rationale = null)
+        => Agent(caller).WorkItems.DeleteWorkItem(id, new AgentWorkItemDeleteRequest { Rationale = rationale }, new RequestAsker(_requests, _sessions, _db.LoopRuns), Ct);
 
     private async Task<string> RunCreatesAsync()
         => Json(Assert.IsType<CreatedAtActionResult>(await CreateAsync()).Value).GetProperty("id").GetString()!;
@@ -199,11 +221,117 @@ public sealed class AgentEditPermissionTests : IDisposable
         var id = await RunCreatesUnderAllowAsync();
         await PointRunAtAsync(await HumanItemAsync(createWorkItems));
 
-        var result = await Agent().WorkItems.DeleteWorkItem(id);
+        var result = await DeleteAsync(id);
 
         Assert.Equal(deleted, result is NoContentResult);
-        if (!deleted) Assert.Equal(403, Assert.IsType<ObjectResult>(result).StatusCode);
+        if (!deleted) Assert.Equal(202, Assert.IsType<ObjectResult>(result).StatusCode);
         Assert.Equal(!deleted, await _manager.GetWorkItemAsync(id) is not null);
+    }
+
+    [Theory]
+    [InlineData(ActorPermissionState.Allow, 202)]
+    [InlineData(ActorPermissionState.Ask, 202)]
+    [InlineData(ActorPermissionState.Off, 403)]
+    public async Task Another_items_deletion_is_only_ever_asked_for_and_refused_under_Off(ActorPermissionState edit, int status)
+    {
+        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Allow);
+        var grant = await GrantAsync(edit);
+
+        var result = Assert.IsType<ObjectResult>(await DeleteAsync(id, grant, "a duplicate"));
+
+        Assert.Equal(status, result.StatusCode);
+        Assert.NotNull(await _manager.GetWorkItemAsync(id));
+        var pending = await PendingAsync(RequestKinds.WorkItemDelete, id);
+        if (status == 403)
+        {
+            Assert.Empty(pending);
+            return;
+        }
+        var request = Assert.Single(pending);
+        Assert.Equal(request.Id, Json(result.Value).GetProperty("requestId").GetGuid());
+        Assert.Equal(("a duplicate", "Theirs"), (RequestPayloads.WorkItemDelete.Read(request.Payload).Rationale, RequestPayloads.WorkItemDeleteSnapshot.Read(request.Snapshot!).Title));
+    }
+
+    private async Task<Request> AskToDeleteAsync(string id, System.Security.Claims.ClaimsPrincipal? caller = null)
+    {
+        var asked = Assert.IsType<ObjectResult>(await DeleteAsync(id, caller));
+        Assert.Equal(202, asked.StatusCode);
+        return (await _store.GetAsync(Json(asked.Value).GetProperty("requestId").GetGuid(), Ct))!;
+    }
+
+    [Fact]
+    public async Task Approving_a_deletion_deletes_the_item()
+    {
+        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Allow);
+        var request = await AskToDeleteAsync(id);
+
+        var decision = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Null(await _manager.GetWorkItemAsync(id));
+    }
+
+    [Fact]
+    public async Task A_deletion_stays_pending_while_something_depends_on_the_item_or_its_run_has_not_ended()
+    {
+        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Allow);
+        var dependent = await HumanItemAsync(RemoteWorkItemPermissionState.Allow);
+        await _manager.AddDependencyAsync(TestActors.Human, dependent, id);
+        var request = await AskToDeleteAsync(id);
+
+        var decision = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        Assert.Equal((RequestDecisionOutcome.StillPending, "Other work items depend on this one, so it was not deleted: Theirs."), (decision.Outcome, decision.Error));
+
+        await _manager.RemoveDependencyAsync(TestActors.Human, dependent, id);
+        await PointRunAtAsync(id);
+        decision = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        Assert.Equal((RequestDecisionOutcome.StillPending, "The work item has a run that has not ended, so it was not deleted."), (decision.Outcome, decision.Error));
+        Assert.NotNull(await _manager.GetWorkItemAsync(id));
+    }
+
+    [Fact]
+    public async Task A_deletion_whose_answer_was_lost_is_finished_by_approving_again()
+    {
+        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Allow);
+        var request = await AskToDeleteAsync(id);
+        var other = await AskToDeleteAsync(id, await GrantAsync(ActorPermissionState.Allow));
+        ((FakeWorkItemServerClient)_db.ServerClient).LoseDeleteAnswer = true;
+
+        var decision = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
+        Assert.Contains("may have been deleted", decision.Error);
+
+        decision = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Equal(RequestStates.Stale, (await _store.GetAsync(other.Id, Ct))!.State);
+    }
+
+    [Fact]
+    public async Task A_deletion_of_an_item_that_is_already_gone_goes_stale_and_says_so()
+    {
+        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Allow);
+        var request = await AskToDeleteAsync(id);
+        // Deleted on the server, as another ILD would: nothing here hears of it.
+        await _db.ServerClient.DeleteAsync(new WorkItemServerOptions(), id, TestActors.Human, Ct);
+
+        var decision = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        Assert.Equal((RequestDecisionOutcome.Stale, "The work item no longer exists."), (decision.Outcome, decision.Error));
+    }
+
+    [Fact]
+    public async Task Deleting_an_item_makes_the_pending_requests_to_delete_it_stale()
+    {
+        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Allow);
+        var request = await AskToDeleteAsync(id);
+
+        await _manager.DeleteAsync(TestActors.Human, id);
+
+        Assert.Equal(RequestStates.Stale, (await _store.GetAsync(request.Id, Ct))!.State);
     }
 
     [Fact]

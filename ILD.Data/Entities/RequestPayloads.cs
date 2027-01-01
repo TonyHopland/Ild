@@ -165,4 +165,17 @@ public static class RequestPayloads
         public string ToJson() => JsonSerializer.Serialize(this, Json);
         public static WorkItemEditSnapshot Read(string json) => JsonSerializer.Deserialize<WorkItemEditSnapshot>(json, Json)!;
     }
+
+    public sealed record WorkItemDelete(string? Rationale)
+    {
+        public string ToJson() => JsonSerializer.Serialize(this, Json);
+        public static WorkItemDelete Read(string json) => JsonSerializer.Deserialize<WorkItemDelete>(json, Json)!;
+    }
+
+    /// <summary>What the item was called and where it stood when its deletion was asked for, shown once the item is gone.</summary>
+    public sealed record WorkItemDeleteSnapshot(string Title, string Status)
+    {
+        public string ToJson() => JsonSerializer.Serialize(this, Json);
+        public static WorkItemDeleteSnapshot Read(string json) => JsonSerializer.Deserialize<WorkItemDeleteSnapshot>(json, Json)!;
+    }
 }

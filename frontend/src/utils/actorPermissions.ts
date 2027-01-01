@@ -67,9 +67,9 @@ export const ACTOR_PERMISSIONS: readonly ActorPermissionInfo[] = [
     label: "Edit work items",
     means: {
       off: "Cannot edit work items.",
-      ask: "Each change to a title, description, tag or dependency, and each delete of an item it created, is a request.",
+      ask: "Each change to a title, description, tag or dependency, and each delete of a work item, is a request.",
       allow:
-        "Changes titles, descriptions, tags and dependencies, and deletes the items it created.",
+        "Changes titles, descriptions, tags and dependencies, and deletes the items it created. Deleting any other item is a request.",
     },
   },
   {

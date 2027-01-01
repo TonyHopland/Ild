@@ -389,7 +389,7 @@ public sealed class ChatControlTests : IDisposable
         Assert.StartsWith("Your permissions", adapter.Prompts[0]);
         Assert.Contains("- Creating new work items: off", adapter.Prompts[0]);
         Assert.Contains("preview): ask", adapter.Prompts[0]);
-        Assert.Contains("- Changing variables and loop templates: always a request", adapter.Prompts[0]);
+        Assert.Contains("- Changing variables and loop templates, deleting others' items: always a request.", adapter.Prompts[0]);
         Assert.Contains("- Scope: the work items you created", adapter.Prompts[0]);
         Assert.EndsWith("first", adapter.Prompts[0]);
         Assert.StartsWith("Your permissions", adapter.Prompts[1]);

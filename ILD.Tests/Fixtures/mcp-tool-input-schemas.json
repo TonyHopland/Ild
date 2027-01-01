@@ -305,8 +305,16 @@
     "type": "object",
     "properties": {
       "id": {
-        "description": "Work item id. Must have been created by this session.",
+        "description": "Work item id.",
         "type": "string"
+      },
+      "rationale": {
+        "description": "Optional short reason for the deletion (up to 2000 chars), shown to the person deciding when the call becomes a request.",
+        "type": [
+          "string",
+          "null"
+        ],
+        "default": null
       }
     },
     "required": [
@@ -1125,7 +1133,7 @@
         "default": null
       },
       "kind": {
-        "description": "Only requests of this kind: workItemEdit, issueComment, globalVariable, loopTemplate, answerRun, merge, createWorkItem, controlRun, openPr or prComment.",
+        "description": "Only requests of this kind: workItemEdit, workItemDelete, issueComment, globalVariable, loopTemplate, answerRun, merge, createWorkItem, controlRun, openPr or prComment.",
         "type": [
           "string",
           "null"

@@ -212,6 +212,7 @@ public class ExternalGrantsController : ControllerBase
         RequestKinds.GlobalVariable => $"New value for the global variable {RequestPayloads.GlobalVariable.Read(r.Payload).Name}",
         RequestKinds.LoopTemplate => $"Change to the loop template {RequestPayloads.LoopTemplate.Read(r.Payload).LoopTemplateId}",
         RequestKinds.WorkItemEdit => RequestPayloads.WorkItemEdit.Read(r.Payload).Title ?? $"Edit of work item {r.WorkItemId}",
+        RequestKinds.WorkItemDelete => $"Delete work item {r.WorkItemId}: {RequestPayloads.WorkItemDeleteSnapshot.Read(r.Snapshot!).Title}",
         _ => $"{r.Kind} request for work item {r.WorkItemId}",
     };
 
@@ -221,6 +222,7 @@ public class ExternalGrantsController : ControllerBase
         RequestKinds.GlobalVariable => RequestPayloads.GlobalVariable.Read(r.Payload).Rationale,
         RequestKinds.LoopTemplate => RequestPayloads.LoopTemplate.Read(r.Payload).Rationale,
         RequestKinds.WorkItemEdit => RequestPayloads.WorkItemEdit.Read(r.Payload).Rationale,
+        RequestKinds.WorkItemDelete => RequestPayloads.WorkItemDelete.Read(r.Payload).Rationale,
         _ => null,
     };
 }

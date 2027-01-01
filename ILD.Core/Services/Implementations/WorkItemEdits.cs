@@ -161,7 +161,7 @@ internal sealed class WorkItemEdits
     /// Whether a request failed after it may have reached the server: it timed out, its answer broke off, or a proxy answered
     /// 502 or 504 in its place. A refused connection or another error status is an answer, or nothing sent.
     /// </summary>
-    private static bool SentWithoutAnswer(Exception ex, CancellationToken ct) => ex switch
+    internal static bool SentWithoutAnswer(Exception ex, CancellationToken ct) => ex switch
     {
         TaskCanceledException => !ct.IsCancellationRequested,
         HttpRequestException { StatusCode: HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout } => true,

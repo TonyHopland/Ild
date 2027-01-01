@@ -3,6 +3,8 @@ import { Link } from "react-router";
 import { editChangesOf, loopTemplateFromRequest } from "../services/requests";
 import { ROUTES } from "../utils/constants";
 import { repositoryName } from "../utils/repositoryName";
+import { workItemStatusLabel } from "../utils/labels";
+import { deleteWorkItemQuestion, workItemTitleOf } from "../utils/requests";
 import { repositoryService } from "../services/auth";
 import { outputLabel } from "./feedbackAnswers";
 import { DescriptionDiff, TagsChange } from "./FieldChanges";
@@ -30,6 +32,8 @@ export interface RequestSlot {
   rejectPlaceholder?: string;
   /** What Approve's number key asks to be confirmed with; without it the key approves at once. */
   keyConfirm?: string;
+  /** For an approval that destroys something: what it asks to be confirmed with, on a click as on its key. */
+  destroys?: string;
   /** More actions beside Approve and Reject. */
   extraActions?: React.ReactNode;
   /** What an approved request came to, shown with who decided. */
@@ -156,6 +160,18 @@ function EditContent({ request }: { request: AiRequest }) {
           </>
         )}
       </dl>
+    </>
+  );
+}
+
+function DeleteContent({ request }: { request: AiRequest }) {
+  const asked = request.snapshot as { status?: string } | null;
+  const now = request.details as { status?: string | null } | null;
+  const status = now?.status ?? asked?.status;
+  return (
+    <>
+      <Rationale text={request.payload.rationale} />
+      {status && <p className="request-subject">Status: {workItemStatusLabel(status)}</p>}
     </>
   );
 }
@@ -500,6 +516,12 @@ export function slotOf(
   switch (request.kind) {
     case "workItemEdit":
       return { content: <EditContent request={request} /> };
+    case "workItemDelete":
+      return {
+        content: <DeleteContent request={request} />,
+        approveLabel: "Delete work item",
+        destroys: deleteWorkItemQuestion(workItemTitleOf(request) ?? `#${request.workItemId}`),
+      };
     case "globalVariable":
       return { content: <GlobalVariableContent request={request} /> };
     case "loopTemplate": {

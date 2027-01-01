@@ -195,8 +195,8 @@ public sealed class WorkItemService : IWorkItemService
     {
         if (ids.Count == 0) return [];
         var found = await _db.WorkItems.AsNoTracking().Where(w => ids.Contains(w.Id))
-            .Select(w => new { w.Id, w.Title, w.RepositoryId, w.IldJson }).ToListAsync(ct);
-        return found.Select(w => new WorkItemBriefDto(w.Id, w.Title, w.RepositoryId, WorkItemMapper.ReadRepositoryAddress(w.IldJson))).ToList();
+            .Select(w => new { w.Id, w.Title, w.RepositoryId, w.IldJson, w.Status }).ToListAsync(ct);
+        return found.Select(w => new WorkItemBriefDto(w.Id, w.Title, w.RepositoryId, WorkItemMapper.ReadRepositoryAddress(w.IldJson), w.Status)).ToList();
     }
 
     public async Task<IReadOnlyList<WorkItemDependentDto>> GetDependentsAsync(string id, CancellationToken ct = default)

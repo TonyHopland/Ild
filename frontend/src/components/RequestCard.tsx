@@ -216,6 +216,7 @@ export default function RequestCard({
         reasonLimit={request.kind === "openPr" ? null : undefined}
         approveLabel={slot.approveLabel}
         keyConfirm={slot.keyConfirm}
+        destroys={slot.destroys}
         rejectConfirm={slot.rejectConfirm}
         rejectPlaceholder={slot.rejectPlaceholder}
         extraActions={

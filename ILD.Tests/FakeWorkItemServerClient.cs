@@ -192,10 +192,14 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         return written;
     }
 
-    public Task DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)
+    /// <summary>The next deletes are made, and their answers never arrive.</summary>
+    public bool LoseDeleteAnswer { get; set; }
+
+    public async Task DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
-        return _svc.DeleteAsync(id, ct);
+        await _svc.DeleteAsync(id, ct);
+        if (LoseDeleteAnswer) throw new HttpRequestException("The answer was lost.");
     }
 
     public async Task<RemoteTransitionResponse> TransitionAsync(WorkItemServerOptions opts, string id, RemoteTransitionRequest req, WorkItemActor actor, CancellationToken ct = default)
@@ -369,7 +373,7 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
     }
 
     public async Task<IReadOnlyList<RemoteWorkItemBrief>> GetBriefsAsync(WorkItemServerOptions opts, IReadOnlyList<string> ids, CancellationToken ct = default)
-        => (await _svc.GetBriefsAsync(ids, ct)).Select(b => new RemoteWorkItemBrief(b.Id, b.Title, b.RepositoryId)).ToList();
+        => (await _svc.GetBriefsAsync(ids, ct)).Select(b => new RemoteWorkItemBrief(b.Id, b.Title, b.RepositoryId, Status: MapBack(b.Status))).ToList();
 
     public async Task<IReadOnlyList<RemoteWorkItemDependent>> GetDependentsAsync(WorkItemServerOptions opts, string id, CancellationToken ct = default)
         => (await _svc.GetDependentsAsync(id, ct)).Select(d => new RemoteWorkItemDependent(d.Id, d.Title)).ToList();

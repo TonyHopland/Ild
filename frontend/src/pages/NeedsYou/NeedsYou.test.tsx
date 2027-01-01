@@ -1015,6 +1015,24 @@ describe("a link to something that no longer waits", () => {
     expect(link.getAttribute("href")).toBe("/taskboard/wi-7");
   });
 
+  test("names a deleted item without leading to it", async () => {
+    renderPage("/needs-you?item=request:old", () =>
+      reply(
+        200,
+        makeRequest({
+          id: "old",
+          kind: "workItemDelete",
+          workItemId: "wi-7",
+          state: "approved",
+          snapshot: { title: "Old title", status: "Backlog" },
+        }),
+      ),
+    );
+
+    expect(await screen.findByText(/It was about #wi-7 Old title\./)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /wi-7/ })).toBeNull();
+  });
+
   test("of a parked item says so, and selects and answers nothing", async () => {
     renderPage("/needs-you?item=parked:41");
 

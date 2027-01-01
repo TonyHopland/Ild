@@ -18,11 +18,13 @@ public static class PermissionsPrompt
     /// <summary>The block for a chat: the three actor permissions and the scope, and the permissions of the work item it has open, when it has one.</summary>
     public static string ForActor(ActorPermissions permissions, WorkItemView? openItem = null, bool overrideItemPermissions = false)
     {
-        var block = new StringBuilder("Your permissions (set by the operator; a change holds from your next call):\n");
+        var block = new StringBuilder("Your permissions (operator-set; holds from next call):\n");
         block.Append("- Creating new work items: ").AppendLine(Actor(permissions.CreateWorkItems));
         block.Append("- Editing work items: ").AppendLine(Actor(permissions.EditWorkItems));
         block.Append("- Managing runs (start, answer, merge, comment, preview): ").AppendLine(Actor(permissions.ManageRuns));
-        block.AppendLine("- Changing variables and loop templates: always a request.");
+        block.Append("- Changing variables and loop templates")
+            .Append(permissions.EditWorkItems == ActorPermissionState.Off ? "" : ", deleting others' items")
+            .AppendLine(": always a request.");
         block.Append("- Scope: ").AppendLine(permissions.Scope switch
         {
             ActorScope.All => "every work item",

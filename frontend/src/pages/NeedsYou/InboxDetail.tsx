@@ -28,7 +28,7 @@ import { formatCost } from "../../utils/cost";
 import { formatDurationMs } from "../../utils/duration";
 import type { NeedsYouEntry } from "../../utils/needsYou";
 import { feedbackReasonLabel } from "../../utils/labels";
-import { requestKindLabel } from "../../utils/requests";
+import { isItemDeleted, requestKindLabel, workItemSubjectOf } from "../../utils/requests";
 import { kindOf, pathOf, titleOf } from "./inboxEntry";
 
 const noop = () => {};
@@ -285,7 +285,9 @@ function RequestDetail({
         <p className="needs-you-detail-meta">
           <span>{requestKindLabel(request.kind)}</span>
           {repository && <span>{repository}</span>}
-          {request.workItemId && <Link to={itemPath(request.workItemId)}>Open work item</Link>}
+          {request.workItemId && !isItemDeleted(request) && (
+            <Link to={itemPath(request.workItemId)}>Open work item</Link>
+          )}
         </p>
       </header>
       <RequestCard
@@ -304,15 +306,15 @@ function NoLongerWaiting({ id }: { id: string }) {
   const separator = id.indexOf(":");
   const kind = id.slice(0, separator);
   const key = id.slice(separator + 1);
-  const [workItemId, setWorkItemId] = useState(kind === "parked" ? key : null);
+  const [request, setRequest] = useState<AiRequest | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (kind !== "request") return;
     let active = true;
     requestService
       .get(key)
-      .then((request) => {
-        if (active) setWorkItemId(request.workItemId);
+      .then((found) => {
+        if (active) setRequest(found);
       })
       // A request that does not exist has no item to lead to.
       .catch((error: { status?: number }) => {
@@ -322,10 +324,12 @@ function NoLongerWaiting({ id }: { id: string }) {
       active = false;
     };
   }, [kind, key]);
+  const workItemId = kind === "parked" ? key : request?.workItemId;
+  const deleted = request && isItemDeleted(request) ? workItemSubjectOf(request) : null;
   return (
     <p className="needs-you-empty">
-      This item is no longer waiting for you.{" "}
-      {workItemId && <Link to={itemPath(workItemId)}>Open #{workItemId}</Link>}
+      This item is no longer waiting for you. {deleted && `It was about ${deleted.text}.`}
+      {!deleted && workItemId && <Link to={itemPath(workItemId)}>Open #{workItemId}</Link>}
       {failed && "Which item it was about could not be read."}
     </p>
   );

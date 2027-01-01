@@ -10,6 +10,7 @@ using ILD.Data.Entities;
 using ILD.Data.Enums;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.EntityFrameworkCore;
 
 namespace ILD.Api.Controllers;
@@ -563,15 +564,38 @@ public class AgentWorkItemsController : AgentControllerBase
         };
     }
 
+    /// <summary>
+    /// A session deletes what it created, as it edits it. Anything else it may edit it can only ask to have deleted, whatever its
+    /// switches and scope say, as a deletion cannot be undone.
+    /// </summary>
     [HttpDelete("workitems/{id}")]
-    public async Task<IActionResult> DeleteWorkItem(string id)
+    public async Task<IActionResult> DeleteWorkItem(
+        string id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] AgentWorkItemDeleteRequest? request,
+        [FromServices] IRequestAsker requests,
+        CancellationToken cancellationToken)
     {
         var wi = await _workItems.GetWorkItemAsync(id);
         if (wi == null) return NotFound();
-        if (!_sessions.Owns(Caller, wi))
-            return StatusCode(403, new { error = "You can only delete work items your own session created." });
-        if (await RefuseActThatCannotBeAskedForAsync(wi, "deleting a work item") is { } refused)
-            return refused;
+
+        var decision = await _actors.DecideAsync(Caller, ActorAction.Edit, wi);
+        if (decision.Kind == ActorDecisionKind.Refuse)
+            return StatusCode(decision.StatusCode, new { error = decision.Error });
+
+        if (!_sessions.Owns(Caller, wi) || await EditAsksAsync(decision, wi))
+        {
+            var (proposer, sessionError) = await ResolveRequestingSessionAsync();
+            if (sessionError is not null)
+                return sessionError;
+            var asked = await requests.AskAsync(
+                RequestKinds.WorkItemDelete, id, RequestTargets.WorkItemDelete(id),
+                new RequestPayloads.WorkItemDelete(request?.Rationale?.Trim()).ToJson(),
+                new RequestPayloads.WorkItemDeleteSnapshot(wi.Title, wi.Status.ToString()).ToJson(),
+                proposer!, cancellationToken);
+            return asked.Request is { } stored
+                ? StatusCode(StatusCodes.Status202Accepted, CreatedRequest(stored))
+                : TooManyRequests(id);
+        }
 
         if (await _sessions.ActorAsync(Caller) is not { } actor)
             return Unauthorized();

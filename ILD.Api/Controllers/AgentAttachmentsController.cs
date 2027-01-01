@@ -122,7 +122,7 @@ public class AgentAttachmentsController : AgentControllerBase
             if (await CallerMayTouchAsync(workItemId) is { } forbidden)
                 return forbidden;
             return await _workItems.GetWorkItemAsync(workItemId) is { } item && _sessions.Owns(Caller, item)
-                ? await RefuseActThatCannotBeAskedForAsync(item, "adding or removing an attachment")
+                ? await RefuseActThatCannotBeAskedForAsync(item)
                 : null;
         }
         // A timeout is an outage too; a caller that went away is not.

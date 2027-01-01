@@ -296,6 +296,7 @@ public sealed class RequestService : IRequestService
             RequestKinds.GlobalVariable => await ChangeGlobalVariableAsync(request),
             RequestKinds.LoopTemplate => await SaveLoopTemplateAsync(request),
             RequestKinds.WorkItemEdit => await EditWorkItemAsync(request, decider),
+            RequestKinds.WorkItemDelete => await DeleteWorkItemAsync(request, decider),
             RequestKinds.CreateWorkItem => await CreateWorkItemAsync(request, decider),
             RequestKinds.ControlRun => await ControlRunAsync(request, decider),
             _ => new Applied($"Nothing can do requests of kind '{request.Kind}'."),
@@ -530,8 +531,7 @@ public sealed class RequestService : IRequestService
     {
         if (request.WorkItemId is null)
             return new("The work item no longer exists.");
-        var requestedBy = request.RequesterKind == RequesterKinds.Run ? (await _runs.GetByIdAsync(request.RequesterId))?.WorkItemId : null;
-        var actor = decider with { Detail = $"edit request {request.Id} by {request.RequesterKind} {request.RequesterId}", WorkItemId = requestedBy };
+        var actor = await OnBehalfOfAsync(request, decider, "edit");
         WorkItemEditResult result;
         try
         {
@@ -551,6 +551,44 @@ public sealed class RequestService : IRequestService
         // Every other pending edit of the item was made against the fields just replaced.
         await _events.StaleAsync(RequestKinds.WorkItemEdit, request.WorkItemId, _ => true, "The work item changed.");
         return new(null);
+    }
+
+    /// <summary>The decider's act, recorded with the request it came from and the work item of the run that asked.</summary>
+    private async Task<WorkItemActor> OnBehalfOfAsync(Request request, WorkItemActor decider, string what)
+    {
+        var requestedBy = request.RequesterKind == RequesterKinds.Run ? (await _runs.GetByIdAsync(request.RequesterId))?.WorkItemId : null;
+        return decider with { Detail = $"{what} request {request.Id} by {request.RequesterKind} {request.RequesterId}", WorkItemId = requestedBy };
+    }
+
+    /// <summary>A person's Delete, held back also while a run has not ended: the ask may be old, and deleting would stop that work.</summary>
+    private async Task<Applied> DeleteWorkItemAsync(Request request, WorkItemActor decider)
+    {
+        const string Gone = "The work item no longer exists.";
+        if (request.WorkItemId is not { } workItemId)
+            return new(Gone);
+        var actor = await OnBehalfOfAsync(request, decider, "delete");
+        try
+        {
+            var deletion = await _workItems.DeleteUnlessNeededAsync(
+                actor, workItemId, unlessRunning: true, earlierDeleteUnanswered: request.WriteUnansweredAt is not null);
+            return deletion.Outcome switch
+            {
+                WorkItemDeletionOutcome.Deleted => new(null),
+                WorkItemDeletionOutcome.HasDependents => new(
+                    $"Other work items depend on this one, so it was not deleted: {string.Join(", ", deletion.Dependents!)}.", KeepPending: true),
+                WorkItemDeletionOutcome.RunNotEnded => new("The work item has a run that has not ended, so it was not deleted.", KeepPending: true),
+                _ => new(Gone),
+            };
+        }
+        catch (WorkItemDeleteUnansweredException)
+        {
+            await _requests.MarkWriteUnansweredAsync(request.Id, DateTime.UtcNow, CancellationToken.None);
+            return new("The WorkItem Server did not answer, so the work item may have been deleted. Approve again to finish.", KeepPending: true);
+        }
+        catch (Exception ex) when (IsOutage(ex))
+        {
+            return new(WorkItemServerUnreachable, KeepPending: true);
+        }
     }
 
     /// <summary>

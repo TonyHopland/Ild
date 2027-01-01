@@ -254,7 +254,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
     }
 
     [Fact]
-    public async Task A_grant_edits_and_deletes_the_items_it_created_and_asks_to_edit_the_others()
+    public async Task A_grant_edits_and_deletes_the_items_it_created_and_asks_for_the_others()
     {
         var grant = await CreateGrantAsync("owner");
         var other = await CreateGrantAsync("other");
@@ -265,7 +265,7 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{own}", new { title = "mine, edited", description = "" })).StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{operatorItem}", new { title = "x", description = "" })).StatusCode);
         Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(grant, HttpMethod.Put, $"/api/v1/agent/workitems/{othersItem}", new { title = "x", description = "" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(grant, HttpMethod.Delete, $"/api/v1/agent/workitems/{operatorItem}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await SendAsync(grant, HttpMethod.Delete, $"/api/v1/agent/workitems/{operatorItem}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await SendAsync(grant, HttpMethod.Delete, $"/api/v1/agent/workitems/{own}")).StatusCode);
 
         var item = await ReadAsync(await host.Operator.GetAsync($"/api/v1/workitems/{othersItem}", Ct));
