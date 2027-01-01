@@ -1160,6 +1160,16 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Delete_of_a_run_that_never_had_an_agent_added_logs_no_warning()
+    {
+        var env = await CreateRunAsync();
+
+        await _host.DeleteAsync(env, TestContext.Current.CancellationToken);
+
+        Assert.Empty(_log.Warnings);
+    }
+
+    [Fact]
     public async Task Delete_takes_ild_off_the_run_network_so_the_network_can_go()
     {
         _api.SeedIldContainer("ild-main");

@@ -121,6 +121,7 @@ public abstract partial class ExecRunHost
     private void ForgetAddedAgents(Guid run)
     {
         try { File.Delete(RunAgentsFile(run)); }
+        catch (DirectoryNotFoundException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Logger?.LogWarning(ex, "Could not forget the agents added to run {Run}", run); }
     }
 }
