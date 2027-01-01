@@ -199,10 +199,13 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
         Assert.Contains(_api.Created, c => c.StartsWith("containers/ild-signin-", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task A_managed_agent_ild_has_not_installed_gets_the_install_message_and_no_container()
+    [Theory]
+    [InlineData(null, "isn't installed")]
+    [InlineData("{", "cannot read which versions of Claude Code")]
+    public async Task A_managed_agent_ild_cannot_use_gets_the_reason_and_no_container(string? record, string reason)
     {
-        ManagedAgentVersions.Change(DataRoot, ManagedAgentCatalog.ClaudeCode, _ => new ManagedAgentVersions());
+        var file = ManagedAgentVersions.FileOf(DataRoot, ManagedAgentCatalog.ClaudeCode);
+        File.WriteAllText(file, record ?? "{}");
         var provider = Claude();
         var (server, client) = WebSocketPair.Create();
         using var cts = new CancellationTokenSource(TestLimits.Test);
@@ -218,7 +221,7 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
         while (result.MessageType != WebSocketMessageType.Close);
         await runTask;
 
-        Assert.Contains("isn't installed", text.ToString());
+        Assert.Contains(reason, text.ToString());
         Assert.Empty(_api.Created);
     }
 }

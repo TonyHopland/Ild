@@ -82,7 +82,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     private static bool IsGitIdentity(string variable)
         => variable.StartsWith("GIT_AUTHOR_", StringComparison.Ordinal) || variable.StartsWith("GIT_COMMITTER_", StringComparison.Ordinal);
 
-    private ContainerRunHost NewHost(ContainerRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, TimeSpan? exitStatusTimeout = null, IReadOnlyList<(string, string)>? kept = null, Action<RunAgent, string>? moved = null)
+    private ContainerRunHost NewHost(ContainerRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, TimeSpan? exitStatusTimeout = null, IReadOnlyList<(string, string)>? kept = null, Action<RunAgent, string>? moved = null, Func<ManagedAgent, string, string?>? whyNoAgent = null)
     {
         var host = new ContainerRunHost(options, new ProcessRunner(), _log)
         {
@@ -103,6 +103,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             Agents = () => agents ?? [],
             KeptAgents = () => kept ?? [],
             AgentMoved = moved ?? ((_, _) => { }),
+            WhyNoAgent = whyNoAgent ?? ((_, notInstalled) => notInstalled),
             ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"),
             RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"),
         };
@@ -1798,7 +1799,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         var agents = new List<RunAgent>();
-        using var host = NewHost(Options(), agents);
+        using var host = NewHost(Options(), agents,
+            whyNoAgent: (agent, notInstalled) => agent == ManagedAgentCatalog.Codex ? "its record cannot be read" : notInstalled);
         AnswerInstallerAndPath(AgentNodeLine, ClaudeLine);
         await CreateRunAsync(host, _run, MakeBaseRepository());
         var install = host.Installs.Begin(ManagedAgentCatalog.ClaudeCode.Key);
@@ -1812,6 +1814,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         var waiting = PrepareAsync(ManagedAgentCatalog.ClaudeCode, ct);
         var other = await Assert.ThrowsAsync<AgentUnavailableException>(() => PrepareAsync(ManagedAgentCatalog.Pi, ct));
         Assert.Equal("Pi is not installed. Install it under Settings → Tools, then retry.", other.Message);
+        var unreadable = await Assert.ThrowsAsync<AgentUnavailableException>(() => PrepareAsync(ManagedAgentCatalog.Codex, ct));
+        Assert.Equal("its record cannot be read", unreadable.Message);
         // Both steps of Claude Code are waiting before one is cancelled.
         Assert.True(await waits.WaitAsync(TestLimits.Wait, ct));
         Assert.True(await waits.WaitAsync(TestLimits.Wait, ct));

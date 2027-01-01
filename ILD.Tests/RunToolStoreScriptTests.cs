@@ -242,6 +242,8 @@ public sealed class RunToolStoreScriptTests : IDisposable
     {
         var archive = ReleaseArchive("antigravity", ManagedAgentReleaseTests.AgentScript);
         ServeRelease(archive, "1.5.0");
+        Uname("Linux", "x86_64");
+        _muslGlob = Path.Combine(_dir, "no-musl", "*musl*");
         Run("release=" + Release("1.5.0"));
         ServeRelease(archive, offered);
         // The version wanted is no longer offered, or the server cannot be read at all.

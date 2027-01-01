@@ -40,8 +40,12 @@ public abstract partial class ExecRunHost
                 if (onWaiting is not null) await onWaiting();
                 await Installs.WaitAsync(agent.Key, either.Token);
             }
-            installed ??= Installed()
-                ?? throw new AgentUnavailableException($"{agent.DisplayName} is not installed. Install it under Settings → Tools, then retry.");
+            installed ??= Installed();
+            if (installed is null)
+            {
+                var notInstalled = $"{agent.DisplayName} is not installed. Install it under Settings → Tools, then retry.";
+                throw new AgentUnavailableException(WhyNoAgent(agent, notInstalled) ?? notInstalled);
+            }
             if (!owner.Chat) await AddToRunAsync(owner.Id, installed, either.Token);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)

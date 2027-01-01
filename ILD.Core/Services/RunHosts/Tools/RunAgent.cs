@@ -1,5 +1,6 @@
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
+using Microsoft.Extensions.Logging;
 
 namespace ILD.Core.Services.RunHosts.Tools;
 
@@ -14,23 +15,40 @@ namespace ILD.Core.Services.RunHosts.Tools;
 /// </summary>
 public sealed record RunAgent(ManagedAgent Agent, string Version, string? ReleaseManifest = null)
 {
-    /// <summary>The agents ILD has selected a version of, each at that version; one older than ILD can launch is none.</summary>
-    public static IReadOnlyList<RunAgent> Installed(string dataRoot)
+    /// <summary>The agents ILD has selected a version of, each at that version; one whose record cannot be read is left out.</summary>
+    public static IReadOnlyList<RunAgent> Installed(string dataRoot, ILogger? logger = null)
     {
         var agents = new List<RunAgent>();
         foreach (var agent in ManagedAgentCatalog.All)
         {
-            ManagedAgentVersions record;
-            // One agent's unreadable record does not keep the others from runs; Settings → Tools shows why.
-            try { record = ManagedAgentVersions.Read(dataRoot, agent); }
-            catch (InvalidOperationException) { continue; }
-            if (record.Launchable(agent) is not { } version) continue;
-            if (agent.NpmPackage is not null)
-                agents.Add(new RunAgent(agent, version));
-            else if (record.ManifestUrl is { } url && url.StartsWith("https://", StringComparison.Ordinal))
-                agents.Add(new RunAgent(agent, version, url));
+            try
+            {
+                if (Of(dataRoot, agent) is { } installed) agents.Add(installed);
+            }
+            // One agent's unreadable record does not keep the others from runs.
+            catch (InvalidOperationException ex) { logger?.LogWarning(ex, "Leaving {Agent} out: its record cannot be read", agent.DisplayName); }
         }
         return agents;
+    }
+
+    /// <summary><paramref name="agent"/> at the version ILD has selected; null when there is none, or one older than ILD can launch.</summary>
+    /// <exception cref="InvalidOperationException">Its record cannot be read.</exception>
+    public static RunAgent? Of(string dataRoot, ManagedAgent agent)
+    {
+        var record = ManagedAgentVersions.Read(dataRoot, agent);
+        if (record.Launchable(agent) is not { } version) return null;
+        if (agent.NpmPackage is not null) return new RunAgent(agent, version);
+        return record.ManifestUrl is { } url && url.StartsWith("https://", StringComparison.Ordinal) ? new RunAgent(agent, version, url) : null;
+    }
+
+    /// <summary>
+    /// Why <paramref name="agent"/> cannot be used: its record cannot be read, or else <paramref name="notInstalled"/> when there
+    /// is no version of it to use. Null when there is one.
+    /// </summary>
+    public static string? WhyNot(string dataRoot, ManagedAgent agent, string notInstalled)
+    {
+        try { return Of(dataRoot, agent) is null ? notInstalled : null; }
+        catch (InvalidOperationException ex) { return ex.Message; }
     }
 
     /// <summary>The versions the store must keep: each agent's selected one and the one a rollback returns to.</summary>

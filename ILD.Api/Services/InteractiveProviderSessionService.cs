@@ -169,9 +169,9 @@ public sealed class InteractiveProviderSessionService
 
         var managed = ManagedAgentCatalog.Find(provider.Type);
         if (managed is not null && signIn.AgentsFromStore
-            && RunAgent.Installed(DataRoot).All(a => a.Agent.Key != managed.Key))
+            && RunAgent.WhyNot(DataRoot, managed, BuildUnavailableMessage(provider, binaryPath)) is { } unusable)
         {
-            await PtyWebSocketBridge.SendErrorAndCloseAsync(socket, BuildUnavailableMessage(provider, binaryPath), cancellationToken);
+            await PtyWebSocketBridge.SendErrorAndCloseAsync(socket, unusable, cancellationToken);
             return;
         }
 

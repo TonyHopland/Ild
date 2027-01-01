@@ -806,7 +806,10 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     }
 
     /// <summary>The agent CLIs a run gets: those ILD has installed, at their versions. Replaced in tests.</summary>
-    internal Func<IReadOnlyList<RunAgent>> Agents { get; init; } = () => RunAgent.Installed(ManagedAgentInstall.ResolveDataRoot());
+    internal Func<IReadOnlyList<RunAgent>> Agents { get; init; } = () => RunAgent.Installed(ManagedAgentInstall.ResolveDataRoot(), logger);
+
+    /// <inheritdoc cref="RunAgent.WhyNot"/>
+    internal Func<ManagedAgent, string, string?> WhyNoAgent { get; init; } = (agent, notInstalled) => RunAgent.WhyNot(ManagedAgentInstall.ResolveDataRoot(), agent, notInstalled);
 
     /// <summary>The versions of the agents the store must keep: each one selected and the one a rollback returns to. Replaced in tests.</summary>
     internal Func<IReadOnlyList<(string Key, string Version)>> KeptAgents { get; init; } = () => RunAgent.Kept(ManagedAgentInstall.ResolveDataRoot());

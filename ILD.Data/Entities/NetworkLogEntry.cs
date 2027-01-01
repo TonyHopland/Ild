@@ -25,7 +25,7 @@ public class NetworkLogEntry : IWorkItemRecord
 
     public Guid? AiProviderId { get; set; }
 
-    /// <summary>The toolchain zone whose installer made the connection (<c>agents</c>, <c>toolchains</c>, <c>repo-&lt;id&gt;</c>); null for any other.</summary>
+    /// <summary>The toolchain zone whose installer made the connection (<c>agents</c>, <c>toolchains</c>, <c>repo-&lt;id&gt;</c>, <c>tool-&lt;id&gt;</c>, <c>agent-&lt;key&gt;</c>); null for any other.</summary>
     [MaxLength(64)]
     public string? Installer { get; set; }
 

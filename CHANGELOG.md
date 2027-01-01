@@ -193,7 +193,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The health check now answers 503 when the database is down: use it for readiness, not liveness.**
 - **A script that creates items through the API in a Work queue repository must now queue them itself.**
 - **`NODE_VERSION` and `DOTNET_VERSION` in your `.env` are now ignored.** To build with another version, use `docker compose build --build-arg`.
-- **The build arguments `NODE_RUNTIME_VERSION` and `NPM_VERSION` are gone: ILD's image has no Node or npm.** Your agents keep their selected, previous and held versions.
+- **The `NODE_RUNTIME_VERSION` and `NPM_VERSION` build arguments are gone from ILD's image.** Agents keep their versions, but Antigravity's previous one may be gone, so **Roll back** can fail.
 - **Chrome has left the runner image: add it in Settings → Tools with the script in the configuration docs.** Without the toolchain store, install it in your own runner image.
 - **A chrome-devtools MCP server now needs `--executable-path=/opt/ild-user-tools/chrome/current/chrome`.**
 - **The runner image's `RUNNER_WITH_CHROME` build argument is now `RUNNER_WITH_BROWSER_LIBS`.**
