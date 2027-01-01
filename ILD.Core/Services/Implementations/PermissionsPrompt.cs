@@ -22,8 +22,9 @@ public static class PermissionsPrompt
         block.Append("- Creating new work items: ").AppendLine(Actor(permissions.CreateWorkItems));
         block.Append("- Editing work items: ").AppendLine(Actor(permissions.EditWorkItems));
         block.Append("- Managing runs (start, answer, merge, comment, preview): ").AppendLine(Actor(permissions.ManageRuns));
-        block.Append("- Changing variables and loop templates: always a request")
-            .AppendLine(permissions.EditWorkItems == ActorPermissionState.Off ? "." : ", like others' deletes.");
+        block.Append("- Changing variables and loop templates")
+            .Append(permissions.EditWorkItems == ActorPermissionState.Off ? "" : ", deleting others' items")
+            .AppendLine(": always a request.");
         block.Append("- Scope: ").AppendLine(permissions.Scope switch
         {
             ActorScope.All => "every work item",
