@@ -147,6 +147,25 @@ public class WorktreePreviewServiceConfigSchemaTests : IDisposable
     }
 
     [Fact]
+    public async Task The_schema_describes_afterStart_and_the_loader_reads_it()
+    {
+        var doc = ToolDocument();
+        var property = doc.GetProperty("schema").GetProperty("definitions").GetProperty("profile")
+            .GetProperty("properties").GetProperty("afterStart");
+        Assert.Equal("#/definitions/command", property.GetProperty("items").GetProperty("$ref").GetString());
+        Assert.True(doc.GetProperty("fieldReference").TryGetProperty("afterStart[].command", out _));
+
+        var starter = System.Text.Json.Nodes.JsonNode.Parse(doc.GetProperty("starter").GetRawText())!;
+        starter["preview"]!["profiles"]!["app"]!["afterStart"] =
+            System.Text.Json.Nodes.JsonNode.Parse("""[ { "command": "./seed.sh http://127.0.0.1:${PORT:backend}" } ]""");
+        File.WriteAllText(Path.Combine(_worktree, "ild.config.json"), starter.ToJsonString());
+
+        var profile = await LoadProfileAsync();
+
+        Assert.Equal("./seed.sh http://127.0.0.1:${PORT:backend}", Assert.Single(profile.Config.AfterStart!).Command);
+    }
+
+    [Fact]
     public async Task The_schema_describes_healthTimeoutSeconds_and_the_validator_accepts_it()
     {
         var doc = ToolDocument();

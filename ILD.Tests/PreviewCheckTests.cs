@@ -125,6 +125,12 @@ public class PreviewCheckTests : IDisposable
                     ["seeded"] = new { selfContained = true, volumes = new[] { "db" }, install = new[] { new { command = install } }, services = new[] { web } },
                     ["plain"] = new { services = new[] { web } },
                     ["broken"] = Broken($"echo ${{PORT}} > '{Out("broken.port")}'; echo no database here; exit 7"),
+                    ["unseedable"] = new
+                    {
+                        selfContained = true,
+                        services = new[] { web },
+                        afterStart = new[] { new { command = "echo the seed broke; exit 4" } },
+                    },
                     ["uninstallable"] = new
                     {
                         selfContained = true,
@@ -140,6 +146,7 @@ public class PreviewCheckTests : IDisposable
                 ["hanging"] = new { command = $"echo ${{PORT:web}} > '{Out("check.port")}'; exec sleep 600", preview = "seeded" },
                 ["broken"] = new { command = "true", preview = "broken", onDemand = true },
                 ["uninstallable"] = new { command = "true", preview = "uninstallable" },
+                ["unseedable"] = new { command = "true", preview = "unseedable", onDemand = true },
                 ["gated"] = new { command = Gated(), preview = "seeded", paths = new[] { "src.txt" } },
                 ["watching"] = new
                 {
@@ -246,7 +253,7 @@ public class PreviewCheckTests : IDisposable
         => Assert.Equal(
             [
                 new DefinedCheck("probe"), new DefinedCheck("failing"), new DefinedCheck("hanging"), new DefinedCheck("broken", OnDemand: true),
-                new DefinedCheck("uninstallable"), new DefinedCheck("gated"), new DefinedCheck("watching"),
+                new DefinedCheck("uninstallable"), new DefinedCheck("unseedable", true), new DefinedCheck("gated"), new DefinedCheck("watching"),
             ],
             await _checks.ListChecksAsync(NewRun(), Ct));
 
@@ -372,6 +379,18 @@ public class PreviewCheckTests : IDisposable
 
         var execution = Assert.Single(await _checks.ListAsync(run, "uninstallable", Ct));
         Assert.Contains("the install broke", await _checks.ReadLogAsync(run, execution.Id, Ct));
+        Assert.Empty(Directory.GetDirectories(CopiesDirectory));
+    }
+
+    [Fact]
+    public async Task A_failed_after_start_step_is_could_not_run_with_its_output_in_the_log()
+    {
+        var run = NewRun();
+
+        await Assert.ThrowsAsync<CheckUnavailableException>(() => _checks.RunAsync(run, "unseedable", ct: Ct));
+
+        var execution = Assert.Single(await _checks.ListAsync(run, "unseedable", Ct));
+        Assert.Contains("the seed broke", await _checks.ReadLogAsync(run, execution.Id, Ct));
         Assert.Empty(Directory.GetDirectories(CopiesDirectory));
     }
 
@@ -527,6 +546,8 @@ public class PreviewCheckTests : IDisposable
     [InlineData("""{ "preview": "no-services", "command": "true" }""", "does not define any services")]
     [InlineData("""{ "preview": "null-service", "command": "true" }""", "a service that is null")]
     [InlineData("""{ "preview": "null-install", "command": "true" }""", "install step that is null")]
+    [InlineData("""{ "preview": "null-after-start", "command": "true" }""", "afterStart step that is null")]
+    [InlineData("""{ "preview": "undeclared-volume", "command": "true" }""", "nope")]
     [InlineData("""{ "preview": "seeded", "command": "x ${PORT:api}" }""", "has no port 'api'")]
     public async Task A_check_that_cannot_have_its_preview_is_a_config_error_that_names_it(string check, string reason)
     {
@@ -537,7 +558,9 @@ public class PreviewCheckTests : IDisposable
             "plain": { "services": [ { "name": "web", "port": "web", "command": "true", "healthUrl": "http://127.0.0.1:${PORT}" } ] },
             "no-services": { "selfContained": true, "services": null },
             "null-service": { "selfContained": true, "services": [ null ] },
-            "null-install": { "selfContained": true, "install": null, "services": [ { "name": "web", "port": "web", "command": "true", "healthUrl": "tcp://127.0.0.1:${PORT}" } ] }
+            "null-install": { "selfContained": true, "install": null, "services": [ { "name": "web", "port": "web", "command": "true", "healthUrl": "tcp://127.0.0.1:${PORT}" } ] },
+            "null-after-start": { "selfContained": true, "afterStart": [ null ], "services": [ { "name": "web", "port": "web", "command": "true", "healthUrl": "tcp://127.0.0.1:${PORT}" } ] },
+            "undeclared-volume": { "selfContained": true, "afterStart": [ { "command": "ls ${VOLUME:nope}" } ], "services": [ { "name": "web", "port": "web", "command": "true", "healthUrl": "tcp://127.0.0.1:${PORT}" } ] }
           } },
           "checks": { "explore": {{check}} }
         }

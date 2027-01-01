@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace ILD.Core.Services.Implementations;
 
 /// <summary>
-/// Builds the environment of a preview command and starts it through the run host: the install steps and the
+/// Builds the environment of a preview command and starts it through the run host: the install and after-start steps and the
 /// long-running services both go through here, so neither can drift from the other.
 /// <paramref name="environment"/> is where our own <c>HOME</c> and <c>PATH</c> are read, and where an install puts
 /// the npm global bin on <c>PATH</c>. <paramref name="credentials"/> is the credential <paramref name="egressProxy"/>
@@ -36,7 +36,7 @@ internal sealed class PreviewLauncher(
     private readonly PreviewTimings _timings = timings;
     private readonly ILogger _logger = logger;
 
-    /// <summary>How much of an install command's output is kept; the rest is read and dropped.</summary>
+    /// <summary>How much of a step's output is kept; the rest is read and dropped.</summary>
     private readonly RunReadLimits _outputLimits = RunReadLimits.FromEnvironment();
 
     /// <summary>
@@ -74,39 +74,16 @@ internal sealed class PreviewLauncher(
         if (installSteps.Count == 0)
             return;
 
-        var installLogPath = Path.Combine(runtime.LogDirectory, "install.log");
-        using var feeds = runtime.Feeds.Acquire();
         var reported = false;
-        for (var index = 0; index < installSteps.Count; index++)
-        {
-            var step = installSteps[index];
-            if (string.IsNullOrWhiteSpace(step.Command))
-                continue;
-
-            if (onProgress != null)
+        await RunStepsAsync(
+            installSteps, runtime, mode, "install.log",
+            (_, command) => $"Preview install command failed: {command}",
+            onProgress is null ? null : (index, command) =>
             {
                 reported = true;
-                await onProgress(new WorktreePreviewInstallProgress { Index = index + 1, Total = installSteps.Count, Command = step.Command });
-            }
-
-            var resolved = await BuildResolvedStepAsync(step, runtime, null, feeds, mode, cancellationToken);
-            var result = await RunCommandAsync(resolved, cancellationToken);
-
-            var builder = new StringBuilder();
-            builder.AppendLine($"> {resolved.Command}");
-            if (!string.IsNullOrWhiteSpace(result.StdOut)) builder.AppendLine(result.StdOut.TrimEnd());
-            if (!string.IsNullOrWhiteSpace(result.StdErr)) builder.AppendLine(result.StdErr.TrimEnd());
-            await using (var installLog = AppendLog.Open(runtime.LogDirectory, installLogPath))
-            {
-                var bytes = Encoding.UTF8.GetBytes(builder.ToString() + Environment.NewLine);
-                await installLog.WriteAsync(bytes, cancellationToken);
-            }
-
-            if (result.ExitCode != 0)
-            {
-                throw new InvalidOperationException($"Preview install command failed: {resolved.Command}\n{result.StdErr}".Trim());
-            }
-        }
+                return onProgress(new WorktreePreviewInstallProgress { Index = index, Total = installSteps.Count, Command = command });
+            },
+            cancellationToken);
 
         if (reported)
             await onProgress!(null);
@@ -116,6 +93,55 @@ internal sealed class PreviewLauncher(
         // host-process environment. Surface the npm global bin directory there so
         // tools an install step put on disk are actually resolvable to those nodes.
         EnsureInstalledToolsOnProcessPath();
+    }
+
+    public Task RunAfterStartStepsAsync(
+        IReadOnlyList<PreviewCommandConfig> steps, PreviewRuntime runtime, NetworkMode mode, CancellationToken cancellationToken)
+        => RunStepsAsync(
+            steps, runtime, mode, "after-start.log",
+            (index, command) => $"Preview afterStart step {index} of {steps.Count} failed: {command}",
+            onStep: null, cancellationToken);
+
+    /// <summary>
+    /// Runs <paramref name="steps"/> in order, appending each one's output to <paramref name="logName"/>. The first
+    /// to fail throws, with <paramref name="failure"/> of its 1-based index and command as the message's first line.
+    /// </summary>
+    private async Task RunStepsAsync(
+        IReadOnlyList<PreviewCommandConfig> steps, PreviewRuntime runtime, NetworkMode mode, string logName,
+        Func<int, string, string> failure, Func<int, string, Task>? onStep, CancellationToken cancellationToken)
+    {
+        if (steps.Count == 0)
+            return;
+
+        var logPath = Path.Combine(runtime.LogDirectory, logName);
+        using var feeds = runtime.Feeds.Acquire();
+        for (var index = 0; index < steps.Count; index++)
+        {
+            var step = steps[index];
+            if (string.IsNullOrWhiteSpace(step.Command))
+                continue;
+
+            if (onStep != null)
+                await onStep(index + 1, step.Command);
+
+            var resolved = await BuildResolvedStepAsync(step, runtime, null, feeds, mode, cancellationToken);
+            var result = await RunCommandAsync(resolved, cancellationToken);
+
+            var builder = new StringBuilder();
+            builder.AppendLine($"> {resolved.Command}");
+            if (!string.IsNullOrWhiteSpace(result.StdOut)) builder.AppendLine(result.StdOut.TrimEnd());
+            if (!string.IsNullOrWhiteSpace(result.StdErr)) builder.AppendLine(result.StdErr.TrimEnd());
+            await using (var log = AppendLog.Open(runtime.LogDirectory, logPath))
+            {
+                var bytes = Encoding.UTF8.GetBytes(builder.ToString() + Environment.NewLine);
+                await log.WriteAsync(bytes, cancellationToken);
+            }
+
+            if (result.ExitCode != 0)
+            {
+                throw new InvalidOperationException($"{failure(index + 1, resolved.Command)}\n{result.StdErr}".Trim());
+            }
+        }
     }
 
     public async Task<ManagedPreviewProcess> LaunchServiceAsync(
@@ -494,7 +520,7 @@ internal sealed class PreviewLauncher(
 
     /// <summary>
     /// The one place a preview child's process is
-    /// built — both spawn sites (install steps and long-running services) go
+    /// built — both spawn sites (steps and long-running services) go
     /// through it, so neither can drift from the other. Its environment is not
     /// built here: <see cref="PreparedCommand"/> hands the resolved step's to the host once, which merges it.
     ///
@@ -566,7 +592,7 @@ internal sealed class PreviewLauncher(
         try
         {
             await process.WaitForExitAsync(cancellationToken);
-            // What an install step of a throwaway copy left running would outlive the copy.
+            // What a step of a throwaway copy left running would outlive the copy.
             if (resolved.Copy is not null)
                 process.TryKill(out _);
         }

@@ -40,9 +40,9 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
 
     private sealed record Svc(string Name, string Command = "exec sleep 60", string? Hostname = null);
 
-    private void Config(string worktree, params Svc[] services) => Config(worktree, [], services);
+    private void Config(string worktree, params Svc[] services) => Config(worktree, [], [], services);
 
-    private void Config(string worktree, string[] install, params Svc[] services)
+    private void Config(string worktree, string[] install, string[] afterStart, params Svc[] services)
     {
         var config = new
         {
@@ -62,6 +62,7 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
                             hostname = s.Hostname,
                             healthUrl = "http://127.0.0.1:${PORT}/health",
                         }).ToList(),
+                        afterStart = afterStart.Select(command => new { command }).ToList(),
                     },
                 },
             },
@@ -330,6 +331,69 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
         Assert.Equal(2, Lifecycle(A).Runtime!.Processes.Count);
     }
 
+    // --- after-start steps ---
+
+    [Fact]
+    public async Task After_start_steps_run_in_order_once_every_service_is_healthy_and_the_start_ends_after_them()
+    {
+        Config(A, [], ["seed-one ${PORT:api}", "seed-two"], Web, Api);
+        _probe.Hold("api");
+        var start = StartAsync(A);
+        await _probe.ReachedAsync("api");
+        Assert.Equal(2, _host.Started.Count);
+
+        _probe.Release("api");
+        await WaitUntilAsync(() => _host.Processes.Count == 3);
+
+        var status = await StatusAsync(A);
+        Assert.Equal("starting", status.State);
+        Assert.Null(Lifecycle(A).Runtime);
+        Assert.Equal($"seed-one {Row(status, "api").Port}", CommandOf(_host.Started[2]));
+
+        _host.Processes[2].Exit(0);
+        await WaitUntilAsync(() => _host.Processes.Count == 4);
+        Assert.Equal("seed-two", CommandOf(_host.Started[3]));
+        Assert.False(start.IsCompleted);
+
+        _host.Processes[3].Exit(0);
+        Assert.Equal("running", (await start).State);
+    }
+
+    [Fact]
+    public async Task A_failing_after_start_step_fails_the_start_by_name_and_takes_the_services_down()
+    {
+        Config(A, [], ["seed-one", "seed-two", "seed-three"], Web);
+        _host.Script = command => CommandOf(command) switch
+        {
+            "seed-one" => FakeCommandScript.Exits(0),
+            "seed-two" => FakeCommandScript.Prints("", "no database", 3),
+            _ => FakeCommandScript.Hangs(),
+        };
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => StartAsync(A));
+
+        Assert.Equal("Preview afterStart step 2 of 3 failed: seed-two\nno database", failure.Message);
+        Assert.Equal(3, _host.Started.Count);
+        Assert.True(_host.Processes[0].WasKilled);
+        Assert.Null(Lifecycle(A).Runtime);
+        var status = await StatusAsync(A);
+        Assert.Equal("failed", status.State);
+        Assert.Equal(failure.Message, status.Message);
+    }
+
+    [Fact]
+    public async Task Starting_or_restarting_a_single_service_runs_no_after_start_step()
+    {
+        Config(A, [], ["seed"], Web);
+
+        await StartAsync(A, Service("web"));
+        _host.Processes[0].Exit(1);
+        await StartAsync(A, Service("web"));
+
+        Assert.Equal(2, _host.Started.Count);
+        Assert.All(_host.Started, command => Assert.Equal("exec sleep 60", CommandOf(command)));
+    }
+
     // --- stopping ---
 
     [Fact]
@@ -367,7 +431,7 @@ public sealed class WorktreePreviewLifecycleTests : IDisposable
     [Fact]
     public async Task A_stop_during_the_install_step_ends_the_start_and_no_service_is_launched_after_it()
     {
-        Config(A, ["install-the-tools"], Web);
+        Config(A, ["install-the-tools"], [], Web);
         await BeginAsync(A);
         await WaitUntilAsync(() => _host.Started.Count == 1);
         var joined = StartAsync(A);

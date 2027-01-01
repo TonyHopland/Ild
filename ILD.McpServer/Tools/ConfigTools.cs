@@ -47,6 +47,7 @@ public sealed class ConfigTools
         "Each service declares a 'port' alias; ILD allocates an actual free port (preferring 'suggestedPort' when free) and exposes it to that service's command/env/healthUrl as ${PORT}.",
         "Reference another service's allocated port with ${PORT:<alias>} to wire services together (e.g. a frontend proxying to the backend).",
         "Commands run under /bin/sh from 'cwd' (relative to the worktree root). Install steps run before any service starts.",
+        "A profile's 'afterStart' steps run in order once every service is healthy, on every full start of the preview. Use them for what needs the running app, e.g. seeding it through its own API: \"afterStart\": [{ \"command\": \"./seed.sh http://127.0.0.1:${PORT:backend}\" }]. Starting or restarting a single service does not run them.",
         "A service is ready when an HTTP GET of its resolved 'healthUrl' succeeds, or, for a tcp:// one, when it accepts a connection. Set 'public': true on the user-facing service.",
         "When the ILD instance is configured with a preview proxy base, services are reached on wildcard subdomains — wi-<workItemId> for the single 'public' service, wi-<workItemId>-<serviceName> for any other — and the allocated port is never exposed directly. Mark exactly one service 'public': true; with several, the bare wi-<workItemId> form names none of them and each must be addressed by name. Service names appear in hostnames, so keep them to letters, digits and hyphens. ILD rewrites the Host header to the loopback target so host-checking dev servers work unchanged; set 'rewriteHost': false on a service that must see the browser-facing hostname.",
         "A preview's wi-<workItemId> address differs for every work item. A service another application uses can set 'hostname' (for example \"backend\") and then also answers at <hostname>.<preview proxy base> for browsers and http://<hostname>.preview.ild/ for agents and previews in other runs. The first running service with a name has it across all repositories of the ILD; one started while it is taken runs at its usual address. Calls from a browser need CORS on the service, and a server that passes calls on must send them through the proxy in HTTP_PROXY."
@@ -62,11 +63,15 @@ public sealed class ConfigTools
       },
       "fieldReference": {
         "preview.defaultProfile": "Optional. Name of the profile to use by default.",
-        "preview.profiles": "Required within 'preview'. Map of profile name to { install, services, volumes }.",
+        "preview.profiles": "Required within 'preview'. Map of profile name to { install, services, afterStart, volumes }.",
         "volumes": "Optional. Names of the profile's volumes, letters, digits and '-' only, unique regardless of case. Reference each as ${VOLUME:<name>}; naming an undeclared volume is a config error.",
         "install[].cwd": "Optional. Working directory relative to the worktree root. Defaults to the worktree root.",
         "install[].command": "Required. Shell command run once to provision the worktree (e.g. dependency install).",
         "install[].env": "Optional. Extra environment variables for the step.",
+        "afterStart": "Optional. Steps run in order once every service of a full preview start is healthy, e.g. to seed data through the app's own API; the preview counts as started once they have ended. Starting or restarting a single service does not run them, and skipInstall does not skip them. They run on every full start, so unless the profile is selfContained they must cope with data already there. Output is the 'after-start' log.",
+        "afterStart[].command": "Required. Shell command, e.g. ./seed.sh http://127.0.0.1:${PORT:backend}. A non-zero exit fails the start.",
+        "afterStart[].cwd": "Optional. Working directory relative to the worktree root. Defaults to the worktree root.",
+        "afterStart[].env": "Optional. Extra environment variables for the step; values may use template tokens.",
         "services[].name": "Required. Unique (case-insensitive) service name within the profile; it names the service's log file, so it starts with a letter or digit and holds only letters, digits, '.', '_' and '-'.",
         "services[].command": "Required. Shell command that starts the long-running service in the foreground.",
         "services[].cwd": "Optional. Working directory relative to the worktree root.",
@@ -143,6 +148,7 @@ public sealed class ConfigTools
                 "items": { "type": "string", "pattern": "^[A-Za-z0-9-]+$" }
               },
               "install": { "type": "array", "items": { "$ref": "#/definitions/command" } },
+              "afterStart": { "type": "array", "items": { "$ref": "#/definitions/command" } },
               "services": {
                 "type": "array",
                 "minItems": 1,

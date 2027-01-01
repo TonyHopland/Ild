@@ -25,10 +25,11 @@ public static class PreviewPaths
         => ["preview", WorktreeSlug(normalizedWorktreePath)];
 
     /// <summary>
-    /// Where the per-service and install logs go. Deliberately <em>not</em> the
+    /// Where the per-service, install and after-start logs go. Deliberately <em>not</em> the
     /// shared state directory: these files are opened, appended to and read back by
     /// the orchestrator — the stdout/stderr pumps
-    /// (<see cref="PreviewLauncher.LaunchServiceAsync"/>, <see cref="PreviewLauncher.RunInstallStepsAsync"/>)
+    /// (<see cref="PreviewLauncher.LaunchServiceAsync"/>, <see cref="PreviewLauncher.RunInstallStepsAsync"/>,
+    /// <see cref="PreviewLauncher.RunAfterStartStepsAsync"/>)
     /// run in-process, and <see cref="WorktreePreviewService.GetServiceLogAsync"/> serves them to
     /// <c>get_preview_logs</c>.
     ///

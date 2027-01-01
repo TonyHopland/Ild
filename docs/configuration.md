@@ -541,7 +541,7 @@ ILD keeps each result by the exact contents of the run's worktree (uncommitted c
 - **The copy is built from the worktree as it is**, uncommitted changes included, in a checkout of its own. Files git ignores, such as `node_modules`, are not in it, so the profile's `install` steps build from scratch, every time.
 - **It is apart from the run's preview**: its own ports (`suggestedPort` is not used), `${STATE_DIR}`, volumes and logs, no `hostname` and no preview address. Both can run at once, also from the same profile.
 - **It is stopped however the check ends**, passed, failed, cancelled, the tree moved or ILD restarted. One copy runs per run at a time; other checks still run beside it.
-- **A copy that does not start** leaves the check with no result (`error`), and the check's log holds the log of its services or else of its install steps.
+- **A copy that does not start** leaves the check with no result (`error`), and the check's log holds the log of its services and of its [`afterStart` steps](#steps-after-the-start), or else of its install steps.
 
 `onDemand: true` keeps a check out of "all checks": `run_checks` without `checks`, a Check node that lists none and `{{Checks.Status}}` and `{{Checks.Summary}}` leave it out. It runs when it is named, by `run_checks` with `checks`, by a Check node that lists it, or by a command that equals one of its `aliases`.
 
@@ -558,14 +558,39 @@ A loop runs checks with a **Check** node: it starts the named checks, or every c
 | `selfContained` | boolean | The profile brings all it needs. It never gets the preview `.env`, whoever starts it, nor the data of **Keep preview data between runs**; [package feed](#package-feeds) credentials still apply. Its `${STATE_DIR}` is its own and, like its volumes, empty at every full start. Only such a profile can be a [check's preview](#a-check-that-needs-the-app-running) |
 | `install`  | array | Ordered list of one-time setup commands run before services start (idempotent)                          |
 | `services` | array | Ordered list of long-running services to start; each must become healthy                                |
+| `afterStart` | array | Ordered list of commands run once every service is healthy — see [Steps after the start](#steps-after-the-start) |
 | `volumes`  | array | Names of the profile's data folders, used as `${VOLUME:name}` — see [Preview volumes](#preview-volumes) |
 
-### Install step fields
+### Step fields
 
-| Field     | Type   | Description                                     |
-| --------- | ------ | ----------------------------------------------- |
-| `cwd`     | string | Working directory relative to the worktree root |
-| `command` | string | Shell command to run                            |
+A step of `install` or `afterStart`:
+
+| Field     | Type   | Description                                                                 |
+| --------- | ------ | --------------------------------------------------------------------------- |
+| `cwd`     | string | Working directory relative to the worktree root                             |
+| `command` | string | Shell command to run                                                        |
+| `env`     | object | Environment variables for the step (values may use [tokens](#token-syntax)) |
+
+### Steps after the start
+
+Install steps run before the services, so what needs the running app, such as seeding it through its own API, goes in `afterStart`:
+
+```json
+"seeded": {
+  "selfContained": true,
+  "services": [
+    { "name": "backend", "port": "backend", "command": "./serve.sh --host ${HOST} --port ${PORT}", "healthUrl": "http://127.0.0.1:${PORT}/health" }
+  ],
+  "afterStart": [{ "command": "./seed.sh http://127.0.0.1:${PORT:backend}" }]
+}
+```
+
+- The steps run in order, with the same tokens and environment as install steps. `${PORT}` names no service here, so write `${PORT:name}`.
+- They run on every full start of the preview, once all its services are healthy, and the preview counts as started when they have ended. `skipInstall` does not skip them.
+- Starting or restarting a single service does not run them, and neither does a Start node's install. Starting a preview that is already running changes nothing, so it does not run them either.
+- Unless the profile is `selfContained`, its data is still there at the next start, so a step must cope with data it has already added.
+- A step that exits with another code than 0 fails the start, which names the step and stops the services. Later steps do not run.
+- Their output is in `after-start.log`, beside `install.log`; `get_preview_logs` reads it as the service `after-start`.
 
 ### Service fields
 

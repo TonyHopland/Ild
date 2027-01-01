@@ -633,7 +633,7 @@
     "type": "object",
     "properties": {
       "service": {
-        "description": "Service name as declared in ild.config.json.",
+        "description": "Service name as declared in ild.config.json, or 'install' or 'after-start'.",
         "type": "string"
       },
       "workItemId": {

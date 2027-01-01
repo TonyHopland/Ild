@@ -67,6 +67,10 @@ internal sealed class PreviewProfileConfig
     public List<string>? Volumes { get; set; }
     public List<PreviewCommandConfig> Install { get; set; } = new();
     public List<PreviewServiceConfig> Services { get; set; } = new();
+
+    /// <summary>Steps run once every service of a whole start is healthy.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<PreviewCommandConfig>? AfterStart { get; set; }
 }
 
 internal class PreviewCommandConfig

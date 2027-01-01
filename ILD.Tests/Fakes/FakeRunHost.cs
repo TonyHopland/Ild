@@ -462,6 +462,13 @@ internal sealed class FakeRunProcess : IRunProcess
 
     public async Task WaitForExitAsync(CancellationToken ct = default) => await _exited.Task.WaitAsync(ct);
 
+    /// <summary>Ends a command that was left hanging, with <paramref name="code"/>.</summary>
+    public void Exit(int code)
+    {
+        _exitCode = code;
+        _exited.TrySetResult();
+    }
+
     public bool TryKill() => TryKill(out _);
 
     public bool TryKill(out string? failure)

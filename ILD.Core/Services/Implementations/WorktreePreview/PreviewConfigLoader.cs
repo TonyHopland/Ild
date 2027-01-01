@@ -277,6 +277,8 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
             throw new InvalidOperationException($"Preview profile '{profileName}' has a service that is null.");
         if (profile.Install is null || profile.Install.Any(s => s is null))
             throw new InvalidOperationException($"Preview profile '{profileName}' has \"install\" or an install step that is null.");
+        if (profile.AfterStart?.Any(s => s is null) == true)
+            throw new InvalidOperationException($"Preview profile '{profileName}' has an afterStart step that is null.");
 
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (index, service) in profile.Services.Index())
@@ -300,7 +302,7 @@ internal sealed class PreviewConfigLoader(IRunFiles files)
         => PreviewVolumes.Validate(
             profileName,
             profile.Volumes,
-            PreviewTemplates.Tokens(profile.Install.SelectMany(PreviewTemplates.Templates).Concat(profile.Services.SelectMany(PreviewTemplates.Templates))));
+            PreviewTemplates.Tokens(profile.Install.Concat(profile.Services).Concat(profile.AfterStart ?? []).SelectMany(PreviewTemplates.Templates)));
 
     private static readonly Regex SafeServiceNameRegex = new(@"^[A-Za-z0-9][A-Za-z0-9._-]*\z", RegexOptions.Compiled);
 

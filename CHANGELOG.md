@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A preview profile can run `afterStart` steps once its services are healthy, to seed data.**
 - **A check can run against its own throwaway preview (`preview`), and only when named (`onDemand`).**
 - **Agents can ask to delete a work item they did not create, and you decide.**
 - **Set the name and email agents commit with in Settings → General, or per remote provider.**

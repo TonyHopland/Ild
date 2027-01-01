@@ -42,7 +42,7 @@ namespace ILD.Core.Services.Interfaces;
 /// The runtime writes them to its own npm user config and hands every preview
 /// process <c>NPM_CONFIG_USERCONFIG</c> and <c>VSS_NUGET_EXTERNAL_FEED_ENDPOINTS</c>
 /// over everything else, <paramref name="CustomEnv"/> included. The file exists only
-/// while an install step or a service of the preview is running.
+/// while an install step, a service or an after-start step of the preview is running.
 /// </param>
 /// <param name="StartDependencies">
 /// For a single-service start: launch the services whose port aliases it references
@@ -83,7 +83,7 @@ public interface IPreviewCopy : IAsyncDisposable
     CancellationToken Stopping { get; }
 }
 
-/// <summary>The copy did not start; <see cref="Log"/> is what its services, or else its install steps, printed.</summary>
+/// <summary>The copy did not start; <see cref="Log"/> is what its services and <c>afterStart</c> steps, or else its install steps, printed.</summary>
 public sealed class PreviewCopyFailedException(string message, string log, Exception inner) : InvalidOperationException(message, inner)
 {
     public string Log { get; } = log;
