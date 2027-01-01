@@ -109,7 +109,16 @@ public class Request : IWorkItemRecord
 
     /// <summary>The text cut to <paramref name="max"/> characters, ending in an ellipsis when it was cut, so it fits the column it is written to.</summary>
     public static string? Fit(string? text, int max)
-        => text is null || text.Length <= max ? text : text[..(max - 1)] + "…";
+    {
+        if (text is null || text.Length <= max) return text;
+        // PostgreSQL refuses half a surrogate pair.
+        var end = char.IsHighSurrogate(text[max - 2]) ? max - 2 : max - 1;
+        return text[..end] + "…";
+    }
+
+    /// <summary>The reason a decider gave for a no, whole; null when they gave none.</summary>
+    public static string? GivenReason(string? reason)
+        => reason is null ? null : AppDbContext.WithoutNul(reason).Trim() is { Length: > 0 } given ? given : null;
 }
 
 /// <summary>The stable identifiers of what can be asked (ADR-0048).</summary>

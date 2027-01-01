@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import RequestCard from "./RequestCard";
+import { RequestDrafts } from "./requestDrafts";
 import { requestService } from "../services/requests";
 import { makeRequest } from "../test-support.requests";
 import { repositoryService } from "../services/auth";
@@ -208,6 +209,119 @@ describe("a pending request", () => {
       true,
     );
     expect(buttons()).toEqual(["Approve", "Reject"]);
+  });
+});
+
+describe("a long reason for rejecting", () => {
+  const pr = () => makeRequest({ kind: "openPr", payload: { branch: "b", target: "main" } });
+  const typeReason = (text: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    const box = screen.getByLabelText<HTMLTextAreaElement>("Rejection reason (optional)");
+    fireEvent.change(box, { target: { value: text } });
+    return box;
+  };
+  const confirm = () => within(screen.getByRole("dialog")).getByRole("button", { name: "Reject" });
+
+  test("over the limit of its kind it stays whole, says so and cannot be sent", () => {
+    renderCard(makeRequest());
+
+    const box = typeReason("r".repeat(2000));
+    expect(screen.getByRole("status").textContent).toContain("limit is reached");
+    expect(confirm().hasAttribute("disabled")).toBe(false);
+    fireEvent.change(box, { target: { value: "r".repeat(2001) } });
+
+    expect(box.value).toHaveLength(2001);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "The reason is 2,001 characters and at most 2,000 are allowed",
+    );
+    expect(confirm().hasAttribute("disabled")).toBe(true);
+  });
+
+  test("a pull request's is sent whole", () => {
+    const reject = vi.spyOn(requestService, "reject").mockReturnValue(new Promise(() => {}));
+    renderCard(pr());
+
+    typeReason("r".repeat(5000));
+    fireEvent.click(confirm());
+
+    expect(reject).toHaveBeenCalledWith("r-1", "r".repeat(5000));
+  });
+
+  /** A card over shared drafts, with each rejection it sends left for the test to answer. */
+  function renderOverDrafts() {
+    const sent: { land: () => void; fail: (error: unknown) => void }[] = [];
+    vi.spyOn(requestService, "reject").mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          sent.push({ land: () => resolve({} as AiRequest), fail: reject });
+        }),
+    );
+    const drafts = new RequestDrafts();
+    const show = () =>
+      render(
+        <MemoryRouter>
+          <RequestCard request={pr()} drafts={drafts} />
+        </MemoryRouter>,
+      );
+    const lists = (...reads: string[][]) =>
+      act(() => reads.forEach((ids) => drafts.keepOnly(new Set(ids))));
+    return { sent, drafts, show, lists };
+  }
+
+  const refusal = (state: string, message: string) => ({
+    status: 409,
+    message,
+    details: { request: { state } },
+  });
+  const undelivered = refusal("pending", "The WorkItem Server could not be reached.");
+
+  test.each([
+    ["is refused, before a list without it lands", undelivered, ["r-1"]],
+    ["is refused, after a list without it landed", undelivered, []],
+    ["fails without an answer", { status: 502, message: "Bad gateway" }, ["r-1"]],
+  ])("is kept when a rejection %s", async (_, error, listedAtFailure) => {
+    const { sent, drafts, show, lists } = renderOverDrafts();
+    show();
+    typeReason("Not yet");
+    fireEvent.click(confirm());
+
+    lists(listedAtFailure);
+    await act(async () => sent[0].fail(error));
+    lists(["r-1"], [], ["r-1"]);
+
+    expect(drafts.read("r-1")).toMatchObject({ reason: "Not yet", rejectOpen: true });
+  });
+
+  test("is kept, with why, when a second rejection is refused while the first is delivered", async () => {
+    const { sent, drafts, show, lists } = renderOverDrafts();
+    const { unmount } = show();
+    typeReason("Not yet");
+    fireEvent.click(confirm());
+    unmount();
+    show();
+    fireEvent.click(confirm());
+
+    await act(async () => sent[1].fail(refusal("rejected", "Already rejected.")));
+    lists([]);
+    await act(async () => sent[0].fail(undelivered));
+    lists([]);
+
+    expect(drafts.read("r-1")).toMatchObject({
+      reason: "Not yet",
+      refusal: "The WorkItem Server could not be reached.",
+    });
+  });
+
+  test("goes with the request once a rejection lands", async () => {
+    const { sent, drafts, show, lists } = renderOverDrafts();
+    show();
+    typeReason("Not yet");
+    fireEvent.click(confirm());
+
+    await act(async () => sent[0].land());
+    lists([]);
+
+    expect(drafts.read("r-1").reason).toBe("");
   });
 });
 

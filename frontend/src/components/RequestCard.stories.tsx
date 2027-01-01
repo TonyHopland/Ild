@@ -278,6 +278,22 @@ export const RejectWithAReason: Story = {
   },
 };
 
+/** A paste over the limit of the reason stays whole and cannot be sent until it is shortened. */
+export const ReasonOverTheLimit: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Reject" }));
+    const reason = canvas.getByLabelText("Rejection reason (optional)");
+    await userEvent.click(reason);
+    await userEvent.paste("x".repeat(2100));
+    await expect(reason).toHaveValue("x".repeat(2100));
+    await expect(canvas.getByRole("alert")).toHaveTextContent("at most 2,000 are allowed");
+    await expect(
+      within(canvas.getByRole("dialog")).getByRole("button", { name: "Reject" }),
+    ).toBeDisabled();
+  },
+};
+
 const onItem = (fields: Partial<AiRequest>) =>
   makeRequest({
     kind: "merge",

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useNumberShortcuts } from "../hooks/useNumberShortcuts";
 import Icon from "./Icon";
 import { confirmToneOf, outputLabel } from "./feedbackAnswers";
@@ -30,6 +30,8 @@ interface RequestDecisionProps {
   rejectConfirm?: string;
   /** What the reason box says before anything is typed. */
   rejectPlaceholder?: string;
+  /** The most characters the reason may have; null for no limit. */
+  reasonLimit?: number | null;
   /** More actions, after Approve and Reject unless placed first. */
   extraActions?: ReactNode;
   /** Where the extra actions go among Approve and Reject; last by default. */
@@ -46,6 +48,8 @@ interface RequestDecisionProps {
 // The run feedback buttons say the same, so a person answers a request and a question alike.
 const APPROVE = outputLabel("OnSuccess");
 const REJECT = outputLabel("OnFailure");
+
+const count = (characters: number) => characters.toLocaleString("en-US");
 
 /** A 409 means it was decided elsewhere first, or could not be done yet: the owner's re-read shows how. */
 function isRefusal(err: unknown): boolean {
@@ -84,6 +88,7 @@ export default function RequestDecision({
   keyConfirm,
   rejectConfirm = "It is not done, and whoever asked is told.",
   rejectPlaceholder = "Why not? (optional)",
+  reasonLimit = 2000,
   extraActions,
   extraActionsPlacement = "last",
   extraActionsOnlyWhilePending = true,
@@ -101,6 +106,11 @@ export default function RequestDecision({
   const [rejectBusy, setRejectBusy] = useState(false);
   const [rejectError, setRejectError] = useState<string | null>(null);
   const decisionBusy = approveBusy || rejectBusy;
+  // Counted as it is sent. The box takes any length, as a `maxLength` would drop the rest of a paste unsaid.
+  const reasonLength = reasonDraft.trim().length;
+  const overLimit = reasonLimit !== null && reasonLength > reasonLimit;
+  const atLimit = reasonLength === reasonLimit;
+  const limitNoteId = useId();
   // A decision that went through; the card may stay until its owner has read again.
   const [landed, setLanded] = useState(false);
   const extra = pending || !extraActionsOnlyWhilePending ? extraActions : null;
@@ -282,16 +292,28 @@ export default function RequestDecision({
             placeholder={rejectPlaceholder}
             value={reasonDraft}
             onChange={(e) => changeDraft({ reason: e.target.value })}
-            maxLength={2000}
             rows={2}
             readOnly={rejectBusy || landed}
+            aria-invalid={overLimit || undefined}
+            aria-describedby={overLimit || atLimit ? limitNoteId : undefined}
           />
+          {atLimit && (
+            <p id={limitNoteId} className="proposal-reject-limit" role="status">
+              {count(reasonLength)} of {count(reasonLimit)} characters: the limit is reached.
+            </p>
+          )}
+          {overLimit && (
+            <p id={limitNoteId} className="proposal-error" role="alert">
+              The reason is {count(reasonLength)} characters and at most {count(reasonLimit)} are
+              allowed. Shorten it to reject.
+            </p>
+          )}
           <div className="proposal-actions">
             <button
               type="button"
               className={`btn ${confirmToneOf("OnFailure")} btn-sm`}
               onClick={() => void handleReject()}
-              disabled={decisionBusy}
+              disabled={decisionBusy || overLimit}
             >
               {REJECT}
             </button>

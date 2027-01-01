@@ -201,7 +201,7 @@ public sealed class RequestService : IRequestService
 
         // The no is written: what follows does not stop for a caller that went away.
         var rejected = (await _requests.GetAsync(id, CancellationToken.None))!;
-        if (request.Kind == RequestKinds.OpenPr && await RejectOpenPrAsync(request, rejected.Reason, decider) is { } undelivered)
+        if (request.Kind == RequestKinds.OpenPr && await RejectOpenPrAsync(request, Request.GivenReason(reason), decider) is { } undelivered)
         {
             await _requests.ReopenRejectedAsync(id, undelivered, CancellationToken.None);
             var reopened = (await _requests.GetAsync(id, CancellationToken.None))!;

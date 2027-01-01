@@ -97,7 +97,13 @@ public class RequestsController : ControllerBase
 
     [HttpPost("{id:guid}/reject")]
     public async Task<IActionResult> Reject(Guid id, [FromBody] RejectRequestRequest? request, CancellationToken ct)
-        => await DecisionAsync(await _service.RejectAsync(id, request?.Reason, Decider, ct), ct);
+    {
+        // The reason for not opening a pull request is the run's feedback, which has no limit; the request only keeps a copy.
+        if (ILD.Data.Entities.Request.GivenReason(request?.Reason)?.Length > ILD.Data.Entities.Request.MaxReasonLength
+            && await _requests.GetAsync(id, ct) is { Kind: not RequestKinds.OpenPr })
+            return BadRequest(new { error = $"The reason is longer than {ILD.Data.Entities.Request.MaxReasonLength} characters." });
+        return await DecisionAsync(await _service.RejectAsync(id, request?.Reason, Decider, ct), ct);
+    }
 
     private WorkItemActor Decider => WorkItemActor.Human(User.Identity?.Name ?? string.Empty);
 

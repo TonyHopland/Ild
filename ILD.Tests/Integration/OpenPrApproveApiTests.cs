@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace ILD.Tests.Integration;
 
-/// <summary>The title and description a person may send with the approval of an ask to open a pull request, over the HTTP API.</summary>
+/// <summary>What a person may send with their decision on an ask to open a pull request, over the HTTP API.</summary>
 public class OpenPrApproveApiTests(OpenPrApproveApiTests.Host host) : IClassFixture<OpenPrApproveApiTests.Host>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -75,5 +75,22 @@ public class OpenPrApproveApiTests(OpenPrApproveApiTests.Host host) : IClassFixt
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(RequestStates.Pending, await StateOfAsync(id));
+    }
+
+    [Fact]
+    public async Task A_long_reason_is_refused_for_another_kind_and_taken_for_a_pull_request()
+    {
+        var comment = await AskAsync(RequestKinds.IssueComment, new RequestPayloads.IssueComment("https://example.com/o/r/issues/1", "hi").ToJson());
+        var open = await AskToOpenAsync();
+        var body = new { reason = new string('r', Request.MaxReasonLength + 1) };
+
+        var refused = await host.Operator.PostAsJsonAsync($"/api/v1/requests/{comment}/reject", body, Ct);
+        var taken = await host.Operator.PostAsJsonAsync($"/api/v1/requests/{open}/reject", body, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains($"{Request.MaxReasonLength} characters", (await ReadAsync(refused)).GetProperty("error").GetString());
+        Assert.Equal(RequestStates.Pending, await StateOfAsync(comment));
+        Assert.Equal(HttpStatusCode.OK, taken.StatusCode);
+        Assert.Equal(RequestStates.Rejected, await StateOfAsync(open));
     }
 }

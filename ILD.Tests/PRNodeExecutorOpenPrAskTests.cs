@@ -129,7 +129,8 @@ public class PRNodeExecutorOpenPrAskTests : IDisposable
     public async Task Rejection_follows_on_rejected_with_the_reason_and_pushes_nothing()
     {
         var b = Builder(RemoteWorkItemPermissionState.Ask);
-        b.Run.ExternalActionResult = "Wait for the design review";
+        var reason = new string('r', 5000) + " Wait for the design review";
+        b.Run.ExternalActionResult = reason;
         b.Run.ExternalActionResultType = ExternalActionResultType.Reject;
 
         var outcomes = await b.RunAsync();
@@ -138,7 +139,7 @@ public class PRNodeExecutorOpenPrAskTests : IDisposable
         var rejected = Assert.IsType<NodeOutcome.Success>(Assert.Single(outcomes));
         Assert.Equal(EdgeType.Custom, rejected.Edge);
         Assert.Equal(LoopOutputs.OnRejected, rejected.EdgeName);
-        Assert.Contains("Wait for the design review", rejected.Output);
+        Assert.EndsWith(reason, rejected.Output);
     }
 
     [Theory]

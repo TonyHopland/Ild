@@ -85,10 +85,9 @@ public static class RequestView
     }
 }
 
-/// <summary>The optional reason a person gives for rejecting a request.</summary>
+/// <summary>The optional reason a person gives for rejecting a request; how long it may be depends on the request's kind.</summary>
 public sealed class RejectRequestRequest
 {
-    [System.ComponentModel.DataAnnotations.StringLength(Request.MaxReasonLength)]
     public string? Reason { get; set; }
 }
 

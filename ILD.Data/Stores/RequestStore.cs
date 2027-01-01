@@ -228,8 +228,7 @@ public sealed class RequestStore : IRequestStore
 
     public Task<int> RejectAsync(Guid id, string? reason, string decidedBy, CancellationToken ct, string decidedByKind = DeciderKinds.Human)
     {
-        var trimmed = reason is null ? null : AppDbContext.WithoutNul(reason).Trim();
-        var kept = trimmed is "" ? null : Request.Fit(trimmed, Request.MaxReasonLength);
+        var kept = Request.Fit(Request.GivenReason(reason), Request.MaxReasonLength);
         return _db.Requests
             .Where(r => r.Id == id && r.State == RequestStates.Pending)
             .ExecuteUpdateAsync(s => s

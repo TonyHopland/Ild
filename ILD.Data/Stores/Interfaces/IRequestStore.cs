@@ -62,7 +62,7 @@ public interface IRequestStore
     /// <summary>Rejected back to pending with <paramref name="reason"/>, for a rejection that could not be delivered. Stale instead when the requester asked again meanwhile. The rows written.</summary>
     Task<int> ReopenRejectedAsync(Guid id, string? reason, CancellationToken ct);
 
-    /// <summary>Pending to rejected, keeping the trimmed reason (null when empty). The rows written.</summary>
+    /// <summary>Pending to rejected, keeping a copy of the trimmed reason cut to fit (null when empty). The rows written.</summary>
     Task<int> RejectAsync(Guid id, string? reason, string decidedBy, CancellationToken ct, string decidedByKind = DeciderKinds.Human);
 
     /// <summary>Pending to withdrawn, by the requester that made it. The rows written.</summary>

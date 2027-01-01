@@ -1,4 +1,5 @@
 using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Implementations.Executors;
 using ILD.Core.Services.Interfaces;
 using ILD.Core.Services.Remote;
 using ILD.Data;
@@ -7,6 +8,7 @@ using ILD.Data.Enums;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
+using ILD.Tests.Fakes;
 using Moq;
 
 namespace ILD.Tests;
@@ -112,6 +114,58 @@ public class LoopEngineOpenPrAskTests
 
     private static async Task<string> StateOfAsync(LoopEngineHarness h, Guid id)
         => (await new RequestStore(h.Db.Context).GetAsync(id, TestContext.Current.CancellationToken))!.State;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_long_reason_for_a_no_reaches_the_next_node_and_the_run_digest_whole(bool decidedByChat)
+    {
+        var node = new PrNodeBuilder();
+        string? received = null;
+        using var h = new LoopEngineHarness(configure: services => services.AddSingleton<IRequestEvents>(sp =>
+            new RequestEvents(new RequestStore(sp.GetRequiredService<AppDbContext>()), sp.GetRequiredService<IWorkItemNotifier>())));
+        h.AddNode("pr", NodeType.PR);
+        h.AddNode("fix", NodeType.AI);
+        h.AddEdge("pr", "fix", EdgeType.Custom, LoopOutputs.OnRejected);
+        var ask = new ScriptedExecutor(NodeType.PR, new NodeOutcome.NodeStarting("open"),
+            new NodeOutcome.WaitingAction(HumanFeedbackReasons.OpenPrAwaitingApproval, "preview", "OnSuccess,OnFailure"));
+        h.Registry.Register(new StubExecutor(NodeType.PR, ctx => ctx.Run.ExternalActionResult is null
+            ? ask.ExecuteAsync(ctx)
+            : new PRNodeExecutor().ExecuteAsync(ctx with { Services = node.Services() })));
+        h.Registry.Register(new StubExecutor(NodeType.AI, ctx =>
+        {
+            received = ctx.Run.PreviousNodeOutput;
+            return new ScriptedExecutor(NodeType.AI, new NodeOutcome.NodeStarting("fix")).ExecuteAsync(ctx);
+        }));
+        h.SeedRun("pr");
+        await h.RunAsync();
+        var asked = await AskedAtAsync(h);
+        var manager = new Mock<IWorkItemManager>();
+        manager.Setup(m => m.SubmitHumanFeedbackAnswerAsync(h.WorkItemId, h.RunId, It.IsAny<Guid>(), "OnFailure", It.IsAny<string>(), It.IsAny<WorkItemActor?>(), true))
+            .Returns(async (string _, Guid runId, Guid visit, string _, string input, WorkItemActor? by, bool _) =>
+            {
+                var answer = WorkItemAnswers.HumanAnswer.Rejection(input);
+                await h.Engine.DeliverHumanFeedbackAsync(runId, visit, answer.Signal, answer.Feedback, answer.EdgeName, by);
+                return true;
+            });
+        var reason = new string('r', 4980) + " and the last point";
+
+        var decision = await ServiceOver(h, manager).RejectAsync(asked.Id, reason,
+            decidedByChat ? WorkItemActor.Chat("alice", Guid.NewGuid()) : TestActors.Human, TestContext.Current.CancellationToken);
+        await h.WaitUntilIdleAsync();
+
+        Assert.Equal(RequestDecisionOutcome.Rejected, decision.Outcome);
+        Assert.EndsWith(reason, received);
+        var digest = await new LoopRunDigestService(h.Db.Context).GetAsync(h.RunId, fullText: true, TestContext.Current.CancellationToken);
+        Assert.Contains(digest!.Feedback, f => f.Kind == "received" && f.Text!.EndsWith(reason));
+    }
+
+    private sealed class StubExecutor(NodeType type, Func<NodeExecutionContext, IAsyncEnumerable<NodeOutcome>> run) : INodeExecutor
+    {
+        public NodeType NodeType => type;
+
+        public IAsyncEnumerable<NodeOutcome> ExecuteAsync(NodeExecutionContext ctx) => run(ctx);
+    }
 
     [Fact]
     public async Task Retrying_the_run_from_a_node_makes_the_pending_ask_stale()
