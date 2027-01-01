@@ -32,7 +32,6 @@ A repository's form also sets:
 - **Keep preview data between runs** and **Reset preview data**. See [Preview volumes](configuration.md#preview-volumes).
 - **Parallelism**: how many of its work items run at once; 0 is unlimited.
 - **Package feeds**: the [feeds](configuration.md#package-feeds) its runs get.
-- **New items start in**: Backlog or Work queue, for items created through the API.
 - **Default permissions for new work items**: what an AI may do on a new work item. Existing items keep theirs.
 
 What runs and previews do in a repository comes from its [ild.config.json](configuration.md#ildconfigjson).

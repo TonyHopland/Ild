@@ -15,19 +15,19 @@ namespace ILD.Tests.Integration;
 /// <summary>
 /// Integration tests for the agent-scoped API surface (<c>/api/v1/agent/...</c>)
 /// consumed by the ILD MCP server. Two contracts matter most:
-///   - items created via this surface MUST land in Backlog regardless of the
-///     repository's <c>DefaultIntakeStatus</c>, because agents may not start work,
+///   - items created via this surface MUST land in Backlog, because agents may not
+///     start work,
 ///   - items MUST be stamped with the originating LoopRun id (from header or
 ///     body) so a user can batch-clean up rogue agent output.
 /// </summary>
 public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<SharedApiFactory>
 {
     [Fact]
-    public async Task CreateWorkItem_forces_backlog_even_when_repo_default_is_workqueue()
+    public async Task CreateWorkItem_lands_in_the_backlog()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
 
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.WorkQueue);
+        var repoId = await SeedRepositoryAsync(factory);
 
         var resp = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
         {
@@ -60,7 +60,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task CreateWorkItem_stamps_run_id_from_header()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var runId = await SeedRunAsync(factory);
 
         var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/workitems")
@@ -80,7 +80,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task CreateWorkItem_stamps_chat_session_id_from_header()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.WorkQueue);
+        var repoId = await SeedRepositoryAsync(factory);
         var chatSessionId = await SeedChatSessionAsync(factory);
 
         var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/workitems")
@@ -103,7 +103,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task ListWorkItems_filters_by_createdByLoopRunId()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var runA = await SeedRunAsync(factory);
         var runB = await SeedRunAsync(factory);
 
@@ -121,7 +121,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task UpdateWorkItem_succeeds_for_item_created_by_the_same_run()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var runId = await SeedRunAsync(factory);
 
         var itemId = await CreateAsync(client, "original", runId, repoId);
@@ -143,7 +143,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task UpdateWorkItem_only_asks_for_an_item_created_by_a_different_run()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var ownerRun = await SeedRunAsync(factory);
         var otherRun = await SeedRunAsync(factory);
 
@@ -167,7 +167,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task UpdateWorkItem_without_a_session_header_is_refused_and_changes_nothing()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var runId = await SeedRunAsync(factory);
 
         var itemId = await CreateAsync(client, "owned", runId, repoId);
@@ -189,7 +189,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task Branch_and_base_branch_are_stored_trimmed_replaced_left_alone_and_cleared()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var runId = await SeedRunAsync(factory);
 
         var create = new HttpRequestMessage(HttpMethod.Post, "/api/v1/agent/workitems")
@@ -243,7 +243,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task A_refused_branch_name_is_neither_created_nor_saved(string field, string name, string reason)
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var runId = await SeedRunAsync(factory);
 
         var create = await client.PostAsJsonAsync("/api/v1/agent/workitems", new Dictionary<string, string>
@@ -292,8 +292,8 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
         // An agent working in a run's worktree must still see which repository
         // that run belongs to after a human re-points the item for its next run.
         var client = await factory.CreateAuthenticatedClientAsync();
-        var runRepoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
-        var editedRepoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var runRepoId = await SeedRepositoryAsync(factory);
+        var editedRepoId = await SeedRepositoryAsync(factory);
         var itemId = await CreateAsync(client, "repointed", runId: null, runRepoId);
 
         using (var scope = factory.Services.CreateScope())
@@ -354,7 +354,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task DeleteWorkItem_succeeds_for_item_created_by_the_same_run()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var runId = await SeedRunAsync(factory);
 
         var itemId = await CreateAsync(client, "disposable", runId, repoId);
@@ -372,7 +372,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task DeleteWorkItem_is_forbidden_for_item_created_by_a_different_run()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var ownerRun = await SeedRunAsync(factory);
         var otherRun = await SeedRunAsync(factory);
 
@@ -392,7 +392,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task DeleteWorkItem_is_scoped_to_the_creating_chat_session()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var chatSessionId = await SeedChatSessionAsync(factory);
 
         // Create via a chat session (chat header, no run header).
@@ -421,7 +421,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task UpdateWorkItem_is_scoped_to_the_creating_chat_session()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var chatSessionId = await SeedChatSessionAsync(factory);
 
         // Create via a chat session (chat header, no run header).
@@ -459,7 +459,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task CreateWorkItem_rejects_unknown_dependency()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
 
         var resp = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
         {
@@ -475,7 +475,7 @@ public class AgentApiIntegrationTests(SharedApiFactory factory) : IClassFixture<
     public async Task CreateWorkItem_attaches_known_dependency()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
 
         var depId = await CreateAsync(client, "dep", null, repoId);
         var resp = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
@@ -676,7 +676,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
     public async Task GetPreview_for_workitem_without_a_worktree_returns_bad_request()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
 
         // A freshly-created agent work item has no run and therefore no worktree,
         // so the preview surface refuses it the same way the human controller does.
@@ -1027,7 +1027,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
     public async Task ListWorkItems_returns_lightweight_projection_without_full_body()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
 
         var longBody = "First line of the body.\n" + new string('x', 400);
         var create = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
@@ -1068,7 +1068,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         // Own host: it orders and counts every work item on the board.
         await using var ownHost = new ApiFactory();
         var client = await ownHost.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(ownHost, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(ownHost);
         var runId = await SeedRunAsync(ownHost);
         var older = await CreateAsync(client, "older", runId, repoId, services: ownHost.Services);
         var newer = await CreateAsync(client, "newer", runId, repoId, services: ownHost.Services);
@@ -1109,7 +1109,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
     public async Task ListWorkItems_exposes_dependency_and_reverse_edges()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
 
         var depId = await CreateAsync(client, $"dep {repoId:N}", null, repoId);
         var create = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
@@ -1134,7 +1134,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
     public async Task ListWorkItems_caps_the_blockedBy_id_array_but_keeps_an_exact_count()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
 
         // 51 dependencies — one over the 50-id cap — so the array is bounded while
         // blockedByCount still reports the true total.
@@ -1163,7 +1163,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
     public async Task GetWorkItem_returns_reverse_blocks_and_no_conversation()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
 
         var depId = await CreateAsync(client, "dep", null, repoId);
         var create = await client.PostAsJsonAsync("/api/v1/agent/workitems", new
@@ -1194,7 +1194,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
     public async Task GetWorkItem_with_includeConversation_returns_only_the_latest_runs_projected_conversation()
     {
         var client = await factory.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(factory, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(factory);
         var itemId = await CreateAsync(client, "conversing", runId: null, repoId);
         var ct = TestContext.Current.CancellationToken;
 
@@ -1269,7 +1269,7 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
         // Own host: it orders and counts every work item on the board.
         await using var ownHost = new ApiFactory();
         var client = await ownHost.CreateAuthenticatedClientAsync();
-        var repoId = await SeedRepositoryAsync(ownHost, intake: WorkItemStatus.Backlog);
+        var repoId = await SeedRepositoryAsync(ownHost);
 
         await CreateAsync(client, "one", null, repoId);
         await CreateAsync(client, "two", null, repoId);
@@ -1464,14 +1464,14 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
 
     private static async Task<string> SeedOwnItemAsync(ApiFactory factory)
     {
-        var repositoryId = await SeedRepositoryAsync(factory, WorkItemStatus.Backlog);
+        var repositoryId = await SeedRepositoryAsync(factory);
         var resp = await (await factory.CreateAuthenticatedClientAsync()).PostAsJsonAsync("/api/v1/workitems",
             new { title = "the run's own item", description = "", repositoryId = repositoryId.ToString() });
         resp.EnsureSuccessStatusCode();
         return (await resp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
     }
 
-    private static async Task<Guid> SeedRepositoryAsync(ApiFactory factory, WorkItemStatus intake)
+    private static async Task<Guid> SeedRepositoryAsync(ApiFactory factory)
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -1490,7 +1490,6 @@ var startResp = await client.PostAsync("/api/v1/agent/workitems/" + Guid.NewGuid
             Name = "repo",
             CloneUrl = $"https://example.invalid/{Guid.NewGuid()}/repo.git",
             RemoteProviderId = provider.Id,
-            DefaultIntakeStatus = intake,
             CreatedAt = DateTime.UtcNow,
         };
         db.Repositories.Add(repo);

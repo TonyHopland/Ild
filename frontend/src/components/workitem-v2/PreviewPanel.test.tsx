@@ -21,7 +21,6 @@ function repo(id: string, name: string): Repository {
     cloneUrl: `https://example.com/o/${name}.git`,
     defaultBranch: "main",
     worktreesPath: null,
-    defaultIntakeStatus: WorkItemStatus.Backlog,
     hasPreviewEnv: false,
     createdAt: "2025-01-01T00:00:00Z",
   };
@@ -290,7 +289,6 @@ describe("PreviewPanel against the services", () => {
       cloneUrl: "",
       defaultBranch: null,
       worktreesPath: null,
-      defaultIntakeStatus: WorkItemStatus.Backlog,
       hasPreviewEnv: true,
       createdAt: "2025-01-01T00:00:00Z",
     });

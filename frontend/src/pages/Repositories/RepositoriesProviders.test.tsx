@@ -112,7 +112,6 @@ function repo(id: string, name: string, remoteProviderId: string): Row {
     remoteProviderId,
     defaultBranch: "main",
     worktreesPath: null,
-    defaultIntakeStatus: "Backlog",
     createdAt: "2025-01-01T00:00:00Z",
     updatedAt: null,
   };

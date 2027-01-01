@@ -8,8 +8,6 @@ namespace ILD.Core.Services.Remote;
 /// </summary>
 public static class WorkItemStatusMapping
 {
-    public static RemoteWorkItemStatus ToRemote(this WorkItemStatus status) => ByName<WorkItemStatus, RemoteWorkItemStatus>(status);
-
     public static WorkItemStatus ToLocal(this RemoteWorkItemStatus status) => ByName<RemoteWorkItemStatus, WorkItemStatus>(status);
 
     /// <summary>A number without a name is <c>Backlog</c>.</summary>

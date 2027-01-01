@@ -52,7 +52,7 @@ public class WorkItemStartAnywayApiTests
             var repo = new Repository
             {
                 Id = Guid.NewGuid(), Name = "repo", CloneUrl = "https://example.com/repo.git", RemoteProviderId = provider.Id,
-                DefaultIntakeStatus = WorkItemStatus.Backlog, Parallelism = 1, CreatedAt = DateTime.UtcNow,
+                Parallelism = 1, CreatedAt = DateTime.UtcNow,
             };
             db.RemoteProviders.Add(provider);
             db.Repositories.Add(repo);

@@ -67,7 +67,6 @@ function mockServices(items: WorkItem[]) {
       cloneUrl: "",
       defaultBranch: null,
       worktreesPath: null,
-      defaultIntakeStatus: WorkItemStatus.Backlog,
       createdAt: "2025-01-01T00:00:00Z",
     },
   ]);

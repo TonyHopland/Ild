@@ -42,7 +42,6 @@ public class ExternalAgentGrantTests(ExternalAgentGrantTests.Host host) : IClass
                 Name = "repo",
                 CloneUrl = "https://example.invalid/repo.git",
                 RemoteProviderId = provider.Id,
-                DefaultIntakeStatus = WorkItemStatus.Backlog,
                 CreatedAt = DateTime.UtcNow,
             };
             db.AddRange(provider, repository);

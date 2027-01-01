@@ -1993,9 +1993,6 @@ namespace ILD.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
-                    b.Property<int>("DefaultIntakeStatus")
-                        .HasColumnType("integer");
-
                     b.Property<string>("IssueProject")
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");

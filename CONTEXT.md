@@ -320,7 +320,7 @@ _Avoid_: package source, registry, feed gateway
 - A **LoopRun** executes exactly one pinned **LoopTemplateVersion**. Status is `Running` until Cleanup executes, then `Completed`. PR merge/rejection is handled by a **PR Node** in the graph, not implicit.
 - A **WorkItem** names its **LoopTemplate** by **Loop name**, chosen from `WorkItem.Tags` when it is queued. At run start the engine takes this ILD's template of that name and pins its latest version on the new **LoopRun** row via `LoopTemplateVersionId`. Each subsequent run does so again, so a template edited between runs takes effect on the next run. An item whose name matches no template here, or that has none, is not started (its **Start block**)
 - A **WorkItem** may have dependencies on other **WorkItem**s; it becomes ready when all dependencies reach `Done` status
-- New **WorkItem**s land in either Backlog or Work Queue based on a per-**Repository** gating setting (Backlog = requires human approval to proceed, Work Queue = auto-flows)
+- New **WorkItem**s always land in Backlog; queueing one is a separate step
 - A **WorkItem** is optionally associated with a **Repository**, which it names by **Repository address**; a repository's id is known only to its own ILD. No loop runs without a repository, so an item without one is not started
 - A **Worktree** (and its branch) is created per **LoopRun** by the Start node and removed, with the run's AI session snapshots, when the run ends; the run row — nodes, event log, feedback, PR snapshot — stays. The `WorktreeRetentionSweeper` deletes the run once the work item is Done and the run finished more than `run.retentionDays` days ago (settings-driven; default `14`, so a run lasts from one weekly retro to the next; `0` is the next sweep), and removes what a finished run left behind. A run marked `Retain` keeps everything — worktree, branch, sessions and row — until it is unpinned, and the next sweep then removes its leftovers. The run's metrics fold into the analytics rollup as the row goes; its PR is already on the work item (see **PR History**), which is why nothing about reclaiming a run can lose it. See [ADR-0008](docs/adr/0008-worktree-and-branch-per-run.md)
 - `{{Node.Input}}` resolves to the source node of the incoming edge, not the chronologically previous execution
@@ -338,7 +338,7 @@ _Avoid_: package source, registry, feed gateway
 ## Example Dialogue
 
 > **Dev:** "When I create a work item, does it start running immediately?"
-> **Domain expert:** "Maybe. It lands in Backlog or Work Queue depending on the repository's gating setting. If it has no dependencies and lands in Work Queue, it auto-transitions to Ready, and from there the scheduler will pick it up on its next poll and transition it to Running (subject to the global pause toggle and max-concurrent-runs cap)."
+> **Domain expert:** "No. It lands in Backlog. Once it is queued to Work Queue and has no dependencies, it auto-transitions to Ready, and from there the scheduler will pick it up on its next poll and transition it to Running (subject to the global pause toggle and max-concurrent-runs cap)."
 
 > **Dev:** "Can I change the loop template for a running work item?"
 > **Domain expert:** "Not for the in-flight run — every LoopRun pins the template version it started with, so editing the template mid-run won't disturb it. But the next run on the same WorkItem will pick the latest version of its loop, including any edits. To run another loop, change the item's tags, which changes the loop name it stores."

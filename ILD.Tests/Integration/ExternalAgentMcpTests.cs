@@ -38,7 +38,6 @@ public class ExternalAgentMcpTests(ExternalAgentMcpTests.Host host) : IClassFixt
                 Name = "repo",
                 CloneUrl = "https://example.invalid/repo.git",
                 RemoteProviderId = provider.Id,
-                DefaultIntakeStatus = WorkItemStatus.Backlog,
                 CreatedAt = DateTime.UtcNow,
             };
             db.AddRange(provider, repository);

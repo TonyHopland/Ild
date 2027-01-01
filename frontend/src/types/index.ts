@@ -1131,7 +1131,6 @@ export interface Repository {
   address?: string | null;
   defaultBranch: string | null;
   worktreesPath: string | null;
-  defaultIntakeStatus: WorkItemStatus;
   // Custom .env injected into preview processes. Masked in this payload: the
   // server sends only whether one is set, via `hasPreviewEnv`, and `previewEnv` is
   // populated only when submitting. The plaintext comes from the separate

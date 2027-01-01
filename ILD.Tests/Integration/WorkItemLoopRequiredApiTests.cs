@@ -27,7 +27,6 @@ public class WorkItemLoopRequiredApiTests(WorkItemLoopRequiredApiTests.Host host
         public ApiFactory Factory { get; }
         public HttpClient Human { get; private set; } = null!;
         public Guid RepositoryId { get; } = Guid.NewGuid();
-        public Guid QueueingRepositoryId { get; } = Guid.NewGuid();
 
         public Host()
         {
@@ -48,28 +47,23 @@ public class WorkItemLoopRequiredApiTests(WorkItemLoopRequiredApiTests.Host host
                 Id = Guid.NewGuid(), Name = "test-provider", Type = "forgejo", Url = "https://example.com", CreatedAt = DateTime.UtcNow,
             };
             db.RemoteProviders.Add(provider);
-            foreach (var (id, name, intake) in new[]
-                     {
-                         (RepositoryId, "repo", WorkItemStatus.Backlog),
-                         (QueueingRepositoryId, "queueing", WorkItemStatus.WorkQueue),
-                     })
-                db.Repositories.Add(new Repository
-                {
-                    Id = id, Name = name, CloneUrl = $"https://example.com/{name}.git", RemoteProviderId = provider.Id,
-                    DefaultIntakeStatus = intake, CreatedAt = DateTime.UtcNow,
-                });
+            db.Repositories.Add(new Repository
+            {
+                Id = RepositoryId, Name = "repo", CloneUrl = "https://example.com/repo.git", RemoteProviderId = provider.Id,
+                CreatedAt = DateTime.UtcNow,
+            });
             db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Build" });
             db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Docs" });
             db.LoopTemplates.Add(new LoopTemplate { Id = Guid.NewGuid(), Name = "Old", IsArchived = true });
             await db.SaveChangesAsync(Ct);
         }
 
-        public Task<string> CreateAsync(params string[] tags) => CreateInAsync(RepositoryId, startInBacklog: null, tags);
+        public Task<string> CreateAsync(params string[] tags)
+            => CreateFromAsync(new { title = "item", description = "", repositoryId = RepositoryId.ToString(), tags });
 
-        public async Task<string> CreateInAsync(Guid repositoryId, bool? startInBacklog, params string[] tags)
+        public async Task<string> CreateFromAsync(object body)
         {
-            var created = await Human.PostAsJsonAsync("/api/v1/workitems",
-                new { title = "item", description = "", repositoryId = repositoryId.ToString(), tags, startInBacklog }, Ct);
+            var created = await Human.PostAsJsonAsync("/api/v1/workitems", body, Ct);
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
             return (await ReadJsonAsync(created)).GetProperty("id").GetString()!;
         }
@@ -143,24 +137,20 @@ public class WorkItemLoopRequiredApiTests(WorkItemLoopRequiredApiTests.Host host
         Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "WorkQueue")).StatusCode);
     }
 
-    [Fact]
-    public async Task A_create_that_asks_for_the_backlog_stays_there_in_a_queueing_repository_and_can_then_be_queued()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_new_item_starts_in_the_backlog_and_can_then_be_queued(bool sendsRemovedField)
     {
-        var id = await host.CreateInAsync(host.QueueingRepositoryId, startInBacklog: true, "Build");
+        var repositoryId = host.RepositoryId.ToString();
+        string[] tags = ["Build"];
+
+        var id = await host.CreateFromAsync(sendsRemovedField
+            ? new { title = "item", description = "", repositoryId, tags, startInBacklog = false }
+            : (object)new { title = "item", description = "", repositoryId, tags });
 
         Assert.Equal("Backlog", await host.StatusOfAsync(id));
         Assert.Equal(HttpStatusCode.OK, (await host.MoveAsync(id, "WorkQueue")).StatusCode);
         Assert.NotEqual("Backlog", await host.StatusOfAsync(id));
-    }
-
-    [Theory]
-    [InlineData("WorkQueue", "Build")]
-    [InlineData("Backlog", "frontend")]
-    [InlineData("Backlog", "Old")]
-    public async Task A_queueing_repository_queues_a_new_item_only_when_a_tag_names_a_loop(string status, string tag)
-    {
-        var id = await host.CreateInAsync(host.QueueingRepositoryId, startInBacklog: null, tag);
-
-        Assert.Equal(status, await host.StatusOfAsync(id));
     }
 }

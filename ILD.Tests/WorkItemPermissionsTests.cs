@@ -260,7 +260,7 @@ public sealed class WorkItemPermissionsTests : IDisposable
     [Fact]
     public async Task An_item_that_already_has_permissions_is_not_given_the_tag_rules()
     {
-        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "tagged", "", _repository.Id, null, false, tags: ["AutoMerge", "HIL"]);
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "tagged", "", _repository.Id, null, tags: ["AutoMerge", "HIL"]);
 
         AssertDefaults((await _manager.GetWorkItemAsync(id))!.Permissions);
     }

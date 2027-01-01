@@ -176,38 +176,6 @@ public class WorkItemManagerTests
     }
 
     [Fact]
-    public async Task CreateWorkItem_lands_in_WorkQueue_when_repo_default_is_WorkQueue()
-    {
-        var (mgr, db, repoId, _, _) = Setup();
-        using var _ = db;
-
-        var repo = await db.Context.Repositories.FindAsync([repoId], TestContext.Current.CancellationToken);
-        repo!.DefaultIntakeStatus = WorkItemStatus.WorkQueue;
-        await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "title", "desc", repoId);
-
-        var wi = await mgr.GetWorkItemAsync(id);
-        Assert.Equal(RemoteWorkItemStatus.WorkQueue, wi!.Status);
-    }
-
-    [Fact]
-    public async Task CreateWorkItem_lands_in_Backlog_when_repo_default_is_Backlog()
-    {
-        var (mgr, db, repoId, _, _) = Setup();
-        using var _ = db;
-
-        var repo = await db.Context.Repositories.FindAsync([repoId], TestContext.Current.CancellationToken);
-        repo!.DefaultIntakeStatus = WorkItemStatus.Backlog;
-        await db.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
-
-        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "title", "desc", repoId);
-
-        var wi = await mgr.GetWorkItemAsync(id);
-        Assert.Equal(RemoteWorkItemStatus.Backlog, wi!.Status);
-    }
-
-    [Fact]
     public async Task UpdateAsync_persists_title_and_description_and_touches_UpdatedAt()
     {
         var clock = new TestClock(new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc));
@@ -243,7 +211,7 @@ public class WorkItemManagerTests
         var db = new TestDb();
         using var _ = db;
         var remote = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };
-        var repo = new Repository { Id = Guid.NewGuid(), Name = "repo", RemoteProviderId = remote.Id, CloneUrl = "https://example/repo.git", DefaultIntakeStatus = WorkItemStatus.WorkQueue };
+        var repo = new Repository { Id = Guid.NewGuid(), Name = "repo", RemoteProviderId = remote.Id, CloneUrl = "https://example/repo.git" };
         db.Context.RemoteProviders.Add(remote);
         db.Context.Repositories.Add(repo);
         db.Context.SaveChanges();
@@ -802,7 +770,7 @@ public class WorkItemManagerTests
         var db = new TestDb();
         using var _ = db;
         var remote = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };
-        var repo = new Repository { Id = Guid.NewGuid(), Name = "repo", RemoteProviderId = remote.Id, CloneUrl = "https://example/repo.git", DefaultIntakeStatus = WorkItemStatus.WorkQueue };
+        var repo = new Repository { Id = Guid.NewGuid(), Name = "repo", RemoteProviderId = remote.Id, CloneUrl = "https://example/repo.git" };
         db.Context.RemoteProviders.Add(remote);
         db.Context.Repositories.Add(repo);
         db.Context.SaveChanges();
@@ -814,6 +782,8 @@ public class WorkItemManagerTests
             ChangeFeed = feed,
         }.Build();
         var id = await mgr.CreateWorkItemAsync(TestActors.Human, "a", "", repo.Id);
+        await mgr.TransitionAsync(TestActors.Human, id, RemoteWorkItemStatus.WorkQueue);
+        seen.Clear();
         var chat = Guid.NewGuid();
 
         await mgr.CleanupToBacklogAsync(WorkItemActor.Chat("alice", chat), id);
@@ -2731,17 +2701,14 @@ public class WorkItemManagerTests
     // Creation has no prior status, so old and new are both the landing status.
     // The Taskboard's WorkItemStateChanged handler loads any item it doesn't yet
     // know about, so this single broadcast is what makes a freshly created item
-    // appear without a manual refresh. The AI/MCP path forces Backlog regardless
-    // of the repo's intake default (WorkQueue here) and must broadcast too.
-    [Theory]
-    [InlineData(false, RemoteWorkItemStatus.WorkQueue)]
-    [InlineData(true, RemoteWorkItemStatus.Backlog)]
-    public async Task CreateWorkItemAsync_notifies_state_change_so_clients_add_the_item_live(bool agentCreated, RemoteWorkItemStatus landing)
+    // appear without a manual refresh.
+    [Fact]
+    public async Task CreateWorkItemAsync_notifies_state_change_so_clients_add_the_item_live()
     {
         var db = new TestDb();
         using var _ = db;
         var remote = new RemoteProvider { Id = Guid.NewGuid(), Name = "r", Type = "Forgejo", Url = "https://example" };
-        var repo = new Repository { Id = Guid.NewGuid(), Name = "repo", RemoteProviderId = remote.Id, CloneUrl = "https://example/repo.git", DefaultIntakeStatus = WorkItemStatus.WorkQueue };
+        var repo = new Repository { Id = Guid.NewGuid(), Name = "repo", RemoteProviderId = remote.Id, CloneUrl = "https://example/repo.git" };
         db.Context.RemoteProviders.Add(remote);
         db.Context.Repositories.Add(repo);
         db.Context.SaveChanges();
@@ -2755,11 +2722,9 @@ public class WorkItemManagerTests
             Notifier = notifier.Object,
         }.Build();
 
-        var id = agentCreated
-            ? await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repo.Id, Guid.NewGuid(), forceBacklog: true)
-            : await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repo.Id);
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "t", "", repo.Id);
 
-        notifier.Verify(n => n.WorkItemStateChangedAsync(id, landing, landing), Times.Once);
+        notifier.Verify(n => n.WorkItemStateChangedAsync(id, RemoteWorkItemStatus.Backlog, RemoteWorkItemStatus.Backlog), Times.Once);
     }
 
     // ---- Preview teardown on Done ----------------------------------------
@@ -3656,7 +3621,7 @@ public class WorkItemManagerTests
     {
         var (mgr, db, repoId, _, _) = Setup();
         using var _ = db;
-        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "Title", "Description", repoId, null, false, tags: ["t"]);
+        var id = await mgr.CreateWorkItemAsync(TestActors.Human, "Title", "Description", repoId, null, tags: ["t"]);
 
         Assert.True(await mgr.UpdateAsync(TestActors.Human, id, branchNameOverride: "feature/x"));
         var set = (await mgr.GetWorkItemAsync(id))!;

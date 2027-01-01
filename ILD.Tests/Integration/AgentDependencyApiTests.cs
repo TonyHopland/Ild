@@ -686,7 +686,6 @@ public class AgentDependencyApiTests : IClassFixture<AgentDependencyApiTests.Hos
             Name = "repo",
             CloneUrl = "https://example.invalid/repo.git",
             RemoteProviderId = provider.Id,
-            DefaultIntakeStatus = WorkItemStatus.Backlog,
             CreatedAt = DateTime.UtcNow,
         };
         db.Repositories.Add(repo);

@@ -141,7 +141,7 @@ public class PreviewDataApiTests(SharedApiFactory factory) : IClassFixture<Share
         var off = await user.PutAsJsonAsync($"/api/v1/repositories/{repositoryId}", new
         {
             name = "alpha", cloneUrl = "https://example.com/alpha.git", defaultBranch = "main",
-            remoteProviderId = providerId.ToString(), defaultIntakeStatus = "Backlog", keepPreviewData = false,
+            remoteProviderId = providerId.ToString(), keepPreviewData = false,
         }, Ct);
         Assert.Equal(HttpStatusCode.OK, off.StatusCode);
         Assert.True(File.Exists(file));

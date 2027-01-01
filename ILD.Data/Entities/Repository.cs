@@ -59,8 +59,6 @@ public class Repository : IHasUpdatedAt
     /// </summary>
     public int Parallelism { get; set; }
 
-    public WorkItemStatus DefaultIntakeStatus { get; set; }
-
     /// <summary>
     /// The permissions a new work item of this repository starts with, and an item
     /// first seen without any gets (ADR-0047). Changing them leaves existing items as they are.

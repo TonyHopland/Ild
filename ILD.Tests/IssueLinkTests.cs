@@ -63,7 +63,7 @@ public sealed class IssueLinkTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private Task<string> CreateAsync(string? issueUrl = null, string title = "Fix it")
-        => _manager.CreateWorkItemAsync(TestActors.Human, title, "body", _repositoryId, null, true, issueUrl: issueUrl);
+        => _manager.CreateWorkItemAsync(TestActors.Human, title, "body", _repositoryId, null, issueUrl: issueUrl);
 
     private async Task<WorkItemView> ReadAsync(string id) => (await _manager.GetWorkItemAsync(id))!;
 
@@ -163,7 +163,7 @@ public sealed class IssueLinkTests : IDisposable
     {
         const string unknown = "https://jira.test/browse/ABC-1";
 
-        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "Fix it", "body", _repositoryId, null, true, issueUrl: unknown, issueUrlByPerson: true);
+        var id = await _manager.CreateWorkItemAsync(TestActors.Human, "Fix it", "body", _repositoryId, null, issueUrl: unknown, issueUrlByPerson: true);
 
         Assert.Equal(unknown, (await ReadAsync(id)).IssueUrl);
         Assert.Empty(_http.Calls);

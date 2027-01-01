@@ -187,7 +187,6 @@ internal sealed class ChatScheduleTestHost : IAsyncDisposable
             Name = name,
             CloneUrl = $"https://example.com/{name}.git",
             RemoteProviderId = remote.Id,
-            DefaultIntakeStatus = WorkItemStatus.Backlog,
             CreatedAt = DateTime.UtcNow,
         };
         db.Repositories.Add(repo);

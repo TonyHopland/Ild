@@ -419,7 +419,6 @@ public class AgentWorkItemsController : AgentControllerBase
                 request.Description ?? string.Empty,
                 repositoryId,
                 createdByLoopRunId,
-                forceBacklog: true,
                 tags: request.Tags,
                 createdByChatSessionId: createdByChatSessionId,
                 createdByExternalGrantId: createdByExternalGrantId,

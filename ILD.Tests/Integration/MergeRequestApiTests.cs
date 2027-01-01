@@ -45,7 +45,7 @@ public class MergeRequestApiTests(MergeRequestApiTests.Host host) : IClassFixtur
             var repository = new Repository
             {
                 Id = Guid.NewGuid(), Name = "repo", CloneUrl = "https://example.invalid/repo.git", RemoteProviderId = provider.Id,
-                DefaultIntakeStatus = WorkItemStatus.Backlog, CreatedAt = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow,
             };
             db.AddRange(provider, repository);
             await db.SaveChangesAsync();
