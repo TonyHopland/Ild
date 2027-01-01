@@ -1607,6 +1607,8 @@ export interface ManagedAgentStatus {
   installing: boolean;
   /** Why the last install failed, while the agent is still not installed. */
   installError: string | null;
+  /** Runs get the agents of the runner image, so there is nothing to install or roll back. */
+  fromRunnerImage?: boolean;
 }
 
 /**

@@ -1,49 +1,59 @@
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
 
 namespace ILD.Core.Services.RunHosts.Tools;
 
 /// <summary>
-/// A coding agent CLI a run gets. An npm agent is installed at the exact version ILD itself has installed and selected for it (its
+/// A coding agent CLI a run gets. An npm agent is installed at the exact version ILD has selected for it (its
 /// update cooldown and any rollback included), so a run uses what Settings shows rather than whatever was newest when an image was built.
 /// <paramref name="ReleaseManifest"/> is set for an agent that is a downloaded release, not an npm package, and the guarantee is
 /// weaker: a release manifest names only the newest build, so the run host uses the version ILD holds when it already has it or the
-/// manifest still names it, and otherwise the version the manifest names (and says so). A rollback or hold on such an agent therefore
-/// reaches a run only while that version is still installed on the run host or still offered. The manifest URL is the one ILD
-/// installed it from, which the run host reads for its own platform.
+/// manifest still names it, and otherwise the version the manifest names (which ILD then records). A rollback or hold on such an agent
+/// therefore reaches a run only while that version is still installed on the run host or still offered. The manifest URL is the one the
+/// run host reads for its own platform.
 /// </summary>
-public sealed partial record RunAgent(ManagedAgent Agent, string Version, string? ReleaseManifest = null)
+public sealed record RunAgent(ManagedAgent Agent, string Version, string? ReleaseManifest = null)
 {
-    /// <summary>The agents ILD has a current install of on <paramref name="dataRoot"/>, each at that install's version; one older than ILD can launch is none.</summary>
+    /// <summary>The agents ILD has selected a version of, each at that version; one older than ILD can launch is none.</summary>
     public static IReadOnlyList<RunAgent> Installed(string dataRoot)
     {
         var agents = new List<RunAgent>();
         foreach (var agent in ManagedAgentCatalog.All)
         {
-            if (ManagedAgentInstall.CurrentVersionId(dataRoot, agent) is not { } id) continue;
-            var versionDir = ManagedAgentInstall.VersionDir(dataRoot, agent, id);
-            var manifest = agent.NpmPackage is { } package
-                ? Path.Combine(versionDir, "node_modules", package, "package.json")
-                : ManagedAgentInstall.ReleaseRecordIn(versionDir);
-            try
-            {
-                if (!File.Exists(manifest)) continue;
-                using var doc = JsonDocument.Parse(File.ReadAllText(manifest));
-                if (!doc.RootElement.TryGetProperty("version", out var v) || v.GetString() is not { } version || !Exact().IsMatch(version)) continue;
-                if (agent.MinimumVersion is { } minimum && ManagedAgentService.IsNewer(minimum, version)) continue;
-                if (agent.NpmPackage is not null)
-                    agents.Add(new RunAgent(agent, version));
-                else if (doc.RootElement.TryGetProperty("manifestUrl", out var url) && url.GetString() is { } manifestUrl
-                    && manifestUrl.StartsWith("https://", StringComparison.Ordinal))
-                    agents.Add(new RunAgent(agent, version, manifestUrl));
-            }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException) { }
+            var record = ManagedAgentVersions.Read(dataRoot, agent);
+            if (record.Selected is not { } version) continue;
+            if (agent.MinimumVersion is { } minimum && ManagedAgentService.IsNewer(minimum, version)) continue;
+            if (agent.NpmPackage is not null)
+                agents.Add(new RunAgent(agent, version));
+            else if (record.ManifestUrl is { } url && url.StartsWith("https://", StringComparison.Ordinal))
+                agents.Add(new RunAgent(agent, version, url));
         }
         return agents;
     }
 
-    [GeneratedRegex(@"^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$")]
-    private static partial Regex Exact();
+    /// <summary>The versions the store must keep: each agent's selected one and the one a rollback returns to.</summary>
+    public static IReadOnlyList<(string Key, string Version)> Kept(string dataRoot)
+        =>
+        [
+            .. ManagedAgentCatalog.All.SelectMany(agent =>
+            {
+                var record = ManagedAgentVersions.Read(dataRoot, agent);
+                return new[] { record.Selected, record.Previous }.OfType<string>().Select(version => (agent.Key, version));
+            }),
+        ];
+
+    /// <summary>
+    /// Records that <paramref name="version"/>, a newer release, was installed where <paramref name="agent"/>'s was asked for,
+    /// unless another version has been selected since.
+    /// </summary>
+    public static void Moved(string dataRoot, RunAgent agent, string version)
+    {
+        if (!ManagedAgentVersions.IsVersion(version) || !ManagedAgentService.IsNewer(version, agent.Version)) return;
+        try
+        {
+            ManagedAgentVersions.Change(dataRoot, agent.Agent, record => record.Selected == agent.Version ? record with { Selected = version } : record);
+        }
+        // The run has its agent; the next install reports the version again.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 }

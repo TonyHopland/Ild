@@ -13,7 +13,7 @@ namespace ILD.Core.Services.RunHosts;
 /// but never execute: a call that would start a process there is refused. What a call is about is told by the path it
 /// names, which for a run or chat is below its directory, or by the run it is for.
 /// </summary>
-public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost, IUserToolHost
+public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost, IUserToolHost, IAgentStoreHost
 {
     public RunHostKind Kind => isolated.Kind;
 
@@ -60,6 +60,10 @@ public sealed class RoutingRunHost(IRunHost local, ExecRunHost isolated) : IRunH
         => isolated.CleanUpToolStoreAsync(repositories, unused, ct);
 
     public Task RemoveRetiredToolsAsync(CancellationToken ct = default) => isolated.RemoveRetiredToolsAsync(ct);
+
+    public bool AgentsFromStore => isolated.AgentsFromStore;
+
+    Task<string> IAgentStoreHost.InstallAgentAsync(RunAgent agent, bool exact, CancellationToken ct) => ((IAgentStoreHost)isolated).InstallAgentAsync(agent, exact, ct);
 
     bool IUserToolHost.Enabled => ((IUserToolHost)isolated).Enabled;
 

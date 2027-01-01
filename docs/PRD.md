@@ -91,7 +91,7 @@ The product should let a developer:
 
 - The supported deployment is the repo's compose stack with PostgreSQL, ILD, and the WorkItem Server.
 - ILD and the WorkItem Server both run EF Core migrations when connection strings are configured.
-- The ILD image holds no .NET SDK, browser or coding agent; its Node and npm install the agents. ILD installs agents, and each run's toolchains, into a store runs mount read-only ([ADR-0035](./adr/0035-run-toolchains.md), [ADR-0036](./adr/0036-runs-always-in-containers.md)). Custom CA certificates can be built into the image.
+- The ILD image holds no .NET SDK, browser, Node or coding agent. ILD installs and starts agents, and each run's toolchains, only in short-lived installers that fill a store runs mount read-only ([ADR-0035](./adr/0035-run-toolchains.md), [ADR-0036](./adr/0036-runs-always-in-containers.md)). Custom CA certificates can be built into the image.
 
 ## Implementation Decisions
 

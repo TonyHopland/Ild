@@ -69,13 +69,9 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
 
     private string DataRoot => _agents;
 
-    // The managed CLI the container installs from the store: a current install on ILD's side is what lets the sign-in start.
+    // The managed CLI the container installs from the store: ILD having selected a version is what lets the sign-in start.
     private void InstallClaude()
-    {
-        var pointer = ManagedAgentInstall.PointerFile(DataRoot, ManagedAgentCatalog.ClaudeCode);
-        Directory.CreateDirectory(Path.GetDirectoryName(pointer)!);
-        File.WriteAllText(pointer, "v1");
-    }
+        => ManagedAgentVersions.Change(DataRoot, ManagedAgentCatalog.ClaudeCode, _ => new ManagedAgentVersions("2.1.0"));
 
     private InteractiveProviderSessionService Service(IProviderStore? store = null, RoutingRunHost? host = null)
     {
@@ -190,7 +186,7 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
     [Fact]
     public async Task A_managed_agent_ild_has_not_installed_gets_the_install_message_and_no_container()
     {
-        File.Delete(ManagedAgentInstall.PointerFile(DataRoot, ManagedAgentCatalog.ClaudeCode));
+        ManagedAgentVersions.Change(DataRoot, ManagedAgentCatalog.ClaudeCode, _ => new ManagedAgentVersions());
         var provider = Claude();
         var (server, client) = WebSocketPair.Create();
         using var cts = new CancellationTokenSource(TestLimits.Test);

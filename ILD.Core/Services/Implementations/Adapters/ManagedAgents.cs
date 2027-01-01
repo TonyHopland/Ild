@@ -1,3 +1,4 @@
+using System.Text.Json;
 namespace ILD.Core.Services.Implementations.Adapters;
 
 /// <summary>
@@ -122,6 +123,41 @@ public static class ManagedAgentInstall
 
     /// <summary>The file a release install records its version and archive in, which the run toolchain store installs from.</summary>
     public static string ReleaseRecordIn(string versionDir) => Path.Combine(versionDir, "release.json");
+
+    /// <summary>
+    /// The version the install at <paramref name="versionDir"/> says it is, read from the package's own manifest (or a
+    /// release install's record), so it needs no process; null when it does not say.
+    /// </summary>
+    public static string? VersionRecordedIn(string versionDir, ManagedAgent agent)
+    {
+        try
+        {
+            var manifest = agent.NpmPackage is { } package
+                ? Path.Combine(versionDir, "node_modules", package, "package.json")
+                : ReleaseRecordIn(versionDir);
+            return File.Exists(manifest) ? Text(File.ReadAllText(manifest), "version") : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The string property <paramref name="name"/> of a JSON object, or null when there is none or it is not JSON.</summary>
+    internal static string? Text(string json, string name)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// The active version id named by the pointer file, or null when no pointer

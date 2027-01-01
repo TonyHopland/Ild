@@ -100,6 +100,12 @@ internal sealed class ToolchainStore(
     IStoreHoldings? holdings = null,
     Func<CancellationToken, Task<SavedToolSettings>>? savedSettings = null)
 {
+    /// <summary>The agent versions a prune and a warm-up keep in the store, installed or not.</summary>
+    public Func<IReadOnlyList<(string Key, string Version)>> KeptAgents { get; init; } = () => [];
+
+    /// <summary>Told when the store installed another version of a release agent than was asked for.</summary>
+    public Action<RunAgent, string> AgentMoved { get; init; } = (_, _) => { };
+
     private static readonly TimeSpan HoldingsSaveLimit = TimeSpan.FromSeconds(5);
     private readonly SemaphoreSlim _holdingsGate = new(1, 1);
 
@@ -158,7 +164,7 @@ internal sealed class ToolchainStore(
 
         RunToolEnvironment? agentZone = null, toolchainZone = null, repositoryZone = null;
         if (agents.Count > 0)
-            agentZone = await AgentsZoneAsync(label, RunToolStore.Arguments([], agents), ct);
+            agentZone = Reported(agents, await AgentsZoneAsync(label, RunToolStore.Arguments([], agents), ct));
         else if (agentsZoneAlways)
         {
             try
@@ -400,8 +406,49 @@ internal sealed class ToolchainStore(
     }
 
     /// <summary>What the agents' zone gives for <paramref name="agent"/>, installed into it first when it lacks it.</summary>
-    public Task<RunToolEnvironment> AddAgentAsync(string label, RunAgent agent, CancellationToken ct)
-        => AgentsZoneAsync(label, RunToolStore.Arguments([], [agent]), ct);
+    public async Task<RunToolEnvironment> AddAgentAsync(string label, RunAgent agent, CancellationToken ct)
+        => Reported([agent], await AgentsZoneAsync(label, RunToolStore.Arguments([], [agent]), ct));
+
+    /// <inheritdoc cref="IAgentStoreHost.InstallAgentAsync"/>
+    public async Task<string> InstallAgentAsync(RunAgent agent, bool exact, CancellationToken ct)
+    {
+        if (!settings.Enabled) throw new InvalidOperationException("there is no toolchain store to install agents into");
+
+        // Not under _toolsGate: a download must not hold up a run that waits for its toolchains.
+        var zone = new RunToolMount(RunToolZone.Agents);
+        var scope = InstallerScope(zone);
+        await engine.PrepareZoneAsync(zone, ct);
+        var arguments = RunToolStore.Arguments([], [agent]);
+        var installer = new ToolInstaller(zone, null,
+        [
+            .. RunToolStore.InstallerEnvironment(RunToolStore.Root, true),
+            $"ILD_AGENT_INSTALL={(exact ? "exact" : "update")}",
+            .. installerNetwork(scope),
+            .. Listing,
+        ]) { KeepsEndOfLog = true };
+        var sized = await SizedAsync(zone, RunToolStore.Root, ct);
+        logger?.LogInformation("Installing {Agent} {Version} into the toolchain store, {Name}", agent.Agent.Key, agent.Version, engine.ZoneName(zone));
+        refusals?.Begin(scope);
+        try
+        {
+            var (environment, _) = await InstallAsync(installer, arguments, sized, RunToolStore.Root, scope, $"{agent.Agent.DisplayName} {agent.Version}", ct);
+            return VersionOf(environment, agent) ?? throw new InvalidOperationException($"the installer did not say which version of {agent.Agent.DisplayName} it installed");
+        }
+        finally
+        {
+            refusals?.End(scope);
+        }
+    }
+
+    private static string? VersionOf(RunToolEnvironment environment, RunAgent agent)
+        => environment.Installed.FirstOrDefault(i => i.StartsWith(agent.Agent.Key + "@", StringComparison.Ordinal))?[(agent.Agent.Key.Length + 1)..];
+
+    private RunToolEnvironment Reported(IReadOnlyList<RunAgent> agents, RunToolEnvironment environment)
+    {
+        foreach (var agent in agents.Where(a => a.ReleaseManifest is not null))
+            if (VersionOf(environment, agent) is { } version && version != agent.Version) AgentMoved(agent, version);
+        return environment;
+    }
 
     /// <summary>
     /// Installs the agents ILD has into the agents' zone ahead of the first run or chat that needs them, which otherwise waits
@@ -414,12 +461,12 @@ internal sealed class ToolchainStore(
         {
             IReadOnlyList<RunAgent> agents = settings.Enabled ? installed() : [];
             if (agents.Count == 0) return;
-            var arguments = RunToolStore.Arguments([], agents);
+            IReadOnlyList<string> arguments = [.. RunToolStore.Arguments([], agents), .. RunToolStore.KeptArguments(KeptAgents())];
             var wanted = string.Join('\n', arguments);
             if (wanted == _agentsNotWarmed) return;
             try
             {
-                await AgentsZoneAsync("ILD", arguments, ct);
+                Reported(agents, await AgentsZoneAsync("ILD", arguments, ct));
                 _agentsNotWarmed = null;
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
@@ -464,7 +511,7 @@ internal sealed class ToolchainStore(
             bool lacksProvider;
             try
             {
-                (environment, lacksProvider) = await InstallAsync(installer, arguments, sized, root, scope, ct);
+                (environment, lacksProvider) = await InstallAsync(installer, arguments, sized, root, scope, $"the run's toolchains ({string.Join(", ", arguments)})", ct);
             }
             finally
             {
@@ -493,7 +540,7 @@ internal sealed class ToolchainStore(
 
     /// <summary>Run the store's install script in <paramref name="installer"/> over <paramref name="arguments"/> and return what its output names under <paramref name="root"/>.</summary>
     private async Task<(RunToolEnvironment Environment, bool LacksCredentialProvider)> InstallAsync(
-        ToolInstaller installer, IReadOnlyList<string> arguments, IReadOnlyList<string> sized, string root, string scope, CancellationToken ct)
+        ToolInstaller installer, IReadOnlyList<string> arguments, IReadOnlyList<string> sized, string root, string scope, string what, CancellationToken ct)
     {
         // The script goes in on stdin, read whole before it runs: as an argument it would be part of the exec's URL on
         // Kubernetes, which a long script makes too long for the API server (414).
@@ -503,7 +550,7 @@ internal sealed class ToolchainStore(
         {
             var tail = string.Join('\n', result.StdErr.Trim().Split('\n').TakeLast(15));
             var refused = refusals?.Refused(scope) ?? [];
-            throw new InvalidOperationException($"could not install the run's toolchains ({string.Join(", ", arguments)}) in the toolchain store: {tail}"
+            throw new InvalidOperationException($"could not install {what} in the toolchain store: {Redact(tail)}"
                 + (refused.Count == 0 ? "" : $"\nthe egress proxy refused {string.Join(", ", refused)}; allow these hosts in the Installers scope of Settings → Network"));
         }
         LogInstallerNotes(result.StdErr);
@@ -620,7 +667,17 @@ internal sealed class ToolchainStore(
             }
         }
 
-        await TryPruneAsync(new RunToolMount(RunToolZone.Agents), RunToolStore.Root, RunToolStore.PruneArguments("", days));
+        IReadOnlyList<string> kept;
+        try
+        {
+            kept = RunToolStore.KeptArguments(KeptAgents());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger?.LogWarning(ex, "Could not read which agent versions ILD keeps");
+            kept = [];
+        }
+        await TryPruneAsync(new RunToolMount(RunToolZone.Agents), RunToolStore.Root, [.. RunToolStore.PruneArguments("", days), .. kept]);
         await TryPruneAsync(new RunToolMount(RunToolZone.Toolchains), RunToolStore.ToolchainsRoot, RunToolStore.PruneArguments("", days));
 
         // A repository ILD has, a listed tool's installed version, or a zone a container or pod mounts, is never an orphan; where

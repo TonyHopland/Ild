@@ -84,7 +84,7 @@ public sealed class CliConfigureService(
         }
         else if (config.BinaryPath is not null)
             throw new AgentTerminalRefusedException(LaunchRefusal.CustomCliPath(provider.Name));
-        else if (managed is not null && ManagedAgentInstall.CurrentVersionId(ManagedAgentInstall.ResolveDataRoot(), managed) is null)
+        else if (managed is not null && signIn.AgentsFromStore && ManagedAgentVersions.Read(ManagedAgentInstall.ResolveDataRoot(), managed).Selected is null)
             throw new AgentTerminalRefusedException(InteractiveProviderSessionService.BuildUnavailableMessage(provider, binary));
 
         var (extraArgs, argsError) = ExtraCliArgs.Tokenize(config.ExtraArgs);

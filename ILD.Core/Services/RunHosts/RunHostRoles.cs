@@ -383,6 +383,9 @@ public interface ISignInTerminalHost
     /// </param>
     Task<SignInTerminal> OpenSignInAsync(ManagedAgent? agent, string command, IReadOnlyList<string> arguments, int cols, int rows, CancellationToken ct, SignInSetup? setup = null);
 
+    /// <inheritdoc cref="Tools.IAgentStoreHost.AgentsFromStore"/>
+    bool AgentsFromStore { get; }
+
     /// <summary>The CLI's home, which is also its working directory.</summary>
     string SignInHomeDirectory { get; }
 

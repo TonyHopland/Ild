@@ -123,6 +123,33 @@ export const Failed: Story = {
   },
 };
 
+export const UpdateFailed: Story = {
+  beforeEach: listed([
+    agent({
+      latestVersion: "2.2.0",
+      updateAvailable: true,
+      installError: "'claude --version' does not start (exit 1): Illegal instruction",
+    }),
+  ]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("v2.1.0")).toBeVisible();
+    await expect(canvas.getByText(/does not start/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Update to 2.2.0" })).toBeEnabled();
+  },
+};
+
+export const FromRunnerImage: Story = {
+  beforeEach: listed([
+    agent({ installedVersion: null, latestVersion: null, fromRunnerImage: true }),
+  ]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("From the runner image")).toBeVisible();
+    await expect(canvas.queryByRole("button")).toBeNull();
+  },
+};
+
 export const Phone: Story = {
   args: Statuses.args,
   beforeEach: listed([

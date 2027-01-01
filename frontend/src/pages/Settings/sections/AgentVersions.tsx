@@ -250,7 +250,7 @@ export default function AgentVersions({ stored, settled, children }: AgentVersio
 
   const renderAgent = (agent: ManagedAgentStatus) => {
     const working = busy[agent.key];
-    const notInstalled = !isInstalled(agent);
+    const notInstalled = !agent.fromRunnerImage && !isInstalled(agent);
     const canUpdate = agent.updateAvailable;
     const installingNow = working === "update" || agent.installing;
     const locked = working !== undefined || agent.installing;
@@ -268,7 +268,11 @@ export default function AgentVersions({ stored, settled, children }: AgentVersio
         <div className="tool-head">
           <span className="tool-name">{agent.displayName}</span>
           <span className="tool-version">
-            {notInstalled ? "Not installed" : `v${agent.installedVersion}`}
+            {agent.fromRunnerImage
+              ? "From the runner image"
+              : notInstalled
+                ? "Not installed"
+                : `v${agent.installedVersion}`}
           </span>
         </div>
         {statusLines(agent).map((line) => (
@@ -329,6 +333,12 @@ export default function AgentVersions({ stored, settled, children }: AgentVersio
         The coding agents behind your AI providers. Every run and chat gets all that are installed.
         Antigravity is only updated by hand.
       </p>
+      {agents?.some((agent) => agent.fromRunnerImage) && (
+        <p className="settings-card-note">
+          The toolchain store is off (ILD_RUN_TOOLCHAINS), so runs use the agents in the runner
+          image. There is nothing to install or update here.
+        </p>
+      )}
       {children}
       {loadError && <div className="settings-error">{loadError}</div>}
       {agents === null && !loadError && <p className="tool-detail">Loading…</p>}

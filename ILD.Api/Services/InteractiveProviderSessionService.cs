@@ -167,8 +167,8 @@ public sealed class InteractiveProviderSessionService
         }
 
         var managed = ManagedAgentCatalog.Find(provider.Type);
-        if (managed is not null
-            && ManagedAgentInstall.CurrentVersionId(DataRoot, managed) is null)
+        if (managed is not null && signIn.AgentsFromStore
+            && ManagedAgentVersions.Read(DataRoot, managed).Selected is null)
         {
             await PtyWebSocketBridge.SendErrorAndCloseAsync(socket, BuildUnavailableMessage(provider, binaryPath), cancellationToken);
             return;

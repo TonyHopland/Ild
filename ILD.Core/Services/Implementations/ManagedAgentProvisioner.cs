@@ -108,6 +108,7 @@ public sealed class ManagedAgentProvisioner : IManagedAgentProvisioner, IHostedS
                 var service = scope.ServiceProvider.GetRequiredService<IManagedAgentService>();
                 var status = await service.EnsureInstalledAsync(agentKey, _stopping.Token);
 
+                if (status.FromRunnerImage) return;
                 if (status.InstalledVersion is not null)
                     _log.LogInformation(
                         "Managed agent {Agent} is installed ({Version})", agentKey, status.InstalledVersion);
