@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using ILD.Api.Configuration;
 
 namespace ILD.Tests;
