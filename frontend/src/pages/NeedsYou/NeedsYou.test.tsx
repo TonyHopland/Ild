@@ -21,7 +21,12 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
+
+/** Only the date is faked, so `waitFor` still works. */
+const fakeClock = () => vi.useFakeTimers({ toFake: ["Date"] });
+const passTheHold = () => vi.setSystemTime(Date.now() + 1000);
 
 const parkedItem = (id: string, repositoryId: string): WorkItem =>
   ({
@@ -520,6 +525,91 @@ describe("answering in the inbox", () => {
     const current = document.querySelector('[data-testid="inbox-row"][aria-current="true"]');
     expect(current?.getAttribute("data-entry-id")).toBe("request:c");
     await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?item=request:c"));
+  });
+});
+
+describe("the item the page moves on to by itself", () => {
+  const first = mergeRequest("a", "2026-10-01T12:00:00Z");
+  const variable = makeRequest({
+    id: "gv",
+    kind: "globalVariable",
+    workItemId: null,
+    repositoryId: null,
+    payload: { name: "STYLE", value: "x" },
+    createdAt: "2026-10-01T11:00:00Z",
+  });
+  const run = {
+    ...parkedItem("wi-1", "repo-1"),
+    humanFeedbackReason: "Human Input Needed",
+    humanFeedbackActions: "OnSuccess",
+    currentLoopRunId: "run-1",
+  };
+
+  /** Approves the first request, and returns once the page has moved on to what is left. */
+  async function answeredTheFirst(requests: AiRequest[], items: WorkItem[] = []) {
+    fakeClock();
+    const hub = fakeHub();
+    routeEveryHub(signalRHook, hub);
+    stageParkedNode().getRun.mockResolvedValue(parkedRun("n-parked", { id: "run-1" }));
+    let pending = [first, ...requests];
+    const posted: string[] = [];
+    stubFetch((call) => {
+      if (call.method === "POST") {
+        posted.push(call.path);
+        pending = pending.filter((r) => r.id !== "a");
+        return reply(200, { ...first, state: "approved" });
+      }
+      if (call.path === "/api/v1/requests") return reply(200, pending);
+      if (call.path === "/api/v1/workitems/page") return reply(200, { items, total: items.length });
+      return call.path === "/api/v1/repositories"
+        ? reply(200, [])
+        : reply(404, { error: "not stubbed" });
+    });
+    render(
+      <MemoryRouter initialEntries={["/needs-you?item=request:a"]}>
+        <NeedsYou />
+        <LocationProbe />
+      </MemoryRouter>,
+      { wrapper: NeedsYouProviders },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    await hub.emit("RequestDecided", {});
+    await waitFor(() =>
+      expect(screen.getByTestId("search").textContent).not.toContain("request:a"),
+    );
+    return posted;
+  }
+
+  const approve = () => screen.findByRole<HTMLButtonElement>("button", { name: /Approve/ });
+
+  test.each([
+    ["request", [variable], [], "/api/v1/requests/gv/approve"],
+    ["waiting run", [], [run], "/api/v1/workitems/wi-1/human-feedback/input"],
+  ])("holds the answers of a %s for a moment", async (_, requests, items, path) => {
+    const posted = await answeredTheFirst(requests, items);
+    const button = await approve();
+
+    fireEvent.keyDown(window, { key: "1" });
+    fireEvent.click(button);
+    await act(async () => {});
+    expect(posted).toHaveLength(1);
+    expect(button.disabled).toBe(false);
+
+    passTheHold();
+    fireEvent.keyDown(window, { key: "1" });
+    await waitFor(() => expect(posted[1]).toBe(path));
+  });
+
+  test("does not hold an item the person then selects", async () => {
+    const other = { ...variable, id: "other", createdAt: "2026-10-01T10:00:00Z" };
+    const posted = await answeredTheFirst([variable, other]);
+
+    fireEvent.keyDown(window, { key: "j" });
+    await approve();
+    fireEvent.keyDown(window, { key: "1" });
+
+    await waitFor(() => expect(posted[1]).toBe("/api/v1/requests/other/approve"));
   });
 });
 
@@ -1047,11 +1137,13 @@ describe("a key meant for the text box the page replaced", () => {
     ],
     ["leaves the list", [waiting("wi-2", "2026-10-01T08:00:00Z")], "Item wi-2"],
   ])("presses no answer when the item %s", async (_, next, title) => {
+    fakeClock();
     const { posted, list } = await typing();
 
     await list(next);
     await screen.findByRole("heading", { level: 2, name: new RegExp(title) });
     await screen.findByRole("button", { name: /Approve/ });
+    passTheHold();
     fireEvent.keyDown(document.activeElement!, { key: "1" });
 
     await act(async () => {});
@@ -1059,6 +1151,7 @@ describe("a key meant for the text box the page replaced", () => {
   });
 
   test("answers the next item once the text was sent from the box with Enter", async () => {
+    fakeClock();
     setSubmitDefaultOnEnter(true);
     onTestFinished(() => setSubmitDefaultOnEnter(false));
     const { posted, list } = await typing({ outputs: [{ name: "OnSuccess", default: true }] });
@@ -1069,6 +1162,7 @@ describe("a key meant for the text box the page replaced", () => {
     await list([waiting("wi-2", "2026-10-01T08:00:00Z")]);
     await screen.findByRole("heading", { level: 2, name: /Item wi-2/ });
     await screen.findByRole("button", { name: /Approve/ });
+    passTheHold();
     fireEvent.keyDown(document.activeElement!, { key: "1" });
 
     await waitFor(() => expect(posted[1]).toBe("/api/v1/workitems/wi-2/human-feedback/input"));
@@ -1079,10 +1173,12 @@ describe("a key meant for the text box the page replaced", () => {
     ["a click elsewhere", () => fireEvent.pointerDown(document.body)],
     ["a focus change", () => screen.getByRole("button", { name: /Approve/ }).focus()],
   ])("answers again after %s", async (_, release) => {
+    fakeClock();
     const { posted, list } = await typing();
     await list([waiting("wi-2", "2026-10-01T08:00:00Z")]);
     await screen.findByRole("heading", { level: 2, name: /Item wi-2/ });
     await screen.findByRole("button", { name: /Approve/ });
+    passTheHold();
     fireEvent.keyDown(document.body, { key: "1" });
     await act(async () => {});
     expect(posted).toEqual([]);

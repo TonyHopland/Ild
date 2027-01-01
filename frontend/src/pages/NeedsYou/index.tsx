@@ -25,6 +25,7 @@ import {
 import InboxDetail, { type RequestSettled } from "./InboxDetail";
 import InboxList from "./InboxList";
 import { isAgentRequest } from "./inboxEntry";
+import { useMovedOnHold } from "./useMovedOnHold";
 import { useRequestWorkItems } from "./useRequestWorkItems";
 import { useTypingGuard } from "./useTypingGuard";
 import "./NeedsYou.css";
@@ -219,9 +220,14 @@ export default function NeedsYou() {
       if (!waiting.includes(key.slice(0, key.indexOf("|")))) prompts.delete(key);
   }, [prompts, waitingRuns]);
 
-  const select = (id: string | null) => setParams(id ? { item: id } : {}, { replace: true });
-
   const inboxRef = useRef<HTMLDivElement>(null);
+  // A link that a request stands in for was followed by the person, so it is not held.
+  const hold = useMovedOnHold(gone && !standIn, selected?.id ?? null, inboxRef);
+  const select = (id: string | null) => {
+    hold.release();
+    setParams(id ? { item: id } : {}, { replace: true });
+  };
+
   const orderedIds = ordered.map((e) => e.id).join("\n");
   // A layout effect, so a key pressed right after a selection is drawn moves from that selection.
   useLayoutEffect(() => {
@@ -376,6 +382,7 @@ export default function NeedsYou() {
             refresh={refresh}
             onRequestSettled={onRequestSettled}
             onBack={() => select(null)}
+            onClickCapture={hold.onClickCapture}
           />
         </div>
       </RenderedPromptCacheContext>
