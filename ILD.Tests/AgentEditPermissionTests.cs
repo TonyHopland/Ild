@@ -252,10 +252,11 @@ public sealed class AgentEditPermissionTests : IDisposable
         Assert.Equal(("a duplicate", "Theirs"), (RequestPayloads.WorkItemDelete.Read(request.Payload).Rationale, RequestPayloads.WorkItemDeleteSnapshot.Read(request.Snapshot!).Title));
     }
 
-    private async Task<Request> AskToDeleteAsync(string id)
+    private async Task<Request> AskToDeleteAsync(string id, System.Security.Claims.ClaimsPrincipal? caller = null)
     {
-        Assert.Equal(202, Assert.IsType<ObjectResult>(await DeleteAsync(id)).StatusCode);
-        return Assert.Single(await PendingAsync(RequestKinds.WorkItemDelete, id));
+        var asked = Assert.IsType<ObjectResult>(await DeleteAsync(id, caller));
+        Assert.Equal(202, asked.StatusCode);
+        return (await _store.GetAsync(Json(asked.Value).GetProperty("requestId").GetGuid(), Ct))!;
     }
 
     [Fact]
@@ -288,6 +289,38 @@ public sealed class AgentEditPermissionTests : IDisposable
 
         Assert.Equal((RequestDecisionOutcome.StillPending, "The work item has a run that has not ended, so it was not deleted."), (decision.Outcome, decision.Error));
         Assert.NotNull(await _manager.GetWorkItemAsync(id));
+    }
+
+    [Fact]
+    public async Task A_deletion_whose_answer_was_lost_is_finished_by_approving_again()
+    {
+        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Allow);
+        var request = await AskToDeleteAsync(id);
+        var other = await AskToDeleteAsync(id, await GrantAsync(ActorPermissionState.Allow));
+        ((FakeWorkItemServerClient)_db.ServerClient).LoseDeleteAnswer = true;
+
+        var decision = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.StillPending, decision.Outcome);
+        Assert.Contains("may have been deleted", decision.Error);
+
+        decision = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        Assert.Equal(RequestDecisionOutcome.Approved, decision.Outcome);
+        Assert.Equal(RequestStates.Stale, (await _store.GetAsync(other.Id, Ct))!.State);
+    }
+
+    [Fact]
+    public async Task A_deletion_of_an_item_that_is_already_gone_goes_stale_and_says_so()
+    {
+        var id = await HumanItemAsync(RemoteWorkItemPermissionState.Allow);
+        var request = await AskToDeleteAsync(id);
+        // Deleted on the server, as another ILD would: nothing here hears of it.
+        await _db.ServerClient.DeleteAsync(new WorkItemServerOptions(), id, TestActors.Human, Ct);
+
+        var decision = await _requests.ApproveAsync(request.Id, TestActors.Human, Ct);
+
+        Assert.Equal((RequestDecisionOutcome.Stale, "The work item no longer exists."), (decision.Outcome, decision.Error));
     }
 
     [Fact]

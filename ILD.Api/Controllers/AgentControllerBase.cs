@@ -149,16 +149,16 @@ public abstract class AgentControllerBase : ControllerBase, IAsyncActionFilter
         return (own.Permissions ?? RemoteWorkItemPermissions.ReadAsDefaults()).CreateWorkItems == RemoteWorkItemPermissionState.Ask;
     }
 
-    /// <summary>An act on an item the caller created that has no request to ask for it: refused when Edit work items is off, when the actor asks first, and when a run's own item says its follow-up items ask.</summary>
-    protected async Task<IActionResult?> RefuseActThatCannotBeAskedForAsync(WorkItemView workItem, string what)
+    /// <summary>Adding or removing an attachment on an item the caller created, which no request can ask for: refused when Edit work items is off, when the actor asks first, and when a run's own item says its follow-up items ask.</summary>
+    protected async Task<IActionResult?> RefuseActThatCannotBeAskedForAsync(WorkItemView workItem)
     {
         var decision = await _actors.DecideAsync(Caller, ActorAction.Edit, workItem);
         if (decision.Kind == ActorDecisionKind.NotAnActor && await RunAsksBeforeCreatingAsync())
-            return StatusCode(403, new { error = $"This run's work item asks before it creates follow-up work items, and {what} cannot be asked for." });
+            return StatusCode(403, new { error = $"This run's work item asks before it creates follow-up work items, and adding or removing an attachment cannot be asked for." });
         return decision.Kind switch
         {
             ActorDecisionKind.Refuse => StatusCode(decision.StatusCode, new { error = decision.Error }),
-            ActorDecisionKind.Request => StatusCode(403, new { error = $"This actor asks before it edits work items, and {what} cannot be asked for." }),
+            ActorDecisionKind.Request => StatusCode(403, new { error = $"This actor asks before it edits work items, and adding or removing an attachment cannot be asked for." }),
             _ => null,
         };
     }

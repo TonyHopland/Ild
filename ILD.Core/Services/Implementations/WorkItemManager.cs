@@ -431,14 +431,20 @@ public class WorkItemManager : IWorkItemManager
     public Task<PullRequestHeadRead?> ReadPullRequestHeadAsync(string workItemId)
         => _merges.ReadPullRequestHeadAsync(workItemId);
 
-    public async Task<WorkItemDeletion> DeleteUnlessNeededAsync(WorkItemActor actor, string workItemId, bool unlessRunning = false)
+    public async Task<WorkItemDeletion> DeleteUnlessNeededAsync(
+        WorkItemActor actor, string workItemId, bool unlessRunning = false, bool earlierDeleteUnanswered = false)
     {
-        if (await _reader.GetWorkItemAsync(workItemId) is null)
-            return new(WorkItemDeletionOutcome.NotFound);
+        if (await _reader.GetWorkItemAsync(workItemId) is not { } item)
+        {
+            if (!earlierDeleteUnanswered) return new(WorkItemDeletionOutcome.NotFound);
+            await ForgetDeletedAsync(actor, workItemId, []);
+            return new(WorkItemDeletionOutcome.Deleted);
+        }
         var dependents = await _dependencies.GetDependentsAsync(workItemId);
         if (dependents.Count > 0)
             return new(WorkItemDeletionOutcome.HasDependents, dependents.Select(d => d.Title).ToList());
-        if (unlessRunning && await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is not null)
+        // An item is claimed, and Running, before its run has a row.
+        if (unlessRunning && (item.Status == RemoteWorkItemStatus.Running || await _loopRunStore.GetActiveByWorkItemAsync(workItemId) is not null))
             return new(WorkItemDeletionOutcome.RunNotEnded);
         return new(await DeleteAsync(actor, workItemId) ? WorkItemDeletionOutcome.Deleted : WorkItemDeletionOutcome.NotFound);
     }
@@ -458,6 +464,17 @@ public class WorkItemManager : IWorkItemManager
             await _server.DeleteAsync(opts, workItemId, actor);
         }
         catch (InvalidOperationException) { /* No remote — local only. */ }
+        catch (Exception ex) when (WorkItemEdits.SentWithoutAnswer(ex, CancellationToken.None))
+        {
+            throw new WorkItemDeleteUnansweredException(ex);
+        }
+        await ForgetDeletedAsync(actor, workItemId, affectedIds);
+        return true;
+    }
+
+    /// <summary>Clears what this ILD keeps about an item the WorkItem Server no longer has.</summary>
+    private async Task ForgetDeletedAsync(WorkItemActor actor, string workItemId, IReadOnlyList<string> affectedIds)
+    {
         await _notifier.WorkItemDeletedAsync(workItemId, affectedIds);
         await _changeFeed.PublishAsync(new WorkItemChange(workItemId, null, WorkItemChangeKind.Deleted, "Work item deleted", ActorChatSessionId: actor.ChatSessionId));
         await _loopRunStore.ClearWorkItemStatusReasonAsync(workItemId);
@@ -475,7 +492,6 @@ public class WorkItemManager : IWorkItemManager
             await _transitions.StopRunIfActiveAsync(run, "Work item deleted");
             await _runDeleter.DeleteAsync(run);
         }
-        return true;
     }
 
     // ──────────────────────────────────────────────────────────────────

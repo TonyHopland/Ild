@@ -11,6 +11,9 @@ public enum WorkItemDeletionOutcome { Deleted, NotFound, HasDependents, RunNotEn
 /// <param name="Dependents">The titles of the items that depend on it, when that is why it was not deleted.</param>
 public sealed record WorkItemDeletion(WorkItemDeletionOutcome Outcome, IReadOnlyList<string>? Dependents = null);
 
+/// <summary>A delete reached the WorkItem Server and no answer came, so the item may have been deleted.</summary>
+public sealed class WorkItemDeleteUnansweredException(Exception inner) : HttpRequestException(inner.Message, inner);
+
 public interface IWorkItemManager
 {
     Task<string> CreateWorkItemAsync(WorkItemActor actor, string title, string description, Guid? repositoryId);
@@ -294,9 +297,11 @@ public interface IWorkItemManager
 
     /// <summary>
     /// A deletion a person decides: <see cref="DeleteAsync"/>, unless other items depend on this one, or, with
-    /// <paramref name="unlessRunning"/>, it has a run that has not ended.
+    /// <paramref name="unlessRunning"/>, it has a run that has not ended. With <paramref name="earlierDeleteUnanswered"/> an item
+    /// that is gone was deleted by that attempt, and what this ILD keeps about it is cleared now.
     /// </summary>
-    Task<WorkItemDeletion> DeleteUnlessNeededAsync(WorkItemActor actor, string workItemId, bool unlessRunning = false);
+    Task<WorkItemDeletion> DeleteUnlessNeededAsync(
+        WorkItemActor actor, string workItemId, bool unlessRunning = false, bool earlierDeleteUnanswered = false);
 
     /// <summary>
     /// The files attached to a work item, metadata only. Null when there is no

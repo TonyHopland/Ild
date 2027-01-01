@@ -98,16 +98,23 @@ export function workItemTitleOf(request: AiRequest): string | null {
   return (request.snapshot as { title?: string } | null)?.title ?? null;
 }
 
-/** The work item a request concerns, as its number and title, linking to it while there is one. */
-function workItemSubjectOf(request: AiRequest): RequestSubject | null {
-  if (!request.workItemId) return null;
-  const title = workItemTitleOf(request);
-  const deleted =
+/** Whether a deletion request's item is gone, so that nothing leads to it. */
+export function isItemDeleted(request: AiRequest): boolean {
+  return (
     request.kind === "workItemDelete" &&
     request.state !== "pending" &&
-    (request.state === "approved" || !request.workItemTitle);
+    (request.state === "approved" || !request.workItemTitle)
+  );
+}
+
+/** The work item a request concerns, as its number and title, linking to it while there is one. */
+export function workItemSubjectOf(request: AiRequest): RequestSubject | null {
+  if (!request.workItemId) return null;
+  const title = workItemTitleOf(request);
   return {
     text: title ? `#${request.workItemId} ${title}` : `#${request.workItemId}`,
-    to: deleted ? null : `${ROUTES.TASKBOARD}/${encodeURIComponent(request.workItemId)}`,
+    to: isItemDeleted(request)
+      ? null
+      : `${ROUTES.TASKBOARD}/${encodeURIComponent(request.workItemId)}`,
   };
 }

@@ -1,6 +1,6 @@
 # ADR-0022: An agent's edit to a work item it did not create waits for a human unless the item allows it
 
-> **Amended by [ADR-0051](./0051-three-actor-switches-and-settings-always-ask.md).** the item's `edit` switch is gone; an actor's Edit work items and scope decide, a run edits directly only items it created, and the run's own item's Create follow-up work items can make that a request.
+> **Amended by [ADR-0051](./0051-three-actor-switches-and-settings-always-ask.md).** the item's `edit` switch is gone; an actor's Edit work items and scope decide, a run edits directly only items it created, and the run's own item's Create follow-up work items can make that a request. A deletion of another's item can be requested ([ADR-0051](./0051-three-actor-switches-and-settings-always-ask.md)).
 
 > **Superseded in part by [ADR-0048](./0048-every-ask-is-one-request.md).** Proposals are now requests.
 

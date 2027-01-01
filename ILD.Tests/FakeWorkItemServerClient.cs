@@ -192,10 +192,14 @@ public sealed class FakeWorkItemServerClient : IWorkItemServerClient
         return written;
     }
 
-    public Task DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)
+    /// <summary>The next deletes are made, and their answers never arrive.</summary>
+    public bool LoseDeleteAnswer { get; set; }
+
+    public async Task DeleteAsync(WorkItemServerOptions opts, string id, WorkItemActor actor, CancellationToken ct = default)
     {
         ActAs(actor);
-        return _svc.DeleteAsync(id, ct);
+        await _svc.DeleteAsync(id, ct);
+        if (LoseDeleteAnswer) throw new HttpRequestException("The answer was lost.");
     }
 
     public async Task<RemoteTransitionResponse> TransitionAsync(WorkItemServerOptions opts, string id, RemoteTransitionRequest req, WorkItemActor actor, CancellationToken ct = default)

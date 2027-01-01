@@ -569,7 +569,8 @@ public sealed class RequestService : IRequestService
         var actor = await OnBehalfOfAsync(request, decider, "delete");
         try
         {
-            var deletion = await _workItems.DeleteUnlessNeededAsync(actor, workItemId, unlessRunning: true);
+            var deletion = await _workItems.DeleteUnlessNeededAsync(
+                actor, workItemId, unlessRunning: true, earlierDeleteUnanswered: request.WriteUnansweredAt is not null);
             return deletion.Outcome switch
             {
                 WorkItemDeletionOutcome.Deleted => new(null),
@@ -578,6 +579,11 @@ public sealed class RequestService : IRequestService
                 WorkItemDeletionOutcome.RunNotEnded => new("The work item has a run that has not ended, so it was not deleted.", KeepPending: true),
                 _ => new(Gone),
             };
+        }
+        catch (WorkItemDeleteUnansweredException)
+        {
+            await _requests.MarkWriteUnansweredAsync(request.Id, DateTime.UtcNow, CancellationToken.None);
+            return new("The WorkItem Server did not answer, so the work item may have been deleted. Approve again to finish.", KeepPending: true);
         }
         catch (Exception ex) when (IsOutage(ex))
         {

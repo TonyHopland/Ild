@@ -206,7 +206,11 @@ export default function RequestDecision({
     void handleApprove(approve);
   };
 
-  const askApprove = () => setApproveAsked(true);
+  // One confirmation at a time; the reason typed so far is kept.
+  const askApprove = () => {
+    if (rejectOpen) changeDraft({ rejectOpen: false });
+    setApproveAsked(true);
+  };
   const approveTone = destroys ? "btn-danger" : confirmToneOf("OnSuccess");
   const approveQuestion = destroys ?? keyConfirm;
 
