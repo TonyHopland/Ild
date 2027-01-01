@@ -130,6 +130,7 @@
               "ILD_INITIAL_WORKITEM_SERVER_URL": "http://127.0.0.1:${PORT:workitem-server}",
               "ILD_INITIAL_WORKITEM_SERVER_API_KEY": "preview-workitem-key",
               "ILD_API_URL": "http://127.0.0.1:${PORT}",
+              "ILD_GATEWAY_TLS_PORT": "0",
               "ASPNETCORE_URLS": "http://${HOST}:${PORT}"
             },
             "healthUrl": "http://127.0.0.1:${PORT}/api/v1/health"
