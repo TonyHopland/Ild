@@ -346,6 +346,7 @@ export default function InboxDetail({
   refresh,
   onRequestSettled,
   onBack,
+  onClickCapture,
 }: {
   entry: NeedsYouEntry | null;
   /** The address's item, when it is not waiting. */
@@ -360,6 +361,8 @@ export default function InboxDetail({
   refresh: () => Promise<boolean>;
   onRequestSettled: RequestSettled;
   onBack: () => void;
+  /** Sees a click on the entry before the entry does. */
+  onClickCapture?: React.MouseEventHandler;
 }) {
   // A new view reads the run again; the drafts are the page's and stay.
   const [attempt, setAttempt] = useState(0);
@@ -371,7 +374,7 @@ export default function InboxDetail({
       <button type="button" className="btn btn-sm btn-ghost needs-you-back" onClick={onBack}>
         ← Back to the list
       </button>
-      <div className="needs-you-scroll">
+      <div className="needs-you-scroll" onClickCapture={onClickCapture}>
         {staleId ? (
           <NoLongerWaiting key={staleId} id={staleId} />
         ) : !entry ? (

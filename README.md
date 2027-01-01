@@ -75,7 +75,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ![Run timeline](docs/screenshots/RunTimeline.png)
 
-**Needs you** — one inbox for every item waiting for you: a question, a failed node or a pull request. Pick one on the left and answer it on the right; each answer says where the run goes next.
+**Needs you** — one inbox for every item waiting for you: a question, a failed node or a pull request. Pick one on the left and answer it on the right; each answer says where the run goes next. When the next item opens by itself, its answers wait about a second, so a double press does not answer it unread.
 
 ![Needs you](docs/screenshots/NeedsYou.png)
 
