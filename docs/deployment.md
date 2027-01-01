@@ -60,7 +60,7 @@ Also after 0.32.0:
 
 - Chrome is no longer in the runner image. Add it in **Settings → Tools** with the [Chrome script](configuration.md#chrome), and give a chrome-devtools MCP server `--executable-path=/opt/ild-user-tools/chrome/current/chrome`.
 - `NODE_VERSION`, `DOTNET_VERSION`, `NODE_RUNTIME_VERSION` and `NPM_VERSION` in `.env` are ignored; see [Build-time container options](configuration.md#build-time-container-options). `RUNNER_WITH_CHROME` is now `RUNNER_WITH_BROWSER_LIBS`.
-- ILD no longer reads your `.gitconfig`; set the commit identity [in `.env`](#volumes).
+- ILD no longer reads your `.gitconfig`; set the commit identity [in Settings or `.env`](#volumes).
 - AI provider settings are converted, and an older ILD cannot read them. Keep `ILD_SECRET_KEY`.
 - Top-level `tools` and `permissions` in a provider's Custom OpenCode config are now ignored, so a tool switched off there is available to agents again.
 - The variables for the password and for the WorkItem Server's URL and API key are now `ILD_INITIAL_PASSWORD`, `ILD_INITIAL_WORKITEM_SERVER_URL` and `ILD_INITIAL_WORKITEM_SERVER_API_KEY`, and the names without `INITIAL_` are not read. An installation that has been started and signed in to keeps working without them; a new one needs the new names. `ILD_PASSWORD` may still be the password in use: change it in **Settings → User**, then remove it from `.env`.
@@ -453,7 +453,7 @@ On a Podman machine, compose talks to whichever of the two engines the machine f
 | `workitem-data` | Additional WorkItem Server runtime files under `/data`                                                                                                                           |
 | `ild-tools-*`   | The [toolchain store](configuration.md#run-toolchains), made by ILD rather than compose; what it holds can be downloaded again                                                   |
 
-Agents commit in the run's container as `ILD Developer <ild@localhost>`. To use another identity, change `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL` in your `.env`, and change the `GIT_COMMITTER_*` lines too, or remove them so the committer follows the author; ILD passes them to every run and chat.
+Agents commit in the run's container as `ILD Developer <ild@localhost>`. To use another identity, set a [commit identity](settings.md#general) in **Settings → General**, or on a remote provider. Where neither is set, and in chats, ILD uses `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL` from your `.env`; change the `GIT_COMMITTER_*` lines too, or remove them so the committer follows the author.
 
 For host bind mounts instead of named volumes:
 
