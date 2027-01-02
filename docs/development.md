@@ -151,8 +151,10 @@ explore/node_modules/.bin/bombadil browser test --headless --no-sandbox --reprod
   --output-path explore/traces/replay.trace http://127.0.0.1:3100 explore/spec.ts
 ```
 
-A replay is best effort: it stops with an error when the page no longer offers the recorded action. A violation says that
-a property failed, not that Ild is wrong; check the property against the screenshots first.
+Do not count on a replay: it stops with `reproduction and original test diverged!` as soon as the page does not offer the
+recorded action, often within seconds. Write the screenshots out with
+`bombadil trace <trace> --state 40..50 --screenshots <directory>` and reproduce by hand. A violation says that a property
+failed, not that Ild is wrong; check the property against the screenshots first.
 
 ## Database migrations
 
