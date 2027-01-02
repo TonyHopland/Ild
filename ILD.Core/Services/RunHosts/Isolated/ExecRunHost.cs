@@ -1355,13 +1355,15 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
         try { root = Path.GetFullPath(AgentReadRoot()); }
         catch (InvalidOperationException) { return Unstaged(); }
 
+        // A launch's files carry its own id, which for a title call in a chat's container is not the chat's.
+        var launchId = command.OwnerId != Guid.Empty ? command.OwnerId : owner.Id;
         var staged = new Dictionary<string, string>(StringComparer.Ordinal);
         var executables = new HashSet<string>(StringComparer.Ordinal);
         var directories = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var declared in command.Files)
         {
             var local = Path.GetFullPath(declared);
-            if (!RunHolders.IsStageable(root, local, owner.Id) || !File.Exists(local))
+            if (!RunHolders.IsStageable(root, local, launchId) || !File.Exists(local))
             {
                 Logger?.LogWarning("Not staging {Path} into the run: it is not a file this launch wrote in the agent read root", declared);
                 continue;

@@ -367,6 +367,25 @@ public sealed class IsolatedRunHostCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task A_launch_in_a_chat_under_an_id_of_its_own_is_given_only_its_own_files()
+    {
+        var readRoot = Path.Combine(_scratch, "agent-read");
+        Directory.CreateDirectory(readRoot);
+        var (chat, call, otherRun) = (_run, Guid.NewGuid(), Guid.NewGuid());
+        var files = new[] { call, chat, otherRun }.Select(id => Path.Combine(readRoot, $"{id:N}.json")).ToArray();
+        foreach (var file in files) File.WriteAllText(file, "{}");
+        var written = new Dictionary<string, string>();
+        var host = AgentReadHost(readRoot, written);
+        host.HoldsRun = _ => false;
+        var folder = await host.CreateChatFolderAsync(chat, _scratch, Ct);
+        var psi = Command(folder, "claude");
+
+        await RunAsync(host, RunCommand.Agent(psi, call, null, NetworkMode.Off, null, files) with { RunIn = chat });
+
+        Assert.Equal([$"{RunPaths.AgentReadDirectory}/{call:N}.json"], written.Keys);
+    }
+
+    [Fact]
     public async Task A_cmd_node_in_network_mode_off_gets_the_proxy_and_its_npm_config_inside_the_run()
     {
         var (readRoot, npmrc) = WriteNpmrc("cmd");
