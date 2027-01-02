@@ -115,6 +115,26 @@ describe("EditPanel repository", () => {
   });
 });
 
+describe("EditPanel refused save", () => {
+  test("says why in the form and logs nothing", async () => {
+    vi.spyOn(authServices.workItemService, "update").mockRejectedValue({
+      message: "Branch name cannot contain spaces.",
+    });
+    const logged = vi.spyOn(console, "error");
+
+    render(
+      <EditPanel workItem={makeWorkItem()} detail={makeDetail()} onSave={vi.fn()} onDone={vi.fn()} />,
+    );
+    fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Renamed" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    });
+
+    expect(screen.getByText("Failed to save: Branch name cannot contain spaces.")).toBeTruthy();
+    expect(logged).not.toHaveBeenCalled();
+  });
+});
+
 describe("EditPanel leaving a matched repository alone", () => {
   const update = () => vi.spyOn(authServices.workItemService, "update");
   const panel = (workItem: WorkItem, detail = makeDetail()) => (

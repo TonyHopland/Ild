@@ -490,6 +490,29 @@ describe("useSignalR after the hub has closed", () => {
     unmount();
   });
 
+  test("what fails because the page was cached is not logged, and what fails after the reconnect is", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    let failStart!: (error: unknown) => void;
+    startOutcomes = [() => new Promise<void>((_, reject) => (failStart = reject))];
+    const { result } = renderHook(() => useSignalR("/hubs/chat"));
+
+    // Left while connecting, and restored: the start fails on the socket the cache closed.
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    await act(async () => failStart("WebSocket is not in the OPEN state"));
+    invokeMock.mockRejectedValueOnce("WebSocket is not in the OPEN state");
+    await expect(result.current.invoke("SubscribeToChat", "c1")).resolves.toBeUndefined();
+    expect(logged).not.toHaveBeenCalled();
+
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(result.current.connectionState).toBe("connected");
+    invokeMock.mockRejectedValueOnce(new Error("refused"));
+    await expect(result.current.invoke("SubscribeToChat", "c1")).rejects.toThrow("refused");
+    startOutcomes = [() => Promise.reject(new Error("no server"))];
+    connectionState = "Disconnected";
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(logged).toHaveBeenCalledWith(new Error("no server"));
+  });
+
   test("nothing starts the hub once the hook has unmounted", async () => {
     const { unmount } = await mountConnected();
     await closeHub();

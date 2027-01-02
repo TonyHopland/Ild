@@ -227,7 +227,7 @@ describe("Repositories page", () => {
     });
 
     test("a save the server refuses keeps the dialog open with its error and what was typed", async () => {
-      vi.spyOn(console, "error").mockImplementation(() => {});
+      const logged = vi.spyOn(console, "error");
       serve({
         repos: [storedRepo("repo-1", "alpha-app", { defaultWorkItemPermissions: strict })],
         failSave: true,
@@ -242,6 +242,7 @@ describe("Repositories page", () => {
       expect(alert.textContent).toContain("disk full");
       expect(screen.getByText("Edit Repository")).toBeTruthy();
       expect((radio("Merge PR", "Allow") as HTMLInputElement).checked).toBe(true);
+      expect(logged).not.toHaveBeenCalled();
     });
 
     test("a create the server refuses keeps the form and its error, and saving again creates one repository", async () => {

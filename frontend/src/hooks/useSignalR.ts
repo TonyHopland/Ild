@@ -68,6 +68,10 @@ export function useSignalR(hubUrl: string | null) {
     dispatchersRef.current.add(eventType);
   }, []);
 
+  // Whether the browser put the page in its back/forward cache since the socket was opened. Chrome closes the
+  // socket there, so what then fails on it says nothing about the server, and the reconnect recovers from it.
+  const cutByCacheRef = useRef(false);
+
   const on = useCallback(
     <E extends string>(eventType: E, handler: MessageHandler<E>) => {
       const handlers = handlersRef.current.get(eventType) ?? new Set<MessageHandler>();
@@ -147,7 +151,7 @@ export function useSignalR(hubUrl: string | null) {
           await connection.invoke("SubscribeToWorkItems");
         } catch (err) {
           if (stopped) return;
-          console.error(err);
+          if (!cutByCacheRef.current) console.error(err);
           void connection.stop();
           return;
         }
@@ -162,7 +166,10 @@ export function useSignalR(hubUrl: string | null) {
     });
     // .on() handlers survive automatic reconnects, so the dispatchers are still
     // registered; only the group has to be joined again.
-    connection.onreconnected(() => void joinThenReportConnected());
+    connection.onreconnected(() => {
+      cutByCacheRef.current = false;
+      void joinThenReportConnected();
+    });
 
     // The automatic reconnect does not retry a start() that fails, and it does not
     // restart a closed hub, so both are started again here. See
@@ -172,12 +179,13 @@ export function useSignalR(hubUrl: string | null) {
         return;
       }
       starting = true;
+      cutByCacheRef.current = false;
       updateState(signalR.HubConnectionState.Connecting);
       try {
         await connection.start();
       } catch (err) {
         if (stopped) return; // expected during teardown
-        console.error(err);
+        if (!cutByCacheRef.current) console.error(err);
         updateState(signalR.HubConnectionState.Disconnected);
         scheduleStart();
         return;
@@ -205,6 +213,10 @@ export function useSignalR(hubUrl: string | null) {
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") startNow();
     };
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (event.persisted) cutByCacheRef.current = true;
+    };
+    window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("online", startNow);
 
@@ -214,6 +226,7 @@ export function useSignalR(hubUrl: string | null) {
 
     return () => {
       offSigningOut();
+      window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("online", startNow);
       void halt();
@@ -232,7 +245,9 @@ export function useSignalR(hubUrl: string | null) {
     ) {
       return Promise.resolve();
     }
-    return connection?.invoke(method, ...args);
+    return connection?.invoke(method, ...args).catch((error: unknown) => {
+      if (!cutByCacheRef.current) throw error;
+    });
   }, []);
 
   // One object per connection state, so a context that hands it down (the

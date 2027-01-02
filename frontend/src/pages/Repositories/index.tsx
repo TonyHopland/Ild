@@ -208,7 +208,6 @@ export default function Repositories() {
       setShowModal(false);
       setEditingRepo(null);
     } catch (error) {
-      console.error("Failed to save repository:", error);
       setSaveError((error as ApiError | Error).message || "The repository could not be saved.");
     } finally {
       saving.current = false;
