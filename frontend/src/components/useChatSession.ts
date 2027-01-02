@@ -18,6 +18,7 @@ import { byTranscriptOrder } from "../utils/transcriptOrder";
 import type { useChatInbox } from "./ChatInbox";
 import { useChatSessionSettings } from "./useChatSessionSettings";
 import { PENDING_TURN, type useChatTurn } from "./useChatTurn";
+import { logHubError } from "../hooks/hubError";
 
 /** The chat this view has installed: its transcript, kept up with the hub and the server. */
 export function useChatSession({
@@ -182,7 +183,7 @@ export function useChatSession({
         // and nothing to re-read either.
         await invoke("SubscribeToChat", id);
       } catch (err) {
-        console.error(err);
+        logHubError(err);
         return;
       }
       try {
@@ -195,7 +196,7 @@ export function useChatSession({
       }
     })();
     return () => {
-      void invoke("UnsubscribeFromChat", id)?.catch((err) => console.error(err));
+      void invoke("UnsubscribeFromChat", id)?.catch((err) => logHubError(err));
     };
   }, [connectionState, session?.id, invoke, refreshActiveState]);
 

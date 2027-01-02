@@ -96,6 +96,7 @@ import { useSignalR } from "./useSignalR";
 import { authService } from "../services/auth";
 import { AUTH_UNAUTHORIZED_EVENT } from "../services/api";
 import { flushPromises } from "../test-support";
+import { CutByCacheError, logHubError } from "./hubError";
 
 beforeEach(() => {
   connectionState = "Disconnected";
@@ -500,13 +501,24 @@ describe("useSignalR after the hub has closed", () => {
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
     await act(async () => failStart("WebSocket is not in the OPEN state"));
     invokeMock.mockRejectedValueOnce("WebSocket is not in the OPEN state");
-    await expect(result.current.invoke("SubscribeToChat", "c1")).resolves.toBeUndefined();
+    await expect(
+      result.current.invoke("SubscribeToChat", "c1")?.catch((error: unknown) => {
+        logHubError(error);
+        throw error;
+      }),
+    ).rejects.toBeInstanceOf(CutByCacheError);
     expect(logged).not.toHaveBeenCalled();
+
+    // Another failure of the cached page is still itself.
+    invokeMock.mockRejectedValueOnce(new Error("refused"));
+    await expect(result.current.invoke("SubscribeToChat", "c1")).rejects.toThrow("refused");
 
     await act(async () => window.dispatchEvent(new Event("online")));
     expect(result.current.connectionState).toBe("connected");
-    invokeMock.mockRejectedValueOnce(new Error("refused"));
-    await expect(result.current.invoke("SubscribeToChat", "c1")).rejects.toThrow("refused");
+    invokeMock.mockRejectedValueOnce("WebSocket is not in the OPEN state");
+    await expect(result.current.invoke("SubscribeToChat", "c1")).rejects.toBe(
+      "WebSocket is not in the OPEN state",
+    );
     startOutcomes = [() => Promise.reject(new Error("no server"))];
     connectionState = "Disconnected";
     await act(async () => window.dispatchEvent(new Event("online")));

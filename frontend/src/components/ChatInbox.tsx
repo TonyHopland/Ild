@@ -12,6 +12,7 @@ import { useOptionalWorkItemHub } from "../hooks/useWorkItemHub";
 import { chatService } from "../services/auth";
 import type { ChatSessionSummary, ChatSettingsChangedPayload } from "../types";
 import type { RenameChat } from "./ChatRename";
+import { logHubError } from "../hooks/hubError";
 
 /**
  * The chats with a request of one kind out, one claim per chat: a second request
@@ -211,11 +212,11 @@ export function ChatInboxProvider({ children }: { children: React.ReactNode }) {
         await invoke("SubscribeToChatInbox");
         await refreshHistory();
       } catch (err) {
-        console.error(err);
+        logHubError(err);
       }
     })();
     return () => {
-      void invoke("UnsubscribeFromChatInbox")?.catch((err) => console.error(err));
+      void invoke("UnsubscribeFromChatInbox")?.catch((err) => logHubError(err));
     };
   }, [connectionState, invoke, refreshHistory]);
 

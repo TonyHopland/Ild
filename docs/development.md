@@ -117,8 +117,9 @@ vp exec playwright show-trace e2e-artifacts/<test>/trace.zip   # needs a desktop
 
 The `explore` check lets [Bombadil](https://github.com/antithesishq/bombadil) click and type at random through a
 throwaway, seeded Ild for 10 minutes. It is on demand, not a gate, and is run only when a person asks for it, for example
-in a work item; agents do not run it on their own. Run it by name, `run_checks` with `checks: ["explore"]`. Like the browser tests it needs Chrome: `CHROME_PATH`, else `google-chrome` on `PATH`. It needs no
-`.env` and no running database, and leaves a preview running beside it alone.
+in a work item; agents do not run it on their own. Run it by name, `run_checks` with `checks: ["explore"]`. Like the
+browser tests it needs Chrome: `CHROME_PATH`, else `google-chrome` on `PATH`. It needs no `.env` and no running
+database, and leaves a preview running beside it alone.
 
 `explore/spec.ts` holds what is explored (the taskboard, the work item dialog and the loop editor) and the properties:
 Bombadil's defaults (no uncaught exception, unhandled rejection, console error or HTTP error page), and that the error

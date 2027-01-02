@@ -3,6 +3,7 @@ import * as signalR from "@microsoft/signalr";
 import type { TypedSignalRMessage } from "../types/signalr";
 import { authService } from "../services/auth";
 import { AUTH_UNAUTHORIZED_EVENT } from "../services/api";
+import { hubError, logHubError } from "./hubError";
 
 type MessageHandler<E extends string = string> = (message: TypedSignalRMessage<E>) => void;
 
@@ -69,7 +70,7 @@ export function useSignalR(hubUrl: string | null) {
   }, []);
 
   // Whether the browser put the page in its back/forward cache since the socket was opened. Chrome closes the
-  // socket there, so what then fails on it says nothing about the server, and the reconnect recovers from it.
+  // socket there, and the reconnect recovers from what then fails on it.
   const cutByCacheRef = useRef(false);
 
   const on = useCallback(
@@ -151,7 +152,7 @@ export function useSignalR(hubUrl: string | null) {
           await connection.invoke("SubscribeToWorkItems");
         } catch (err) {
           if (stopped) return;
-          if (!cutByCacheRef.current) console.error(err);
+          logHubError(hubError(err, cutByCacheRef.current));
           void connection.stop();
           return;
         }
@@ -185,7 +186,7 @@ export function useSignalR(hubUrl: string | null) {
         await connection.start();
       } catch (err) {
         if (stopped) return; // expected during teardown
-        if (!cutByCacheRef.current) console.error(err);
+        logHubError(hubError(err, cutByCacheRef.current));
         updateState(signalR.HubConnectionState.Disconnected);
         scheduleStart();
         return;
@@ -246,7 +247,7 @@ export function useSignalR(hubUrl: string | null) {
       return Promise.resolve();
     }
     return connection?.invoke(method, ...args).catch((error: unknown) => {
-      if (!cutByCacheRef.current) throw error;
+      throw hubError(error, cutByCacheRef.current);
     });
   }, []);
 
