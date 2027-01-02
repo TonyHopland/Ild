@@ -122,8 +122,8 @@ throwaway, seeded Ild for 10 minutes. It is on demand, not a gate: run it by nam
 
 `explore/spec.ts` holds what is explored (the taskboard, the work item dialog and the loop editor) and the properties:
 Bombadil's defaults (no uncaught exception, unhandled rejection, console error or HTTP error page), and that the error
-boundary never shows, the page never scrolls sideways, a saved work item or loop is the same after a reload, and the board
-agrees with the API once it settles.
+boundary never shows, the page never scrolls sideways, a saved work item or loop is the same after a reload, the board
+agrees with the API once it settles, and the API answers the reads those last properties compare with.
 
 #### The `seeded` preview
 
@@ -131,7 +131,7 @@ The check runs against a copy of the `seeded` profile of `ild.config.json`. To h
 item's Preview panel, or call `start_preview` with `profileName: "seeded"`, and sign in as `admin` / `letmein`. It brings a
 PostgreSQL of its own (the binaries come from npm, pinned in `explore/package.json`), which is new and empty at every full
 start, and `explore/seed.mjs` fills it through the API with a repository, three loops and a few work items. The scheduler
-is paused and there is no AI provider, so nothing in it can run.
+is paused, so nothing starts by itself, and there is no AI provider, so no agent can start.
 
 #### Reading a trace
 

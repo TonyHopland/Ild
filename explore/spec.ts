@@ -135,29 +135,54 @@ const sidewaysOverflow = extract((state) => {
 });
 export const pageNeverScrollsSideways = always(() => sidewaysOverflow.current === null);
 
+type Answer = { value: unknown; pending: boolean; failure: string | null };
+
 /**
- * What the API answers at `path`, as of an earlier state, or null before its first answer. Bombadil holds the
- * page still while it extracts, so a request can only be started here and read later. A new page load starts
- * from null.
+ * What the API answers at `path`, as of an earlier state, or null before its first answer and after a failed
+ * read, which apiReadsSucceed reports. Bombadil holds the page still while it extracts, so a request can only be
+ * started here and read later. A new page load starts from null.
  */
 function read(window: Window, path: string): any {
   const token = window.localStorage.getItem("auth_token");
   if (!token) return null;
-  const answers: Map<string, { value: unknown; pending: boolean }> = ((window as any).ildAnswers ??=
-    new Map());
-  const answer = answers.get(path) ?? { value: null, pending: false };
+  const page = window as any;
+  if (!page.ildAnswers) {
+    page.ildAnswers = new Map<string, Answer>();
+    page.ildLeaves = 0;
+    window.addEventListener("pagehide", () => page.ildLeaves++);
+  }
+  const answers: Map<string, Answer> = page.ildAnswers;
+  const answer = answers.get(path) ?? { value: null, pending: false, failure: null };
   answers.set(path, answer);
   if (!answer.pending) {
     answer.pending = true;
+    const leaves = page.ildLeaves;
+    const settle = (value: unknown, failure: string | null) => {
+      answer.value = value;
+      answer.failure = failure;
+    };
     window
       .fetch(`/api/v1${path}`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((value) => (answer.value = value))
-      .catch(() => {})
+      .then(async (response) => {
+        if (response.ok) settle(await response.json(), null);
+        // A deleted work item.
+        else if (response.status === 404 && /^\/workitems\/[^/?]+$/.test(path)) settle(null, null);
+        else settle(null, `${response.status} from ${path}`);
+      })
+      .catch((error) => {
+        // Leaving the page cuts the request off.
+        if (page.ildLeaves === leaves) settle(null, `${error} from ${path}`);
+      })
       .finally(() => (answer.pending = false));
   }
   return answer.value;
 }
+
+const failedRead = extract((state) => {
+  const answers: Map<string, Answer> | undefined = (state.window as any).ildAnswers;
+  return Array.from(answers?.values() ?? []).find((answer) => answer.failure)?.failure ?? null;
+});
+export const apiReadsSucceed = always(() => failedRead.current === null);
 
 const clickedLabel = extract((state) => {
   const action = state.lastAction;
