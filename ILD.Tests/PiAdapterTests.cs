@@ -551,14 +551,20 @@ public class PiAdapterTests
         var runId = Guid.NewGuid();
         var host = new FakeRunHost { RunHome = "/run-home" }.WithDirectory("/work").WithFile(turnSettings, "the turn's");
         using var services = new ServiceCollection().AddSingleton<IRunWorkspace>(host).BuildServiceProvider();
+        var own = $"/run-home/.pi/agent-{runId:N}";
+        // A file the settings cleanup does not name, as the copy of a stored login is.
+        host.Script = _ =>
+        {
+            host.WithFile($"{own}/auth.json", "a login");
+            return FakeCommandScript.Exits(0);
+        };
 
         await new PiAdapter(services.GetRequiredService<IServiceScopeFactory>())
             .ExecuteAsync(BuildContext(binaryPath: "pi", executionCount: 1, runId: runId, worktreePath: "/work") with { NoTools = true });
 
-        var own = $"/run-home/.pi/agent-{runId:N}";
         Assert.Equal(own, Assert.Single(host.Started).Environment!["PI_CODING_AGENT_DIR"]);
         Assert.Equal("the turn's", host.ReadText(turnSettings));
-        Assert.Null(host.ReadText($"{own}/settings.json"));
+        Assert.Null(host.ReadText($"{own}/auth.json"));
     }
 
     [Fact]
