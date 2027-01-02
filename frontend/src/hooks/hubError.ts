@@ -4,8 +4,8 @@ const CLOSED_SOCKET =
 
 /** A hub failure that says nothing about the server: the back/forward cache had closed the socket. */
 export class CutByCacheError extends Error {
-  constructor(cause: unknown) {
-    super("The back/forward cache closed the connection.", { cause });
+  constructor(failure: unknown) {
+    super(`The back/forward cache closed the connection: ${String(failure)}`);
   }
 }
 
