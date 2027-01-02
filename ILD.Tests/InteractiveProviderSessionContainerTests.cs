@@ -29,11 +29,17 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
     {
         _api = FakeDockerApi.Start();
         InstallClaude();
-        _container = new ContainerRunHost(
+        _container = NewContainerHost("on");
+        return ValueTask.CompletedTask;
+    }
+
+    private ContainerRunHost NewContainerHost(string toolchains)
+        => new(
             ContainerRunHostOptions.From(name => name switch
             {
                 "ILD_API_URL" => "http://ild.example:8080",
                 "ILD_CONTAINER_SOCKET" => _api.SocketPath,
+                "ILD_RUN_TOOLCHAINS" => toolchains,
                 "ILD_CONTAINER_RUNNER_IMAGE" => "registry.example/ild-runner:1",
                 _ => null,
             }) with { ReadyTimeout = TestLimits.Wait },
@@ -44,8 +50,6 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
             ExitStatusTimeout = TestLimits.Wait,
             Agents = () => [],
         };
-        return ValueTask.CompletedTask;
-    }
 
     public async ValueTask DisposeAsync()
     {
@@ -69,13 +73,9 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
 
     private string DataRoot => _agents;
 
-    // The managed CLI the container installs from the store: a current install on ILD's side is what lets the sign-in start.
+    // The managed CLI the container installs from the store: ILD having selected a version is what lets the sign-in start.
     private void InstallClaude()
-    {
-        var pointer = ManagedAgentInstall.PointerFile(DataRoot, ManagedAgentCatalog.ClaudeCode);
-        Directory.CreateDirectory(Path.GetDirectoryName(pointer)!);
-        File.WriteAllText(pointer, "v1");
-    }
+        => ManagedAgentVersions.Change(DataRoot, ManagedAgentCatalog.ClaudeCode, _ => new ManagedAgentVersions("2.1.0"));
 
     private InteractiveProviderSessionService Service(IProviderStore? store = null, RoutingRunHost? host = null)
     {
@@ -188,9 +188,24 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_managed_agent_ild_has_not_installed_gets_the_install_message_and_no_container()
+    public async Task With_agents_from_the_runner_image_a_sign_in_needs_no_version_of_ILDs()
     {
-        File.Delete(ManagedAgentInstall.PointerFile(DataRoot, ManagedAgentCatalog.ClaudeCode));
+        ManagedAgentVersions.Change(DataRoot, ManagedAgentCatalog.ClaudeCode, _ => new ManagedAgentVersions());
+        using var container = NewContainerHost("off");
+        AnswerClaude();
+
+        await RunToCloseAsync(Service(host: new RoutingRunHost(new FakeRunHost(), container)), Claude());
+
+        Assert.Contains(_api.Created, c => c.StartsWith("containers/ild-signin-", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(null, "isn't installed")]
+    [InlineData("{", "cannot read which versions of Claude Code")]
+    public async Task A_managed_agent_ild_cannot_use_gets_the_reason_and_no_container(string? record, string reason)
+    {
+        var file = ManagedAgentVersions.FileOf(DataRoot, ManagedAgentCatalog.ClaudeCode);
+        File.WriteAllText(file, record ?? "{}");
         var provider = Claude();
         var (server, client) = WebSocketPair.Create();
         using var cts = new CancellationTokenSource(TestLimits.Test);
@@ -206,7 +221,7 @@ public sealed class InteractiveProviderSessionContainerTests : IAsyncLifetime
         while (result.MessageType != WebSocketMessageType.Close);
         await runTask;
 
-        Assert.Contains("isn't installed", text.ToString());
+        Assert.Contains(reason, text.ToString());
         Assert.Empty(_api.Created);
     }
 }

@@ -36,7 +36,7 @@ fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
 pass() { echo "ok: $*"; }
 
 # --- 1. Toolchain version defaults are in the Dockerfiles only. --------------
-for var in NODE_VERSION DOTNET_VERSION NODE_RUNTIME_VERSION NPM_VERSION; do
+for var in NODE_VERSION DOTNET_VERSION; do
   if ! grep -Eq "^[[:space:]]*ARG[[:space:]]+$var=[^[:space:]]+" "$dockerfile"; then
     fail "Dockerfile has no default for $var"
   elif grep -Eq "(^|[^A-Z_])$var([^A-Z_]|$)" "$compose_file" "$env_example"; then

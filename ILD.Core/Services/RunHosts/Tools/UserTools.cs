@@ -57,6 +57,20 @@ public interface IStoreHoldings
     Task WriteAsync(IReadOnlyList<HeldStore> save, IReadOnlyList<string> remove, CancellationToken ct);
 }
 
+/// <summary>The part of a run host with containers or pods that installs the coding agents into the store.</summary>
+public interface IAgentStoreHost
+{
+    /// <summary>Whether runs get the agents from the store; where they do not, they have what the runner image has.</summary>
+    bool AgentsFromStore { get; }
+
+    /// <summary>
+    /// Installs <paramref name="agent"/> into the store when it lacks it and starts it (<c>--version</c>), and returns the
+    /// version installed. A release agent's may be newer than asked for, which <paramref name="exact"/> refuses.
+    /// Throws <see cref="InvalidOperationException"/> when the install fails or the CLI does not start.
+    /// </summary>
+    Task<string> InstallAgentAsync(RunAgent agent, bool exact, CancellationToken ct);
+}
+
 /// <summary>The part of the run host that keeps the tools listed in Settings in the store.</summary>
 public interface IUserToolHost
 {

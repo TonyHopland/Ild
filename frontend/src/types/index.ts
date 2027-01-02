@@ -1605,8 +1605,10 @@ export interface ManagedAgentStatus {
   autoInstallAfter: string | null;
   /** Whether an install or update is queued or running on the server. */
   installing: boolean;
-  /** Why the last install failed, while the agent is still not installed. */
+  /** Why the last install or update failed, whether or not an earlier version is still selected. */
   installError: string | null;
+  /** Runs get the agents of the runner image, so there is nothing to install or roll back. */
+  fromRunnerImage?: boolean;
 }
 
 /**
@@ -2056,7 +2058,7 @@ export interface NetworkLogEntry {
   timestamp: string;
   decision: NetworkDecision;
   aiProviderId: string | null;
-  /** The toolchain zone (`agents`, `toolchains`, `repo-<id>`, `tool-<id>`) whose installer made the connection. */
+  /** The toolchain zone (`agents`, `agent-<key>`, `toolchains`, `repo-<id>`, `tool-<id>`) whose installer made the connection. */
   installer?: string | null;
   /** Why ILD refused it when the lists were not the reason: `loopback` or `protected: <name>`. */
   reason?: string | null;

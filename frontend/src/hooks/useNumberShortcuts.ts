@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useLayoutEffect, type RefObject } from "react";
 import { isShortcutEvent } from "../utils/keyboard";
 import { useLatest } from "./useLatest";
 
@@ -9,7 +9,8 @@ export function useNumberShortcuts(
   press: (index: number) => void,
 ): void {
   const pressRef = useLatest(press);
-  useEffect(() => {
+  // A layout effect, so a key pressed right after the answers are drawn presses one.
+  useLayoutEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (!isShortcutEvent(e, controls.current) || !/^[1-9]$/.test(e.key)) return;

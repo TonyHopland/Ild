@@ -36,6 +36,8 @@ public class ManagedAgentServiceTests : IDisposable
         public string? VersionAfterInstall;
         public bool InstallSucceeds = true;
         public bool ProduceBinary = true;
+        // The version the installed package says it is; null leaves it saying none.
+        public string? PackageVersion;
         // The --prefix dir's package.json as npm would read it when the install
         // starts. Null if there was none.
         public string? PackageJsonDuringInstall;
@@ -79,6 +81,12 @@ public class ManagedAgentServiceTests : IDisposable
                         Directory.CreateDirectory(binDir);
                         var binary = Path.Combine(binDir, BinaryName);
                         File.WriteAllText(binary, "#!/bin/sh\n");
+                        if (PackageVersion is not null)
+                        {
+                            var package = Path.Combine(prefix, "node_modules", ManagedAgentCatalog.Pi.NpmPackage!);
+                            Directory.CreateDirectory(package);
+                            File.WriteAllText(Path.Combine(package, "package.json"), $$"""{"version":"{{PackageVersion}}"}""");
+                        }
                     }
                     if (InstallSucceeds && VersionAfterInstall is not null)
                         InstalledVersion = VersionAfterInstall;
@@ -303,6 +311,26 @@ public class ManagedAgentServiceTests : IDisposable
         Assert.NotNull(currentBinary);
         Assert.NotEqual(previousBinary, currentBinary);
         Assert.True(File.Exists(previousBinary));
+    }
+
+    [Fact]
+    public async Task Installing_the_active_version_again_keeps_the_one_a_rollback_returns_to()
+    {
+        var runner = new FakeRunner { InstalledVersion = "1.0.0", PackageVersion = "1.0.0" };
+        var service = CreateService(runner, new RegistryHandler());
+        var ct = TestContext.Current.CancellationToken;
+        await service.UpdateAsync(_agent.Key, ct);
+        var first = ManagedAgentInstall.CurrentBinaryPath(_dataRoot, _agent);
+        runner.PackageVersion = "2.0.0";
+        await service.UpdateAsync(_agent.Key, ct);
+
+        var again = await service.UpdateAsync(_agent.Key, ct);
+        await service.RemoveOldVersionsWhenIdleAsync(_agent.Key, ct);
+
+        Assert.Equal("1.0.0", again.PreviousVersion);
+        Assert.True(File.Exists(first));
+        await service.RollbackAsync(_agent.Key, ct: ct);
+        Assert.Equal(first, ManagedAgentInstall.CurrentBinaryPath(_dataRoot, _agent));
     }
 
     [Fact]

@@ -72,12 +72,11 @@ RUN rid="linux-$( [ "${TARGETARCH:-amd64}" = "arm64" ] && echo arm64 || echo x64
 
 # ILD itself. Runs, chats and sign-ins never execute here: they get containers of their own from the `runner` image
 # below (pods in Kubernetes), so this image holds no language toolchain, browser or second user. It keeps git, for
-# ILD's mirrors and base clones, and Node with npm, which install the coding agents onto /data and check their versions.
+# ILD's mirrors and base clones. It has no Node or npm: the coding agents are installed and started only by the
+# toolchain store's installer (docs/adr/0035-run-toolchains.md).
 FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_VERSION} AS final
 WORKDIR /app
 
-ARG NODE_RUNTIME_VERSION=26.15.1
-ARG NPM_VERSION=12.2.3
 ARG WITH_CERTS=0
 # Not APP_UID/APP_GID: the .NET base images set those as ENV (1654), and an ENV wins over an ARG of the same
 # name, which silently made ild uid 1654.
@@ -90,8 +89,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
     rm -rf /var/lib/apt/lists/*
 
 # Create the runtime user up front. ILD runs as this non-root user (the
-# entrypoint drops to it via gosu) and owns /app, /data and /worktrees;
-# the managed coding-agent installs land under /data owned by ild. Reuses
+# entrypoint drops to it via gosu) and owns /app, /data and /worktrees. Reuses
 # any existing user/group at the configured UID/GID. A rootful engine's socket
 # is not given this group but another gid (ILD_CONTAINER_SOCKET_GRANT, ILD_CONTAINER_SOCKET_GID).
 RUN existing_group="$(getent group "${ILD_GID}" | cut -d: -f1 || true)" && \
@@ -108,45 +106,10 @@ RUN existing_group="$(getent group "${ILD_GID}" | cut -d: -f1 || true)" && \
     fi
 
 # Coding agents (Pi, OpenCode, Claude Code) are intentionally NOT baked into
-# the image. They are installed on demand onto the persistent /data volume
-# from Settings → Tools (npm-based), so they can be updated without
-# rebuilding the image and survive redeploys; a run gets the same versions in
-# its container (docs/adr/0035-run-toolchains.md).
-#
-# NPM_VERSION replaces the npm that ships with Node. Empty keeps Node's bundled
-# npm. The smoke check runs it as ild with a throwaway HOME and fails the build
-# unless it reports NPM_VERSION. libatomic1 is a runtime dependency of the
-# official Node 26 binaries; it is installed explicitly so the autoremove below
-# keeps it.
-RUN apt-get update && \
-  apt-get install -y --no-install-recommends curl xz-utils libatomic1 && \
-  if [ "$NODE_RUNTIME_VERSION" = "latest" ]; then \
-    NODE_RUNTIME_VERSION=$(curl -fsSL https://nodejs.org/dist/index.json | sed -n 's/.*"version":"\(v[^"]*\)".*/\1/p' | head -n1 | sed 's/^v//'); \
-  fi && \
-  case "$(dpkg --print-architecture)" in \
-    amd64) NODE_ARCH=x64 ;; \
-    arm64) NODE_ARCH=arm64 ;; \
-    armhf) NODE_ARCH=armv7l ;; \
-    *) echo "Unsupported architecture: $(dpkg --print-architecture)" >&2; exit 1 ;; \
-  esac && \
-  curl -fsSL "https://nodejs.org/dist/v${NODE_RUNTIME_VERSION}/node-v${NODE_RUNTIME_VERSION}-linux-${NODE_ARCH}.tar.xz" -o node.tar.xz && \
-  tar -xf node.tar.xz -C /usr/local --strip-components=1 && \
-  rm node.tar.xz && \
-  if [ -n "$NPM_VERSION" ]; then \
-    npm install -g --prefix /usr/local --cache /tmp/npm-install-cache --no-audit --no-fund "npm@$NPM_VERSION" && \
-    rm -rf /tmp/npm-install-cache /root/.npm && \
-    smoke_home="$(mktemp -d)" && \
-    chown "${ILD_UID}:${ILD_GID}" "$smoke_home" && \
-    actual="$(gosu "${ILD_UID}:${ILD_GID}" env HOME="$smoke_home" sh -lc 'npm --version')"; \
-    rm -rf "$smoke_home"; \
-    if [ "$actual" != "$NPM_VERSION" ]; then \
-      echo "npm reports '$actual', but NPM_VERSION=$NPM_VERSION" >&2; \
-      exit 1; \
-    fi; \
-  fi && \
-  apt-get purge -y curl xz-utils && \
-  apt-get autoremove -y && \
-  rm -rf /var/lib/apt/lists/*
+# the image. Settings → Tools picks their versions, ILD records them on the
+# persistent /data volume and the toolchain store installs them, so they can be
+# updated without rebuilding the image and survive redeploys
+# (docs/adr/0035-run-toolchains.md).
 
 COPY --from=build /certs /tmp/extra-certs
 # update-ca-certificates reads only *.crt, so a .pem is copied as x.pem.crt, which no x.crt beside it clashes with.
@@ -216,7 +179,7 @@ RUN package="/dotnet-ef-src/dotnet-ef.$DOTNET_EF_VERSION.nupkg" && \
 # starts out writable by it (a volume takes the ownership of the image directory).
 FROM ${RUNNER_BASE} AS runner
 ARG RUNNER_UID=10001
-# Pinned like Node and npm, so a new mise release cannot change the image without a commit. mise's apt repository
+# Pinned, so a new mise release cannot change the image without a commit. mise's apt repository
 # lists only its newest version, so apt cannot hold a pin: the .deb for the pinned version is downloaded from the
 # repository's pool and checked against the SHA-256 below, one per architecture. To bump, change the version and both sums.
 # Do not go back below 2026.12.15: older mise cannot install npm: tools when the toolchain store is on NFS.

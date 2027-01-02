@@ -12,11 +12,12 @@ public sealed record RunHostSelection(
     IRunSweep? Sweep,
     ISignInTerminalHost? SignIn,
     ILocalTerminalCommands? LocalTerminalCommands,
-    Tools.IUserToolHost? UserTools = null)
+    Tools.IUserToolHost? UserTools = null,
+    Tools.IAgentStoreHost? AgentStore = null)
 {
     /// <summary>Runs on ILD's own machine: nothing to sweep, and a sign-in terminal that is started with a routed command line.</summary>
     public static RunHostSelection For(LocalRunHost local) => new(local, local, null, null, local);
 
     /// <summary>Runs in containers or pods: the sweep and the sign-in container are the isolated host's.</summary>
-    public static RunHostSelection For(RoutingRunHost routing) => new(routing, routing, routing, routing, null, routing);
+    public static RunHostSelection For(RoutingRunHost routing) => new(routing, routing, routing, routing, null, routing, routing);
 }

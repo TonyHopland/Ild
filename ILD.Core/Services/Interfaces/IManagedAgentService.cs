@@ -5,10 +5,9 @@ namespace ILD.Core.Services.Interfaces;
 
 /// <summary>
 /// Reports version state for the managed coding agents (Pi, OpenCode, Claude Code)
-/// and performs user-triggered installs/updates: install the version onto the
-/// persistent <c>/data</c> volume, then atomically swap it in. Agents are not baked
-/// into the image; the <c>/data</c> install is what the adapters launch and it
-/// survives container restarts and redeploys.
+/// and performs installs, updates and rollbacks of them. Agents are not baked into ILD's image. Under <c>dotnet run</c>
+/// ILD installs them on its data volume and launches that install; in containers and pods the toolchain store installs
+/// them, and ILD only records which versions are selected.
 /// </summary>
 public interface IManagedAgentService
 {
@@ -22,18 +21,17 @@ public interface IManagedAgentService
     Task<ManagedAgentStatus> GetStatusAsync(ManagedAgent agent, CancellationToken ct = default);
 
     /// <summary>
-    /// Install the latest published version of <paramref name="agentKey"/> to
-    /// <c>/data</c> and atomically make it the active version, and lift any hold a rollback
-    /// put on newer versions. A failed or interrupted install leaves the previously active
-    /// version untouched.
+    /// Install the latest published version of <paramref name="agentKey"/> and, once that works, make it the selected
+    /// version, and lift any hold a rollback put on newer versions. A failed or interrupted install leaves the previously
+    /// selected version untouched.
     /// </summary>
     /// <exception cref="KeyNotFoundException">No managed agent has the given key.</exception>
     /// <exception cref="InvalidOperationException">The install failed (e.g. npm error, registry unreachable).</exception>
     Task<ManagedAgentStatus> UpdateAsync(string agentKey, CancellationToken ct = default);
 
     /// <summary>
-    /// Install <paramref name="agentKey"/> to <c>/data</c> only if it is not
-    /// already present (on <c>/data</c> or PATH). A present-but-behind install is
+    /// Install <paramref name="agentKey"/> only if no version of it is installed
+    /// (under <c>dotnet run</c> on the data volume or PATH) or selected. A present-but-behind one is
     /// left untouched — updating an existing agent stays a user-triggered action.
     /// Used to auto-provision the agents that configured AI providers need, so a
     /// fresh or upgraded deployment doesn't fail the first AI run on a missing CLI.
@@ -65,23 +63,24 @@ public interface IManagedAgentService
     Task<AutoUpdateResult> AutoUpdateAsync(string agentKey, string version, CancellationToken ct = default);
 
     /// <summary>
-    /// Switch <paramref name="agentKey"/> back to the install that was active before its last swap,
-    /// immediately and even while the agent is in use (a run in progress keeps the install it started
-    /// in). The version rolled back from is held: auto-update installs only something newer than it,
-    /// until the next manual update. The previous-version marker is cleared, so a second rollback is
-    /// refused until the next update; the install rolled back from is removed once the agent is idle.
+    /// Switch <paramref name="agentKey"/> back to the version selected before its last update, even while the agent is in
+    /// use (a run in progress keeps the install it started in). In containers and pods the store installs that version
+    /// again first when it no longer has it, and nothing changes if that fails. The version rolled back from is held: auto-update installs only something newer than it,
+    /// until the next manual update. A second rollback is
+    /// refused until the next update.
     /// </summary>
     /// <exception cref="KeyNotFoundException">No managed agent has the given key.</exception>
     /// <param name="expectedPreviousVersion">
     /// The version the caller was shown it would roll back to. When given and the previous version is
     /// no longer that one (an update landed meanwhile), nothing is rolled back.
     /// </param>
-    /// <exception cref="InvalidOperationException">There is no previous version to roll back to, or it is not the expected one.</exception>
+    /// <exception cref="InvalidOperationException">There is no previous version to roll back to, it is not the expected one, or it cannot be installed again.</exception>
     Task<ManagedAgentStatus> RollbackAsync(string agentKey, string? expectedPreviousVersion = null, CancellationToken ct = default);
 
     /// <summary>
-    /// Deletes the installs of <paramref name="agentKey"/> other than the active one and the one a
-    /// rollback would return to, if no run or terminal is using the agent right now; otherwise
+    /// Deletes ILD's installs of <paramref name="agentKey"/> that are not needed: in containers and pods all of them, once
+    /// their versions are recorded; under <c>dotnet run</c> those other than the active one and the one a
+    /// rollback would return to, if no run or terminal is using the agent right now, and otherwise
     /// nothing is deleted and a later call gets another chance. Does nothing while an install or
     /// rollback of the agent is in progress, or when there is nothing to delete.
     /// </summary>

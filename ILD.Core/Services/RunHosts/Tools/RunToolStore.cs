@@ -250,6 +250,13 @@ public static class RunToolStore
             .. (gone ?? []).Select(id => $"gone={id:N}"),
         ];
 
+    /// <summary>The script's arguments that keep the given agent versions from being pruned as unused.</summary>
+    public static IReadOnlyList<string> KeptArguments(IReadOnlyList<(string Key, string Version)> agents)
+        => [.. agents.Select(a => $"used={a.Key}|{a.Version}")];
+
+    /// <summary>Whether <paramref name="argument"/> is one of <see cref="KeptArguments"/>.</summary>
+    public static bool IsKeptArgument(string argument) => argument.StartsWith("used=", StringComparison.Ordinal);
+
     /// <summary>What a prune said: what it removed, the repositories' zones it left (the <c>zones</c> mode), and what it noted about itself.</summary>
     public sealed record PruneOutput(IReadOnlyList<Pruned> Removed, IReadOnlyList<Guid> Present, IReadOnlyList<string> Notes, IReadOnlySet<Guid>? Listed = null);
 
@@ -667,6 +674,24 @@ public static class RunToolStore
           if cmp -s "$tmp" "$dir/wrap/$bin"; then rm -f "$tmp"; else mv -f "$tmp" "$dir/wrap/$bin"; fi
         }
 
+        # Starts an agent just installed, or one an update or rollback is about to select (ILD_AGENT_INSTALL): it has to answer
+        # --version with a version. The first call that fails says why.
+        check_agent() {
+          local wrap="$1" out status=0
+          out="$(cd /tmp && timeout -k 5 60 "$wrap" --version 2>&1 9>&-)" || status=$?
+          if [ "$status" -eq 0 ] && [[ "$out" =~ [0-9]+\.[0-9]+\.[0-9]+ ]]; then return 0; fi
+          echo "ild: '${wrap##*/} --version' does not start (exit $status): $(printf '%s' "$out" | tail -n 5)" >&2
+          return 1
+        }
+
+        # Says that ILD keeps an agent's version (key|version): every folder of it here, a release's for each platform.
+        keep_agent() {
+          local key="${1%%|*}" version="${1#*|}" d
+          for d in "$root/agents/$key/$version/" "$root/agents/$key/$version"-*/; do
+            if [ -d "$d" ]; then d="${d%/}"; touch_used "agent-$key-${d##*/}"; fi
+          done
+        }
+
         # Installs an agent CLI once, at an exact version, with a wrapper that starts it on the agents' Node.
         ensure_agent() {
           local key="$1" package="$2" version="$3" bin="$4" dir
@@ -682,12 +707,14 @@ public static class RunToolStore
               (cd "$dir" && PATH="$agent_node:$base_path" npm install "$package@$version" --prefix "$dir" \
                 --ignore-scripts=false --no-audit --no-fund --no-package-lock) >&2
               wrap_agent "$dir" "$bin"
+              check_agent "$dir/wrap/$bin" || { rm -rf "$dir"; return 1; }
               touch "$dir/.ild-complete"
               fresh+=("$dir")
             fi
             exec 9>&-
           else
             wrap_agent "$dir" "$bin"
+            if [ -n "${ILD_AGENT_INSTALL:-}" ]; then check_agent "$dir/wrap/$bin"; fi
           fi
           touch_used "agent-$key-$version"
           jq -cn --arg key "$key" --arg version "$version" --arg wrap "$dir/wrap" '{kind: "agent", key: $key, version: $version, path: [$wrap]}'
@@ -723,6 +750,11 @@ public static class RunToolStore
             else
               problem="could not read the $key release manifest for $platform"
             fi
+            # An update or rollback never settles for another install that happens to be here.
+            if [ -n "$problem" ] && [ -n "${ILD_AGENT_INSTALL:-}" ]; then echo "ild: $problem" >&2; return 1; fi
+            if [ "${ILD_AGENT_INSTALL:-}" = exact ] && [ -z "$problem" ] && [ "$version" != "$want" ]; then
+              echo "ild: $key $want cannot be installed: the release server offers only $version" >&2; return 1
+            fi
             if [ -n "$problem" ]; then
               newest="$({ compgen -G "$root/agents/$key/*-$platform/.ild-complete" || true; } | sed -E "s|.*/agents/$key/(.*)-$platform/.ild-complete|\1|" | sort -V | tail -n 1)"
               if [ -z "$newest" ]; then echo "ild: $problem, and no $key is installed here" >&2; return 1; fi
@@ -735,7 +767,9 @@ public static class RunToolStore
 
           dir="$root/agents/$key/$version-$platform"
           touch_used "agent-$key-$version-$platform"
-          if [ ! -e "$dir/.ild-complete" ]; then
+          if [ -e "$dir/.ild-complete" ]; then
+            if [ -n "${ILD_AGENT_INSTALL:-}" ]; then check_agent "$dir/wrap/$bin" || return 1; fi
+          else
             fresh+=("$dir")
             mkdir -p "$root/agents/$key"
             # The lock is held by the subshell alone, so it is let go however the install ends.
@@ -751,6 +785,7 @@ public static class RunToolStore
               chmod 0755 "$dir/release/$entry"
               printf '#!/bin/sh\nexec "%s" "$@"\n' "$dir/release/$entry" > "$dir/wrap/$bin"
               chmod 0755 "$dir/wrap/$bin"
+              check_agent "$dir/wrap/$bin" || { rm -rf "$dir"; exit 1; }
               touch "$dir/.ild-complete"
             ) || return 1
           fi
@@ -764,7 +799,7 @@ public static class RunToolStore
 
         # Superseded folders are left this long after their manifest moved on: ILD remembers what an install gave for up to a day, and
         # a run started from that, by this ILD or another, names the old folder. An agent version nothing has asked for in this long
-        # is likewise no longer the one ILD installs (every ILD asks daily).
+        # is likewise no longer the one ILD selected (every ILD asks daily); its selected and previous ones are stamped with keep_agent.
         supersede_grace=172800
 
         age_of() { echo $(( $(date +%s) - $(stat -c %Y -- "$1") )); }
@@ -1117,7 +1152,7 @@ public static class RunToolStore
 
         if [ "${1:-}" = prune ]; then
           shift
-          unused_days=0; mode=store; live=(); gone=()
+          unused_days=0; mode=store; live=(); gone=(); kept=()
           for arg in "$@"; do
             case "$arg" in
               unused-days=*) unused_days="${arg#unused-days=}" ;;
@@ -1126,11 +1161,13 @@ public static class RunToolStore
               zones) mode=zones ;;
               live=*) live+=("${arg#live=}") ;;
               gone=*) gone+=("${arg#gone=}") ;;
+              used=*) kept+=("${arg#used=}") ;;
             esac
           done
           [[ "$unused_days" =~ ^[0-9]+$ ]] || { echo "ild: unused-days is '$unused_days', not a number of days" >&2; exit 2; }
           keep_refs="$(mktemp)"
           printf '%s\n' "${ILD_KEEP:-}" > "$keep_refs"
+          for arg in "${kept[@]}"; do keep_agent "$arg"; done
           case "$mode" in
             store) prune_store "$root" "$unused_days" ;;
             folders) prune_folders "$root" "$unused_days" ;;
@@ -1241,6 +1278,7 @@ public static class RunToolStore
               release="${arg#release=}"
               ensure_release_agent "$(jq -r .key <<< "$release")" "$(jq -r .manifest <<< "$release")" "$(jq -r .version <<< "$release")" \
                 "$(jq -r .bin <<< "$release")" "$(jq -r .entry <<< "$release")" ;;
+            used=*) keep_agent "${arg#used=}" ;;
           esac
         done
         exec 7>&-

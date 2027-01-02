@@ -24,7 +24,8 @@ namespace ILD.Data.DTOs;
 /// <param name="AutoInstallVersion">The version auto-update will install once its cooldown has passed, when known.</param>
 /// <param name="AutoInstallAfter">When <paramref name="AutoInstallVersion"/> has passed its cooldown.</param>
 /// <param name="Installing">Whether an install or update of the agent is queued or running.</param>
-/// <param name="InstallError">Why the last install failed, while the agent is still not installed; forgotten on a restart.</param>
+/// <param name="InstallError">Why the last install or update failed, whether or not an earlier version is still selected; forgotten on a restart.</param>
+/// <param name="FromRunnerImage">Runs get the agents of the runner image, so there is nothing here to install or roll back.</param>
 public sealed record ManagedAgentStatus(
     string Key,
     string DisplayName,
@@ -38,4 +39,5 @@ public sealed record ManagedAgentStatus(
     string? AutoInstallVersion = null,
     DateTimeOffset? AutoInstallAfter = null,
     bool Installing = false,
-    string? InstallError = null);
+    string? InstallError = null,
+    bool FromRunnerImage = false);

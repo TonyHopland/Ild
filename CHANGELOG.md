@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The traffic log and run events show the date with the time, and log lines show it on hover.**
 - **Agents are installed, updated and rolled back in Settings → Tools, no longer under AI Providers.**
+- **An agent update that cannot be installed or does not start keeps your version and says why.**
 - **Dragging a card does what the dialog does, shows where it can go and asks before ending a run.**
 - **New installs come with an Ask loop in place of Q&A: it answers sooner and changes nothing.**
 - **On AI Providers, less used actions are in a ⋯ menu, which says why one cannot be used.**
@@ -102,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Pressing Update when an agent's newest version is already installed no longer removes Roll back.**
 - **Answer buttons in the Action tab no longer vanish and come back while a run waits for you.**
 - **Feedback given when rejecting a pull request now reaches the run whole, however long it is.**
 - **Blocks, restores and agent rollbacks now hold under bad timing, and sharing errors stay on screen.**
@@ -175,6 +177,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Coding agents are installed and checked only in short-lived containers, never in ILD's own.**
 - **A line break in a transcript folder's name no longer stops its clean-up, or that of others.**
 - **Changing the log level now needs you to be signed in.**
 - **Kubernetes checkpoints now have the size limit and object check of a run's branch.**
@@ -191,7 +194,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **What the toolchain store has not been asked for is now removed after 14 days, not 30.** Change it in Settings → Tools; a set `ILD_RUN_TOOLCHAINS_UNUSED_DAYS` stays as it is.
 - **The health check now answers 503 when the database is down: use it for readiness, not liveness.**
 - **A script that creates items through the API in a Work queue repository must now queue them itself.**
-- **`NODE_VERSION`, `DOTNET_VERSION`, `NODE_RUNTIME_VERSION` and `NPM_VERSION` in your `.env` are now ignored.** To build with another version, use `docker compose build --build-arg`.
+- **`NODE_VERSION` and `DOTNET_VERSION` in your `.env` are now ignored.** To build with another version, use `docker compose build --build-arg`.
+- **The `NODE_RUNTIME_VERSION` and `NPM_VERSION` build arguments are gone from ILD's image.** Agents keep their versions, but Antigravity's previous one may be gone, so **Roll back** can fail.
 - **Chrome has left the runner image: add it in Settings → Tools with the script in the configuration docs.** Without the toolchain store, install it in your own runner image.
 - **A chrome-devtools MCP server now needs `--executable-path=/opt/ild-user-tools/chrome/current/chrome`.**
 - **The runner image's `RUNNER_WITH_CHROME` build argument is now `RUNNER_WITH_BROWSER_LIBS`.**

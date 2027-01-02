@@ -40,6 +40,8 @@ public sealed class RunToolStoreScriptTests : IDisposable
             case "$cmd" in
               install) [ "$spec" = node@99 ] && { echo "mise ERROR 404 Not Found for $spec" >&2; exit 1; }
                        mkdir -p "$dir/bin"; echo "$spec" >> "$FAKE_LOG"
+                       # The agents' Node answers for the CLI it is given, as a start of one with --version does.
+                       [ "$name" = node ] && { printf '#!/bin/sh\necho 1.0.0\n' > "$dir/bin/node"; chmod +x "$dir/bin/node"; }
                        echo "mise $HTTPS_PROXY $https_proxy $ALL_PROXY $NODE_USE_ENV_PROXY" >> "$FAKE_ENV" ;;
               latest) echo "$spec" >> "$FAKE_LATEST_LOG"; [ -n "${FAKE_LATEST_FAIL:-}" ] && exit 1; if [ -n "$age" ] && [ -n "${FAKE_RELEASES:-}" ]; then
                        { for r in ${FAKE_RELEASES//,/ }; do [ "${r##*:}" -ge "$age" ] && echo "${r%%:*}"; done; for u in ${FAKE_UNDATED//,/ }; do echo "$u"; done; } | sort -V | tail -1
@@ -217,6 +219,82 @@ public sealed class RunToolStoreScriptTests : IDisposable
         var wrapper = File.ReadAllText(Path.Combine(wrap, "pi"));
         Assert.Contains($"exec \"{Root}/mise/installs/node/24.0/bin/node\" \"{Root}/agents/pi/1.5.0/node_modules/pkg/cli.js\"", wrapper);
     }
+    [Theory]
+    [InlineData("echo 'npm error 404' >&2; exit 1", "npm error 404")]
+    [InlineData("mkdir -p \"$prefix/node_modules/.bin\"; printf '#!/bin/sh\\necho broken >&2; exit 3\\n' > \"$prefix/node_modules/.bin/pi\"; chmod +x \"$prefix/node_modules/.bin/pi\"", "'pi --version' does not start (exit 3): broken")]
+    public void An_agent_that_cannot_be_installed_or_started_stops_the_script_and_is_not_left_complete(string npm, string why)
+    {
+        WriteExecutable("npm", "#!/bin/bash\nprefix=$(printf '%s\\n' \"$@\" | grep -A1 -x -- --prefix | tail -1)\n" + npm);
+
+        var result = Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi");
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains(why, result.StdErr);
+        Assert.False(File.Exists(Path.Combine(Root, "agents", "pi", "1.5.0", ".ild-complete")));
+    }
+
+    [Theory]
+    [InlineData("npm")]
+    [InlineData("release")]
+    public void An_update_or_rollback_starts_an_install_the_store_has_again_and_a_run_does_not(string kind)
+    {
+        string[] request;
+        if (kind == "npm") request = ["agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi"];
+        else
+        {
+            ServeRelease(ReleaseArchive("antigravity", ManagedAgentReleaseTests.AgentScript), "1.5.16");
+            request = ["release=" + Release()];
+        }
+        var installed = Run(request);
+        Assert.True(installed.ExitCode == 0, installed.StdErr);
+        var line = JsonNode.Parse(installed.StdOut.Trim().Split('\n')[^1])!;
+        // What the wrapper starts: an npm agent's own wrapper is written afresh each time.
+        var started = kind == "npm"
+            ? Path.Combine(Root, "agents", "pi", "1.5.0", "node_modules", "pkg", "cli.js")
+            : Path.Combine(line["path"]![0]!.GetValue<string>(), "agy");
+        File.WriteAllText(started, "#!/bin/sh\nexit 3\n");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(started, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        var run = Run(request);
+        _environment = new Dictionary<string, string>(_environment) { ["ILD_AGENT_INSTALL"] = "exact" };
+        var rollback = Run(request);
+
+        Assert.True(run.ExitCode == 0, run.StdErr);
+        Assert.NotEqual(0, rollback.ExitCode);
+        Assert.Contains("--version' does not start (exit 3)", rollback.StdErr);
+    }
+
+    [Theory]
+    [InlineData("update", "1.5.16", "the agy release manifest for linux_amd64 is incomplete")]
+    [InlineData("exact", "1.5.16", "the agy release manifest for linux_amd64 is incomplete")]
+    [InlineData("update", "1.6.0", null)]
+    [InlineData("exact", "1.6.0", "agy 1.5.16 cannot be installed: the release server offers only 1.6.0")]
+    public void An_update_or_rollback_does_not_settle_for_another_release(string install, string offered, string? refusal)
+    {
+        var archive = ReleaseArchive("antigravity", ManagedAgentReleaseTests.AgentScript);
+        ServeRelease(archive, "1.5.0");
+        Uname("Linux", "x86_64");
+        _muslGlob = Path.Combine(_dir, "no-musl", "*musl*");
+        Run("release=" + Release("1.5.0"));
+        ServeRelease(archive, offered);
+        // The version wanted is no longer offered, or the server cannot be read at all.
+        if (offered == "1.5.16") File.WriteAllText(Path.Combine(_dir, "manifest.json"), "<html>not found</html>");
+        _environment = new Dictionary<string, string>(_environment) { ["ILD_AGENT_INSTALL"] = install };
+
+        var result = Run("release=" + Release("1.5.16"));
+
+        if (refusal is null)
+        {
+            Assert.True(result.ExitCode == 0, result.StdErr);
+            Assert.Equal("1.6.0", JsonNode.Parse(result.StdOut.Trim())!["version"]!.GetValue<string>());
+        }
+        else
+        {
+            Assert.NotEqual(0, result.ExitCode);
+            Assert.Contains(refusal, result.StdErr);
+        }
+    }
+
     // -- A release agent: the run host reads the manifest for its own platform --------------------------------------------
 
     private const string ReleaseUrl = "https://downloads.example/agy.tar.gz";
@@ -393,7 +471,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
     [Fact]
     public void A_release_agent_is_read_from_the_manifest_of_the_run_hosts_own_platform_and_wrapped_without_the_agents_node()
     {
-        ServeRelease(ReleaseArchive("antigravity", "#!/bin/sh\necho agy\n"), "1.5.16");
+        ServeRelease(ReleaseArchive("antigravity", "#!/bin/sh\necho agy 1.5.16\n"), "1.5.16");
 
         var first = Run("release=" + Release());
         var second = Run("release=" + Release());
@@ -416,7 +494,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
     [Fact]
     public void A_release_agent_whose_version_the_server_no_longer_offers_gets_the_one_it_names_and_says_so()
     {
-        ServeRelease(ReleaseArchive("antigravity", "#!/bin/sh\n"), "1.6.0");
+        ServeRelease(ReleaseArchive("antigravity", "#!/bin/sh\necho 1.6.0\n"), "1.6.0");
 
         var result = Run("release=" + Release("1.5.16"));
 
@@ -428,7 +506,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
     [Fact]
     public void A_release_that_does_not_match_its_manifests_checksum_is_not_installed_and_says_why()
     {
-        ServeRelease(ReleaseArchive("antigravity", "#!/bin/sh\n"), "1.5.16", sha512: new string('0', 128));
+        ServeRelease(ReleaseArchive("antigravity", "#!/bin/sh\necho 1.6.0\n"), "1.5.16", sha512: new string('0', 128));
 
         var result = Run("release=" + Release());
 
@@ -446,7 +524,7 @@ public sealed class RunToolStoreScriptTests : IDisposable
     [InlineData("")]
     public void A_manifest_version_that_is_not_a_version_number_is_refused_before_anything_is_written(string version)
     {
-        ServeRelease(ReleaseArchive("antigravity", "#!/bin/sh\n"), version);
+        ServeRelease(ReleaseArchive("antigravity", "#!/bin/sh\necho 1.6.0\n"), version);
 
         var result = Run("release=" + Release());
 
@@ -1126,6 +1204,21 @@ public sealed class RunToolStoreScriptTests : IDisposable
         With(("ILD_KEEP", ""));
         Assert.Equal([old], Removed(Run("prune", "unused-days=30").StdOut));
         Assert.True(Directory.Exists(Path.Combine(Root, "agents", "pi", "1.5.0")));
+    }
+
+    [Fact]
+    public void The_version_a_rollback_returns_to_is_not_pruned_however_long_ago_it_was_installed()
+    {
+        Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.4.0|pi");
+        Run("agentnode=node@24", "agent=pi|@earendil-works/pi-coding-agent|1.5.0|pi");
+        ServeRelease(ReleaseArchive("antigravity", ManagedAgentReleaseTests.AgentScript), "1.5.16");
+        Run("release=" + Release());
+        var stamps = Directory.GetFiles(Path.Combine(Root, "used"), "agent-*");
+        foreach (var stamp in stamps) Age(stamp, TimeSpan.FromDays(40));
+
+        var removed = Removed(Run(["prune", "unused-days=30", .. RunToolStore.KeptArguments([("pi", "1.4.0"), ("agy", "1.5.16")])]).StdOut);
+
+        Assert.Equal([Path.Combine(Root, "agents", "pi", "1.5.0")], removed);
     }
 
     [Fact]

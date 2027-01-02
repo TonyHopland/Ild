@@ -29,8 +29,8 @@ public class ManagedAgentsController : ControllerBase
     }
 
     /// <summary>
-    /// Install the latest version of an agent onto <c>/data</c> and make it
-    /// active, then return the refreshed version state.
+    /// Install the latest version of an agent and make it the selected one,
+    /// then return the refreshed version state.
     /// </summary>
     [HttpPost("{key}/update")]
     public async Task<IActionResult> Update(string key, CancellationToken ct)
@@ -52,7 +52,7 @@ public class ManagedAgentsController : ControllerBase
     }
 
     /// <summary>
-    /// Switch an agent back to the version it had before its last update, at once and even while
+    /// Switch an agent back to the version it had before its last update, even while
     /// it is in use, then return the refreshed version state. A body naming the version the caller
     /// was shown (<c>previousVersion</c>) makes it refuse, with 409, when that is no longer the one.
     /// </summary>

@@ -34,7 +34,7 @@ public sealed record DirectRoute(Guid OwnerId, bool Chat);
 /// as bundles, so the environment never holds the git credential or the mirror. A subclass supplies the exec
 /// transport and the lifecycle of the environment: how it is made, found, deleted and swept.
 /// </summary>
-public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost, IUserToolHost
+public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger) : IRunHost, IRunHostOperator, IRunSweep, ISignInTerminalHost, IUserToolHost, IAgentStoreHost
 {
     /// <summary>How much of what a run holds or prints ILD reads before it stops.</summary>
     public RunReadLimits ReadLimits { get; init; } = RunReadLimits.Default;
@@ -778,7 +778,11 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     private ToolchainStore? _toolchains;
 
     private ToolchainStore Toolchains => LazyInitializer.EnsureInitialized(ref _toolchains,
-        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger, InstalledUserTools, RetiredUserTools, StoreHoldings, SavedToolSettings))!;
+        () => new ToolchainStore(ToolchainEngine, ToolchainSettings, RunInInstallerAsync, InstallerNetwork, Time, Refusals, Logger, InstalledUserTools, RetiredUserTools, StoreHoldings, SavedToolSettings)
+        {
+            KeptAgents = () => KeptAgents(),
+            AgentMoved = (agent, version) => AgentMoved(agent, version),
+        })!;
 
     /// <summary>
     /// Run <paramref name="command"/> in a short-lived installer of the runner image that mounts only what
@@ -802,7 +806,20 @@ public abstract partial class ExecRunHost(IProcessRunner runner, ILogger? logger
     }
 
     /// <summary>The agent CLIs a run gets: those ILD has installed, at their versions. Replaced in tests.</summary>
-    internal Func<IReadOnlyList<RunAgent>> Agents { get; init; } = () => RunAgent.Installed(ManagedAgentInstall.ResolveDataRoot());
+    internal Func<IReadOnlyList<RunAgent>> Agents { get; init; } = () => RunAgent.Installed(ManagedAgentInstall.ResolveDataRoot(), logger);
+
+    /// <inheritdoc cref="RunAgent.WhyNot"/>
+    internal Func<ManagedAgent, string, string?> WhyNoAgent { get; init; } = (agent, notInstalled) => RunAgent.WhyNot(ManagedAgentInstall.ResolveDataRoot(), agent, notInstalled);
+
+    /// <summary>The versions of the agents the store must keep: each one selected and the one a rollback returns to. Replaced in tests.</summary>
+    internal Func<IReadOnlyList<(string Key, string Version)>> KeptAgents { get; init; } = () => RunAgent.Kept(ManagedAgentInstall.ResolveDataRoot());
+
+    /// <summary>Records that the store installed a newer release of an agent than ILD had selected. Replaced in tests.</summary>
+    internal Action<RunAgent, string> AgentMoved { get; init; } = (agent, version) => RunAgent.Moved(ManagedAgentInstall.ResolveDataRoot(), agent, version);
+
+    public bool AgentsFromStore => ToolchainSettings.Enabled;
+
+    Task<string> IAgentStoreHost.InstallAgentAsync(RunAgent agent, bool exact, CancellationToken ct) => Toolchains.InstallAgentAsync(agent, exact, ct);
 
     /// <inheritdoc cref="ToolchainStore.WarmAsync"/>
     public Task WarmAgentToolsAsync(CancellationToken ct = default) => Toolchains.WarmAsync(Agents, ct);

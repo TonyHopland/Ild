@@ -82,7 +82,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     private static bool IsGitIdentity(string variable)
         => variable.StartsWith("GIT_AUTHOR_", StringComparison.Ordinal) || variable.StartsWith("GIT_COMMITTER_", StringComparison.Ordinal);
 
-    private ContainerRunHost NewHost(ContainerRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, TimeSpan? exitStatusTimeout = null)
+    private ContainerRunHost NewHost(ContainerRunHostOptions options, IReadOnlyList<RunAgent>? agents = null, TimeProvider? time = null, ExecRunHostServices? services = null, string? agentReadRoot = null, TimeSpan? exitStatusTimeout = null, IReadOnlyList<(string, string)>? kept = null, Action<RunAgent, string>? moved = null, Func<ManagedAgent, string, string?>? whyNoAgent = null)
     {
         var host = new ContainerRunHost(options, new ProcessRunner(), _log)
         {
@@ -101,6 +101,9 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
             // Long enough for the fake engine to answer on a machine busy with the whole suite; only a command it never ends waits it out.
             ExitStatusTimeout = exitStatusTimeout ?? TestLimits.Wait,
             Agents = () => agents ?? [],
+            KeptAgents = () => kept ?? [],
+            AgentMoved = moved ?? ((_, _) => { }),
+            WhyNoAgent = whyNoAgent ?? ((_, notInstalled) => notInstalled),
             ChatToolsRoot = () => Path.Combine(_scratch, "chat-tools"),
             RunAgentsRoot = () => Path.Combine(_scratch, "run-agents"),
         };
@@ -1688,7 +1691,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
                 Assert.True(_api.Container(e.Container) is not null, "the installer runs while it exists");
                 var root = _api.Container(e.Container)!["Env"]!.AsArray().Select(v => v!.GetValue<string>()).Single(v => v.StartsWith("ILD_TOOLS_ROOT=", StringComparison.Ordinal))["ILD_TOOLS_ROOT=".Length..];
                 // The script prints a line for each thing it was asked for, so no agent's when it was asked for none.
-                var agentAsked = e.Command.Any(a => a.StartsWith("agent=", StringComparison.Ordinal));
+                var agentAsked = e.Command.Any(a => a.StartsWith("agent=", StringComparison.Ordinal) || a.StartsWith("release=", StringComparison.Ordinal));
                 await e.WriteStdoutAsync(string.Join('\n', lines.Where(l => l.Contains($"\"{root}/", StringComparison.Ordinal) && (agentAsked || !l.StartsWith("{\"kind\":\"agent\",", StringComparison.Ordinal)))) + "\n");
             }
             await e.ExitAsync(0);
@@ -1796,7 +1799,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     {
         var ct = TestContext.Current.CancellationToken;
         var agents = new List<RunAgent>();
-        using var host = NewHost(Options(), agents);
+        using var host = NewHost(Options(), agents,
+            whyNoAgent: (agent, notInstalled) => agent == ManagedAgentCatalog.Codex ? "its record cannot be read" : notInstalled);
         AnswerInstallerAndPath(AgentNodeLine, ClaudeLine);
         await CreateRunAsync(host, _run, MakeBaseRepository());
         var install = host.Installs.Begin(ManagedAgentCatalog.ClaudeCode.Key);
@@ -1810,6 +1814,8 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         var waiting = PrepareAsync(ManagedAgentCatalog.ClaudeCode, ct);
         var other = await Assert.ThrowsAsync<AgentUnavailableException>(() => PrepareAsync(ManagedAgentCatalog.Pi, ct));
         Assert.Equal("Pi is not installed. Install it under Settings → Tools, then retry.", other.Message);
+        var unreadable = await Assert.ThrowsAsync<AgentUnavailableException>(() => PrepareAsync(ManagedAgentCatalog.Codex, ct));
+        Assert.Equal("its record cannot be read", unreadable.Message);
         // Both steps of Claude Code are waiting before one is cancelled.
         Assert.True(await waits.WaitAsync(TestLimits.Wait, ct));
         Assert.True(await waits.WaitAsync(TestLimits.Wait, ct));
@@ -1853,7 +1859,7 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
     [Fact]
     public async Task Warming_installs_ilds_agents_ahead_so_the_first_run_does_not()
     {
-        using var host = NewHost(Options(), [Claude]);
+        using var host = NewHost(Options(), [Claude], kept: [("claude-code", "2.1.0"), ("claude-code", "2.0.0")]);
         var installs = AnswerInstaller(AgentNodeLine, ClaudeLine);
 
         await host.WarmAgentToolsAsync(TestContext.Current.CancellationToken);
@@ -1861,8 +1867,65 @@ public sealed class ContainerRunHostTests : IAsyncLifetime
         await CreateRunAsync(host, _run, MakeBaseRepository("base", ("README.md", "x")));
 
         var install = Assert.Single(installs);
-        Assert.Equal(["agentnode=node@24", "agent=claude-code|@anthropic-ai/claude-code|2.1.0|claude"], install.TakeLast(2));
+        Assert.Equal(
+            ["agentnode=node@24", "agent=claude-code|@anthropic-ai/claude-code|2.1.0|claude", "used=claude-code|2.1.0", "used=claude-code|2.0.0"],
+            install.TakeLast(4));
         Assert.Contains("ild-tools-agents:/opt/ild-tools:ro", BindsOf(_api.Container(Name(_run))!));
+    }
+
+    // As ILD is wired: the service resolved from the container's host, with no process of ILD's own to fall back on.
+    [Fact]
+    public async Task An_update_and_a_rollback_are_installed_by_the_stores_installer_and_a_prune_keeps_their_versions()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var data = Path.Combine(_scratch, "data");
+        using var host = NewHost(Options(), kept: [("claude-code", "2.0.0")]);
+        var installs = AnswerInstaller(AgentNodeLine, ClaudeLine);
+        var modes = new List<string>();
+        var answer = _api.OnExec!;
+        _api.OnExec = async e =>
+        {
+            if (e.WantsStdin && e.Container.StartsWith("ild-tools-", StringComparison.Ordinal))
+                lock (modes)
+                    modes.AddRange(_api.Container(e.Container)!["Env"]!.AsArray().Select(v => v!.GetValue<string>()).Where(v => v.StartsWith("ILD_AGENT_INSTALL=", StringComparison.Ordinal)));
+            await answer(e);
+        };
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        var services = new ServiceCollection()
+            .AddSingleton(RunHostSelection.For(new RoutingRunHost(new FakeRunHost(), host)))
+            .AddSingleton(runner.Object)
+            .AddSingleton<IProcessEnvironment>(new TestProcessEnvironment { { "ILD_DATA_PATH", data } });
+        services.AddHttpClient<IManagedAgentService, ManagedAgentService>().ConfigurePrimaryHttpMessageHandler(() => new LatestClaude());
+        await using var provider = services.BuildServiceProvider();
+        var agents = provider.GetRequiredService<IManagedAgentService>();
+
+        Assert.Equal("2.1.0", (await agents.UpdateAsync("claude-code", ct)).InstalledVersion);
+        ManagedAgentVersions.Change(data, ManagedAgentCatalog.ClaudeCode, record => record with { Previous = "2.0.0" });
+        Assert.Equal("2.0.0", (await agents.RollbackAsync("claude-code", ct: ct)).InstalledVersion);
+        await host.PruneToolStoreAsync(new HashSet<Guid>(), ct);
+
+        Assert.Equal(["ILD_AGENT_INSTALL=update", "ILD_AGENT_INSTALL=exact"], modes);
+        Assert.Contains("agent=claude-code|@anthropic-ai/claude-code|2.0.0|claude", installs[1]);
+        Assert.Contains(installs, command => command.Contains("prune") && command.Contains("used=claude-code|2.0.0"));
+    }
+
+    private sealed class LatestClaude : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("""{"version":"2.1.0"}""", Encoding.UTF8, "application/json") });
+    }
+
+    [Fact]
+    public async Task A_newer_release_than_was_asked_for_is_reported_back_to_ild()
+    {
+        var agy = new RunAgent(ManagedAgentCatalog.Agy, "1.5.0", "https://releases.example/{platform}.json");
+        var moved = new List<(RunAgent, string)>();
+        using var host = NewHost(Options(), [agy], moved: (agent, version) => moved.Add((agent, version)));
+        AnswerInstaller(AgentNodeLine, """{"kind":"agent","key":"agy","version":"1.6.0","path":["/opt/ild-tools/agents/agy/1.6.0-linux_amd64/wrap"]}""");
+
+        await host.WarmAgentToolsAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal([(agy, "1.6.0")], moved);
     }
 
     [Fact]

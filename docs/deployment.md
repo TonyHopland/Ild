@@ -59,7 +59,8 @@ A stack still on PostgreSQL 17 (release 0.32.0 and earlier) follows [Upgrading P
 Also after 0.32.0:
 
 - Chrome is no longer in the runner image. Add it in **Settings → Tools** with the [Chrome script](configuration.md#chrome), and give a chrome-devtools MCP server `--executable-path=/opt/ild-user-tools/chrome/current/chrome`.
-- `NODE_VERSION`, `DOTNET_VERSION`, `NODE_RUNTIME_VERSION` and `NPM_VERSION` in `.env` are ignored; see [Build-time container options](configuration.md#build-time-container-options). `RUNNER_WITH_CHROME` is now `RUNNER_WITH_BROWSER_LIBS`.
+- `NODE_VERSION` and `DOTNET_VERSION` in `.env` are ignored; see [Build-time container options](configuration.md#build-time-container-options). `RUNNER_WITH_CHROME` is now `RUNNER_WITH_BROWSER_LIBS`.
+- ILD's image has no Node or npm, and the `NODE_RUNTIME_VERSION` and `NPM_VERSION` build arguments are gone. Only the toolchain store installs the coding agents. Each agent's selected, previous and held version is kept without you doing anything, and ILD's own copies under `/data/agents` are deleted. The exception is a rollback of Antigravity: the store has often dropped its previous version already, and the release server offers only the newest build, so **Roll back** then fails with a message and the selected version stays.
 - ILD no longer reads your `.gitconfig`; set the commit identity [in Settings or `.env`](#volumes).
 - AI provider settings are converted, and an older ILD cannot read them. Keep `ILD_SECRET_KEY`.
 - Top-level `tools` and `permissions` in a provider's Custom OpenCode config are now ignored, so a tool switched off there is available to agents again.
@@ -599,7 +600,7 @@ You get the data as it was at step 2. Anything written on 19 since then is not i
 
 ## Images
 
-The main `Dockerfile` builds the frontend and publishes the .NET host into a slim runtime image with git and Node, and its `runner` target builds the image runs start from (see [Configuration](./configuration.md#build-time-container-options)). `Dockerfile.WorkItemServer` builds the separate WorkItem Server image.
+The main `Dockerfile` builds the frontend and publishes the .NET host into a slim runtime image with git, and its `runner` target builds the image runs start from (see [Configuration](./configuration.md#build-time-container-options)). `Dockerfile.WorkItemServer` builds the separate WorkItem Server image.
 
 ### Published images
 

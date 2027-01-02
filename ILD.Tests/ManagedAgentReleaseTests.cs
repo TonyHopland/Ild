@@ -17,7 +17,7 @@ public class ManagedAgentReleaseTests : IDisposable
     private const string ArchiveUrl = "https://downloads.example/agy-1.5.16.tar.gz";
 
     /// <summary>What the stand-in archive holds, here and in the installer script's tests: both must unpack the same file.</summary>
-    internal const string AgentScript = "#!/bin/sh\necho agy\n";
+    internal const string AgentScript = "#!/bin/sh\necho agy 1.5.16\n";
 
     private readonly string _dataRoot = Path.Combine(Path.GetTempPath(), "ild-agent-release-" + Guid.NewGuid().ToString("N"));
     private readonly ManagedAgent _agent = ManagedAgentCatalog.Agy;

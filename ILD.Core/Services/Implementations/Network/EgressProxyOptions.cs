@@ -102,7 +102,7 @@ public sealed record EgressProxyOptions(bool Enabled, int Port)
     public string? ClientUrl(EgressCredentials credentials, LaunchScope scope)
         => Enabled ? $"http://{EgressCredentials.User}:{credentials.Mint(scope)}@{ListenAddress}:{Port}" : null;
 
-    /// <summary>The URL a toolchain installer for <paramref name="zone"/> (<c>agents</c>, <c>toolchains</c>, <c>repo-&lt;id&gt;</c>) is pointed at, or null when the proxy is disabled.</summary>
+    /// <summary>The URL a toolchain installer for <paramref name="zone"/> (<c>agents</c>, <c>agent-&lt;key&gt;</c>, <c>toolchains</c>, <c>repo-&lt;id&gt;</c>) is pointed at, or null when the proxy is disabled.</summary>
     public string? InstallerUrl(EgressCredentials credentials, string zone)
         => ClientUrl(credentials, new LaunchScope(LaunchKind.Installer, Installer: zone));
 }
