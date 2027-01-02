@@ -249,10 +249,12 @@ const loopEditor = extract((state) => {
   const input = state.document.querySelector<HTMLInputElement>('[aria-label="Template name"]');
   const heading = state.document.querySelector(".loop-editor-header-name");
   const name = (input?.value ?? heading?.textContent ?? "").trim();
-  const nodes = Array.from(
-    state.document.querySelectorAll(".react-flow__node"),
-    (node) => node.textContent ?? "",
-  );
+  const nodes = Array.from(state.document.querySelectorAll(".react-flow__node"), (node) => {
+    // A group's buttons depend on the width of the window, not on the loop.
+    const copy = node.cloneNode(true) as Element;
+    for (const button of copy.querySelectorAll("button")) button.remove();
+    return copy.textContent ?? "";
+  });
   return {
     id: id ?? null,
     name,
@@ -293,7 +295,8 @@ function untilLoopLoadedAgain(loop: Loop, savedOn: number): Formula {
 export const savedLoopSurvivesReload = always(
   now(() => {
     const loop = loopEditor.current;
-    if (loop.name === "") return true;
+    // While an earlier save's "Saved!" still shows, it cannot tell whether this one went through.
+    if (loop.name === "" || loop.saved) return true;
     const confirmedOn = pageLoad.current;
     return next(
       now(() =>
