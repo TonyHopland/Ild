@@ -123,7 +123,12 @@ describe("EditPanel refused save", () => {
     const logged = vi.spyOn(console, "error");
 
     render(
-      <EditPanel workItem={makeWorkItem()} detail={makeDetail()} onSave={vi.fn()} onDone={vi.fn()} />,
+      <EditPanel
+        workItem={makeWorkItem()}
+        detail={makeDetail()}
+        onSave={vi.fn()}
+        onDone={vi.fn()}
+      />,
     );
     fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Renamed" } });
     await act(async () => {
