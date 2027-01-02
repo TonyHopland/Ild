@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using ILD.Core.Services.Implementations;
 using ILD.Core.Services.Implementations.Adapters;
+using ILD.Core.Services.RunHosts;
+using ILD.Tests.Fakes;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Enums;
@@ -540,6 +542,23 @@ public class PiAdapterTests
             await PiAdapter.DeleteRunFilesAsync(runId, TestContext.Current.CancellationToken);
             Directory.Delete(worktreeDir, true);
         }
+    }
+
+    [Fact]
+    public async Task A_call_without_tools_in_a_runs_home_leaves_the_next_turns_settings_alone()
+    {
+        const string turnSettings = "/run-home/.pi/agent/settings.json";
+        var runId = Guid.NewGuid();
+        var host = new FakeRunHost { RunHome = "/run-home" }.WithDirectory("/work").WithFile(turnSettings, "the turn's");
+        using var services = new ServiceCollection().AddSingleton<IRunWorkspace>(host).BuildServiceProvider();
+
+        await new PiAdapter(services.GetRequiredService<IServiceScopeFactory>())
+            .ExecuteAsync(BuildContext(binaryPath: "pi", executionCount: 1, runId: runId, worktreePath: "/work") with { NoTools = true });
+
+        var own = $"/run-home/.pi/agent-{runId:N}";
+        Assert.Equal(own, Assert.Single(host.Started).Environment!["PI_CODING_AGENT_DIR"]);
+        Assert.Equal("the turn's", host.ReadText(turnSettings));
+        Assert.Null(host.ReadText($"{own}/settings.json"));
     }
 
     [Fact]

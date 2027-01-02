@@ -126,6 +126,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
         private readonly string _worktreePath;
         private readonly PiAdapterSettings _settings;
         private readonly string _sessionDirectory;
+        private readonly bool _ownsAgentDirectory;
         private string? _sessionPath;
         private StreamResult? _stdout;
         private readonly StringBuilder _raw = new();
@@ -138,6 +139,7 @@ public sealed class PiAdapter : CliAgentAdapterBase
             var runHome = adapter.RunHost.RunHomeFor(worktreePath);
             _settings = ResolveSettings(ctx.Provider, ctx.RunContext, ctx.ToolAllowlist, ctx.ChatSessionId, adapter.RunFacingEnvironmentFor(ctx), ctx.NoTools, gateway.Value, runHome);
             _sessionDirectory = SessionDirectory(ctx.RunContext.LoopRunId, runHome);
+            _ownsAgentDirectory = ctx.NoTools && runHome is not null;
         }
 
         public override string BinaryPath => _settings.BinaryPath;
@@ -162,7 +164,11 @@ public sealed class PiAdapter : CliAgentAdapterBase
         // The settings hold the servers' secrets, so they go when the launch does.
         public override async ValueTask DisposeAsync()
         {
-            try { await _adapter.RunHost.DeleteAsync(SettingsFiles(_settings.AgentDirectory).ToList()); }
+            try
+            {
+                await _adapter.RunHost.DeleteAsync(
+                    _ownsAgentDirectory ? [_settings.AgentDirectory] : SettingsFiles(_settings.AgentDirectory));
+            }
             catch (Exception ex) { _adapter._logger.LogWarning(ex, "Could not remove the pi settings in {Path}: {Reason}", _settings.AgentDirectory, ex.Message); }
         }
 
@@ -718,8 +724,9 @@ public sealed class PiAdapter : CliAgentAdapterBase
         IProcessEnvironment environment, bool noTools, ModelGatewayLease? gateway = null, string? runHome = null)
     {
         var loopRunId = runContext.LoopRunId;
+        // In a run's or chat's home a call without tools (a chat title) runs beside the next turn, so it has a directory of its own.
         var runAgentDirectory = runHome is not null
-            ? Path.Combine(runHome, ".pi", "agent")
+            ? Path.Combine(runHome, ".pi", noTools ? $"agent-{loopRunId:N}" : "agent")
             : Path.Combine(AgentIsolation.ScratchRoot, AgentDirSegment, loopRunId.ToString("N"));
         var config = AiProviderConfig.Parse(provider.Config);
         var binaryPath = config.BinaryPathOr(ManagedAgentInstall.ResolveCommand(ManagedAgentCatalog.Pi, environment));

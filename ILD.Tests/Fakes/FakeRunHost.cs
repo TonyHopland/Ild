@@ -346,6 +346,8 @@ internal sealed class FakeRunHost : IRunHost
         {
             foreach (var path in paths)
             {
+                foreach (var file in _files.Keys.Where(file => file.StartsWith(path + "/", StringComparison.Ordinal)).ToList())
+                    _files.Remove(file);
                 _files.Remove(path);
                 _directories.Remove(path);
             }
