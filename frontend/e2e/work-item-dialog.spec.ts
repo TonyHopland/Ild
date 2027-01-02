@@ -574,24 +574,61 @@ test.describe("work item dialog, Runs", () => {
     },
   );
 
+  /** Reloads the Runs tab with a run through a loop that has closed groups. */
+  async function showGroupedRun(server: FakeServer, page: Page) {
+    server.loops[0] = { ...server.loops[0], ...groupedGraph };
+    server.runs[0] = {
+      ...server.runs[0],
+      nodes: visitsOf(groupedGraph)(
+        ["start", LoopRunNodeStatus.Succeeded],
+        ["plan", LoopRunNodeStatus.Succeeded],
+        ["build", LoopRunNodeStatus.Succeeded],
+        ["test", LoopRunNodeStatus.Failed],
+        ["cleanup", LoopRunNodeStatus.Succeeded],
+      ),
+    };
+    await page.clock.install();
+    await page.reload();
+    await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
+  }
+
+  test("a view the person panned stays put when a group opens and closes", async ({
+    server,
+    page,
+  }) => {
+    await showGroupedRun(server, page);
+    const map = page.getByRole("group", { name: "Loop map of this run" });
+    await expectInside(map.locator(".loop-node"), map);
+    const view = map.locator(".react-flow__viewport");
+    const fitted = await view.getAttribute("style");
+    const area = await box(map);
+    await page.mouse.move(area.x + 10, area.y + area.height - 10);
+    await page.mouse.down();
+    await page.mouse.move(area.x + 60, area.y + area.height - 30, { steps: 5 });
+    await page.mouse.up();
+    await expect(view).not.toHaveAttribute("style", fitted!);
+    const panned = await view.getAttribute("style");
+    // A fit would follow the measuring of what is shown, and be drawn a frame later.
+    const settled = () =>
+      page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      );
+
+    await map.getByRole("button", { name: "Expand group Development" }).click();
+    await expect(map.locator(".loop-node").filter({ hasText: "Build" })).toBeVisible();
+    await settled();
+    await expect(view).toHaveAttribute("style", panned!);
+    await map.getByRole("button", { name: "Collapse group Development" }).click();
+    await expect(map.locator(".loop-node").filter({ hasText: "Build" })).toBeHidden();
+    await settled();
+    await expect(view).toHaveAttribute("style", panned!);
+  });
+
   test(
     "a tapped box opens with room made for it, and a node in it can be selected",
     { tag: "@phone" },
     async ({ server, page }) => {
-      server.loops[0] = { ...server.loops[0], ...groupedGraph };
-      server.runs[0] = {
-        ...server.runs[0],
-        nodes: visitsOf(groupedGraph)(
-          ["start", LoopRunNodeStatus.Succeeded],
-          ["plan", LoopRunNodeStatus.Succeeded],
-          ["build", LoopRunNodeStatus.Succeeded],
-          ["test", LoopRunNodeStatus.Failed],
-          ["cleanup", LoopRunNodeStatus.Succeeded],
-        ),
-      };
-      await page.clock.install();
-      await page.reload();
-      await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
+      await showGroupedRun(server, page);
       const map = page.getByRole("group", { name: "Loop map of this run" });
       const group = map.getByTestId("loop-group-dev");
       const marked = map.locator(".loop-edge[data-hl=visited]");

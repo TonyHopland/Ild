@@ -219,12 +219,14 @@ export function forgetMovedPushes(
 }
 
 /**
- * Makes room for the opened group `groupId`: whatever its frame lies over (loose
- * nodes, collapsed boxes, other open frames) is pushed right or down, whichever
- * is the shorter way, by just enough to clear the frame. A pushed thing that
- * then lies over another is pushed in turn. Nothing else moves, so the
- * arrangement is kept. Returns the nodes and how far each node was moved, for
- * `moveBack` to undo when the group closes.
+ * Makes room for the opened group `groupId`. The things drawn (loose nodes,
+ * collapsed boxes, other open frames) are placed one at a time from the top
+ * left. One that the frame, or a thing already moved, lies over is moved right or
+ * down, whichever is the shorter way, until it is clear of the frame and of all
+ * placed before it. So each thing moved ends clear of the frame and of
+ * everything else, and anything neither of those reaches stays where it was,
+ * also if it already lay over another. Returns the nodes and how far each node
+ * was moved, for `moveBack` to undo when the group closes.
  */
 export function makeRoom(nodes: Node[], groupId: string): { nodes: Node[]; pushes: RoomPushes } {
   const frame = groupNodesById(nodes).get(groupId);
@@ -265,26 +267,35 @@ export function makeRoom(nodes: Node[], groupId: string): { nodes: Node[]; pushe
   }
 
   const pushes: RoomPushes = {};
-  const pushed = new Set<Item>();
-  const obstacles: Rect[] = [rectOf(frame)];
-  for (let next = 0; next < obstacles.length; next++) {
-    const obstacle = obstacles[next];
-    for (const item of items) {
-      if (pushed.has(item) || !overlaps(item.rect, obstacle)) continue;
-      const right = obstacle.right + ROOM_GAP - item.rect.left;
-      const down = obstacle.bottom + ROOM_GAP - item.rect.top;
-      const dx = right <= down ? right : 0;
-      const dy = right <= down ? 0 : down;
-      item.rect = {
-        left: item.rect.left + dx,
-        right: item.rect.right + dx,
-        top: item.rect.top + dy,
-        bottom: item.rect.bottom + dy,
-      };
-      pushed.add(item);
-      obstacles.push(item.rect);
+  const frameRect = rectOf(frame);
+  const placed: Rect[] = [];
+  const moved: Rect[] = [frameRect];
+  items.sort((a, b) => a.rect.left + a.rect.top - (b.rect.left + b.rect.top));
+  for (const item of items) {
+    let { rect } = item;
+    if (moved.some((other) => overlaps(rect, other))) {
+      // It only goes right and down, so what it has passed is not met again.
+      let blocker: Rect | undefined;
+      let dx = 0;
+      let dy = 0;
+      while ((blocker = [frameRect, ...placed].find((other) => overlaps(rect, other)))) {
+        const right = blocker.right + ROOM_GAP - rect.left;
+        const down = blocker.bottom + ROOM_GAP - rect.top;
+        const x = right <= down ? right : 0;
+        const y = right <= down ? 0 : down;
+        rect = {
+          left: rect.left + x,
+          right: rect.right + x,
+          top: rect.top + y,
+          bottom: rect.bottom + y,
+        };
+        dx += x;
+        dy += y;
+      }
+      moved.push(rect);
       for (const id of item.ids) pushes[id] = { dx, dy };
     }
+    placed.push(rect);
   }
   if (Object.keys(pushes).length === 0) return { nodes, pushes };
 
@@ -341,17 +352,20 @@ export function openGroupWithRoom(
   return room.nodes;
 }
 
-/** The nodes with the group collapsed, and what opening it had pushed aside put back. */
+/**
+ * The nodes with the group collapsed and everything pushed aside put back, then
+ * room made again for the groups still open. Putting back only what this group
+ * pushed could land it on what another one has moved since.
+ */
 export function closeGroupAndMoveBack(
   nodes: Node[],
   groupId: string,
   pushes: Map<string, RoomPushes>,
 ): Node[] {
-  const closed = updateGroup(nodes, groupId, { collapsed: true });
-  const pushed = pushes.get(groupId);
-  pushes.delete(groupId);
-  // Putting things back can leave one under a group that is still open.
-  return makeRoomForOpenGroups(pushed ? moveBack(closed, pushed) : closed, pushes);
+  let closed = updateGroup(nodes, groupId, { collapsed: true });
+  for (const pushed of pushes.values()) closed = moveBack(closed, pushed);
+  pushes.clear();
+  return makeRoomForOpenGroups(closed, pushes);
 }
 
 /**
