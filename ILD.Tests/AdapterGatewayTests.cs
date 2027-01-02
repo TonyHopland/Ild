@@ -213,7 +213,7 @@ public class AdapterGatewayTests
 
         var settings = PiAdapter.ResolveSettings(provider, runContext, null, null, new TestProcessEnvironment(), noTools: true, gateway: _lease, runHome: runHome);
 
-        Assert.Equal(Path.Combine(runHome, ".pi", "agent"), settings.AgentDirectory);
+        Assert.Equal(Path.Combine(runHome, ".pi", $"agent-{runContext.LoopRunId:N}"), settings.AgentDirectory);
         Assert.Equal(settings.AgentDirectory, PiAdapter.BuildRunEnvironment(settings, Path.GetTempPath())["PI_CODING_AGENT_DIR"]);
         Assert.NotNull(RunPaths.OwnerOf(settings.AgentDirectory));
     }

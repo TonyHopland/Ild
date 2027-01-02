@@ -57,15 +57,15 @@ public static class RunHolders
         => Named(path) is { Kind: RunHolderKind.Chat } && !hostsChats ? RunHolder.OwnDisk : Named(path);
 
     /// <summary>
-    /// Whether a file a launch wrote may be staged into the run <paramref name="ownerId"/>: it sits in <paramref name="agentReadRoot"/>
-    /// and has the owner's id in its name, so a file another run wrote or one the agent shaped is never copied in.
+    /// Whether a file may be staged for the launch <paramref name="launchId"/>: it sits in <paramref name="agentReadRoot"/>
+    /// and has the launch's id in its name, so a file written for another launch's id or one the agent shaped is never copied in.
     /// </summary>
-    public static bool IsStageable(string agentReadRoot, string localPath, Guid ownerId)
+    public static bool IsStageable(string agentReadRoot, string localPath, Guid launchId)
     {
         var relative = Path.GetRelativePath(agentReadRoot, localPath);
         var inside = relative != "." && !Path.IsPathRooted(relative)
             && !relative.Split(Path.DirectorySeparatorChar).Contains("..");
-        return inside && relative.Contains(ownerId.ToString("N"), StringComparison.OrdinalIgnoreCase);
+        return inside && relative.Contains(launchId.ToString("N"), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

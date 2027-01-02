@@ -1,11 +1,15 @@
 using ILD.Data.Enums;
+using ILD.Core.Services.RunHosts;
+using ILD.Core.Services.RunHosts.Isolated;
 using ILD.Core.Services.RunHosts.Local;
 using ILD.Core.Services.Implementations;
+using ILD.Core.Services.Implementations.Adapters;
 using ILD.Core.Services.Interfaces;
 using ILD.Data.DTOs;
 using ILD.Data.Entities;
 using ILD.Data.Stores;
 using ILD.Data.Stores.Interfaces;
+using ILD.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -52,15 +56,15 @@ public sealed class ChatTitleRunFilesTests : IDisposable
         }
     }
 
-    private sealed class Registry(ChatTitleRunFilesTests owner) : IAgentAdapterRegistry
+    private sealed class Registry(IAgentAdapter adapter) : IAgentAdapterRegistry
     {
-        public Func<IAgentAdapter> ResolveForProvider(AiProvider provider) => () => new FilesLeavingAdapter(owner);
+        public Func<IAgentAdapter> ResolveForProvider(AiProvider provider) => () => adapter;
         public string[] GetAllSupportedProviderTypes() => ["claude-code"];
         public AdapterModelSupport GetModelSupport(string providerType) => AdapterModelSupport.Unsupported;
         public AgentAdapterTraits GetTraits(string? providerType) => DeclaredTraits.For(providerType);
     }
 
-    private async Task SeedAsync()
+    private async Task SeedAsync(string? scratchPath = null)
     {
         await _db.Settings.UpsertAsync(AppSettingKeys.ChatSmartTitles, "true");
         await _db.Providers.CreateWithAgentAsync(new AiProvider
@@ -84,7 +88,7 @@ public sealed class ChatTitleRunFilesTests : IDisposable
             AiAgentId = Guid.NewGuid(),
             ProviderType = "claude-code",
             ToolAllowlistCsv = "read",
-            ScratchPath = _scratch,
+            ScratchPath = scratchPath ?? _scratch,
         });
         foreach (var (seq, role) in new[] { (0, "user"), (1, "assistant") })
         {
@@ -112,12 +116,55 @@ public sealed class ChatTitleRunFilesTests : IDisposable
         Directory.CreateDirectory(PiAgentDirectory(_chatId));
         File.WriteAllText(Path.Combine(PiAgentDirectory(_chatId), "models.json"), "{\"chat\":true}");
 
+        await TitleAsync(new FilesLeavingAdapter(this));
+
+        var runId = Assert.Single(_runIds);
+        Assert.NotEqual(_chatId, runId);
+        Assert.False(Directory.Exists(PiAgentDirectory(runId)));
+        Assert.Equal("{\"chat\":true}", File.ReadAllText(Path.Combine(PiAgentDirectory(_chatId), "models.json")));
+    }
+
+    [Fact]
+    public async Task A_title_call_in_a_chats_container_is_given_its_settings_file()
+    {
+        var readRoot = Path.Combine(_scratch, "agent-read");
+        var host = new InMemoryRunHost { AgentReadRoot = () => readRoot, HoldsRun = _ => false };
+        var staged = new List<string>();
+        var launched = string.Empty;
+        host.OnExec = async exec =>
+        {
+            if (exec.WantsStdin) await exec.ReadStdinToEndAsync();
+            lock (staged)
+                if (exec.WantsStdin) staged.AddRange(exec.Command.Where(c => c.StartsWith(RunPaths.AgentReadDirectory, StringComparison.Ordinal)));
+            if (exec.Command.Contains("--settings"))
+            {
+                launched = exec.Command[exec.Command.ToList().IndexOf("--settings") + 1];
+                await exec.WriteStdoutAsync("{\"type\":\"assistant\",\"session_id\":\"s\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Login page fix\"}]}}\n");
+                await exec.WriteStdoutAsync("{\"type\":\"result\",\"session_id\":\"s\",\"is_error\":false,\"result\":\"Login page fix\"}\n");
+            }
+            await exec.ExitAsync(0);
+        };
+        await SeedAsync(await host.CreateChatFolderAsync(_chatId, _scratch, TestContext.Current.CancellationToken));
+        using var services = new ServiceCollection().AddSingleton<IRunWorkspace>(host).BuildServiceProvider();
+
+        await TitleAsync(new ClaudeCodeAdapter(
+            services.GetRequiredService<IServiceScopeFactory>(),
+            environment: new TestProcessEnvironment { { AgentIsolation.AgentReadRootEnvVar, readRoot } }));
+
+        Assert.StartsWith(RunPaths.AgentReadDirectory + "/", launched);
+        Assert.Contains(launched, staged);
+        using var ctx = _db.Fresh();
+        Assert.Equal("Login page fix", ctx.ChatSessions.Single().Name);
+    }
+
+    private async Task TitleAsync(IAgentAdapter adapter)
+    {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddScoped(_ => _db.Fresh());
         services.AddScoped<IProviderStore>(sp => new ProviderStore(sp.GetRequiredService<AppDbContext>()));
         services.AddScoped<IAppSettingStore>(sp => new AppSettingStore(sp.GetRequiredService<AppDbContext>()));
-        services.AddSingleton<IAgentAdapterRegistry>(new Registry(this));
+        services.AddSingleton<IAgentAdapterRegistry>(new Registry(adapter));
         services.AddSingleton(Mock.Of<IChatNotifier>());
         services.AddSingleton(Mock.Of<IWorkItemManager>());
         services.AddSingleton<IAiUsageLeases, AiUsageLeases>();
@@ -127,10 +174,5 @@ public sealed class ChatTitleRunFilesTests : IDisposable
         using var scheduler = ActivatorUtilities.CreateInstance<ChatTitleScheduler>(provider);
 
         await scheduler.Schedule(_chatId, null, replySequence: 1).WaitAsync(TestLimits.Wait, TestContext.Current.CancellationToken);
-
-        var runId = Assert.Single(_runIds);
-        Assert.NotEqual(_chatId, runId);
-        Assert.False(Directory.Exists(PiAgentDirectory(runId)));
-        Assert.Equal("{\"chat\":true}", File.ReadAllText(Path.Combine(PiAgentDirectory(_chatId), "models.json")));
     }
 }

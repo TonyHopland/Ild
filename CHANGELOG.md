@@ -103,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A chat title written by Pi no longer disturbs the chat's next reply when chats run in containers.**
 - **Pressing Update when an agent's newest version is already installed no longer removes Roll back.**
 - **Answer buttons in the Action tab no longer vanish and come back while a run waits for you.**
 - **Feedback given when rejecting a pull request now reaches the run whole, however long it is.**
