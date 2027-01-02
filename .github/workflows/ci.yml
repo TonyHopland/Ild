@@ -174,3 +174,26 @@ jobs:
       contents: read
       packages: write
     uses: ./.github/workflows/publish.yml
+
+  # A release in the Releases tab, with this version's section of the changelog.
+  release:
+    needs: publish
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Take the notes from the changelog
+        run: |
+          awk -v v="${TAG#v}" '
+            /^## \[/ { on = index($0, "## [" v "]") == 1; next }
+            on && /^### / { up = /^### Upgrade notes/ }
+            on { if (up) first = first $0 "\n"; else rest = rest $0 "\n" }
+            END { printf "%s%s", first, rest }' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no section for $TAG"; exit 1; }
+      - name: Create the release
+        run: gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md
