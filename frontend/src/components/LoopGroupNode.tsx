@@ -2,13 +2,15 @@ import { useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { LoopGroupData } from "../utils/loopGraphConverter";
 import { useLoopGroupActions } from "./loopGroupActions";
+import { useNodeRole } from "./loopHighlight";
 
 /**
  * A named frame around some nodes of a loop, or, collapsed, one box standing
  * for them. Visual only: the engine never sees it. Lines into or out of a
  * collapsed group attach to its box through the same handles a node has.
  */
-export default function LoopGroupNode({ data }: NodeProps) {
+export default function LoopGroupNode({ id, data }: NodeProps) {
+  const role = useNodeRole(id);
   const group = data as LoopGroupData;
   const actions = useLoopGroupActions();
   const [renaming, setRenaming] = useState(false);
@@ -30,6 +32,7 @@ export default function LoopGroupNode({ data }: NodeProps) {
     <div
       className={`loop-group ${group.collapsed ? "loop-group-collapsed" : "loop-group-expanded"} ${opensOnTap ? "loop-group-tappable" : ""}`}
       data-testid={`loop-group-${group.groupId}`}
+      data-hl={role === "none" ? undefined : role}
       onClick={
         opensOnTap
           ? (event) => {

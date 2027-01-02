@@ -170,14 +170,9 @@ export function layoutGroups(nodes: Node[]): Node[] {
 
 /**
  * The editor's nodes for `template`: one per loop node, and one per group that
- * its nodes name in `config.__group`. A collapsed group hides its members. Pass
- * `groups: false` to get the loop nodes alone, all shown.
+ * its nodes name in `config.__group`. A collapsed group hides its members.
  */
-export function templateToNodes(
-  template: Pick<LoopTemplate, "nodes">,
-  options: { groups?: boolean } = {},
-): Node[] {
-  const withGroups = options.groups !== false;
+export function templateToNodes(template: Pick<LoopTemplate, "nodes">): Node[] {
   const groups = new Map<string, StoredLoopGroup>();
   const nodes: Node[] = template.nodes.map((node, index) => {
     const config = node.config as
@@ -204,11 +199,11 @@ export function templateToNodes(
         label: node.label,
         type: node.type,
         config: config && ("__group" in config || "__pushed" in config) ? rest : node.config,
-        ...(withGroups && group ? { groupId: group.id } : {}),
+        ...(group ? { groupId: group.id } : {}),
       },
     };
   });
-  if (!withGroups || groups.size === 0) return nodes;
+  if (groups.size === 0) return nodes;
 
   const frames: Node[] = [...groups.values()].map((group) => ({
     id: groupNodeId(group.id),

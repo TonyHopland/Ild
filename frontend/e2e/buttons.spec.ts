@@ -35,7 +35,7 @@ test.describe("button contrast", () => {
     const tabs: [RegExp, Locator][] = [
       [/^Overview/, dialog.getByText("Export.")],
       [/^Action/, dialog.getByRole("tabpanel", { name: /^Action/ })],
-      [/^Runs/, dialog.getByRole("button", { name: "Expand" })],
+      [/^Runs/, dialog.getByRole("button", { name: "Enlarge" })],
       [/^Files/, dialog.getByRole("button", { name: "README.md" })],
       [/^Preview/, dialog.getByRole("button", { name: "Start Preview" })],
       [/^Container/, dialog.getByRole("button", { name: "Open Terminal" })],

@@ -70,15 +70,6 @@ describe("groups in the graph converter", () => {
     ).toEqual([true, true, undefined]);
   });
 
-  test("the group nodes are left out when asked, and the members are all shown", () => {
-    const g = stored("g1", "Summarize", true);
-    const nodes = templateToNodes(template(loopNode("a", 0, g), loopNode("b", 300)), {
-      groups: false,
-    });
-    expect(nodes.some(isGroupNode)).toBe(false);
-    expect(nodes.some((node) => node.hidden)).toBe(false);
-  });
-
   test("a loop without groups is converted as it always was", () => {
     const nodes = templateToNodes(template(loopNode("a", 0), loopNode("b", 300)));
     expect(nodes).toHaveLength(2);

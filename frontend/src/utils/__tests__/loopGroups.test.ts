@@ -11,8 +11,10 @@ import {
 import {
   displayEdges,
   forgetMovedPushes,
+  closeGroupAndMoveBack,
   makeRoom,
   makeRoomForOpenGroups,
+  openGroupWithRoom,
   moveBack,
   restoreLayout,
   updateGroup,
@@ -111,6 +113,25 @@ describe("making room for an opened group", () => {
     expect(positions(closed)).toEqual(positions(before));
   });
 
+  test("two nodes the frame pushes the same way end clear of each other", () => {
+    // Stacked beside the group, both just under its frame: the shortest way out for each is down.
+    const before = templateToNodes({
+      nodes: [
+        loopNode("m1", 500, 500, true),
+        loopNode("m2", 800, 500, true),
+        loopNode("upper", 300, 360),
+        loopNode("lower", 300, 440),
+      ],
+    });
+    const room = makeRoom(updateGroup(before, "g1", { collapsed: false }), "g1");
+    const upper = rectOf(room.nodes.find((node) => node.id === "upper")!);
+    const lower = rectOf(room.nodes.find((node) => node.id === "lower")!);
+    expect(lower.top >= upper.bottom || lower.left >= upper.right).toBe(true);
+
+    const closed = moveBack(updateGroup(room.nodes, "g1", { collapsed: true }), room.pushes);
+    expect(positions(closed)).toEqual(positions(before));
+  });
+
   test("a group with nothing under it moves nothing", () => {
     const before = templateToNodes({
       nodes: [loopNode("m1", 500, 500, true), loopNode("m2", 800, 500, true)],
@@ -173,6 +194,36 @@ describe("two open groups", () => {
       pushes.get("g2") ?? {},
     );
     expect(positions(closed)).toEqual(positions(before));
+  });
+});
+
+describe("closing one of two open groups", () => {
+  test("leaves what the other one moved clear of everything", () => {
+    const inH = (id: string, x: number, y: number) => ({
+      ...loopNode(id, x, y),
+      config: { __pos: { x, y }, __group: { id: "g2", name: "H", collapsed: true } },
+    });
+    const before = templateToNodes({
+      nodes: [
+        loopNode("m1", 500, 500, true),
+        loopNode("m2", 800, 500, true),
+        inH("h1", 100, 200),
+        inH("h2", 400, 200),
+        loopNode("x", 400, 400),
+        loopNode("y", 400, 300),
+      ],
+    });
+    const pushes = new Map<string, RoomPushes>();
+    const both = openGroupWithRoom(openGroupWithRoom(before, "g1", pushes), "g2", pushes);
+
+    const closed = closeGroupAndMoveBack(both, "g1", pushes);
+    const x = rectOf(closed.find((node) => node.id === "x")!);
+    const y = rectOf(closed.find((node) => node.id === "y")!);
+    expect(x.left >= y.right || x.right <= y.left || x.top >= y.bottom || x.bottom <= y.top).toBe(
+      true,
+    );
+
+    expect(positions(closeGroupAndMoveBack(closed, "g2", pushes))).toEqual(positions(before));
   });
 });
 
