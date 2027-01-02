@@ -1,0 +1,12 @@
+{
+  "name": "ild-explore",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@antithesishq/bombadil": "0.9.0"
+  },
+  "optionalDependencies": {
+    "@embedded-postgres/linux-arm64": "19.0.0-beta.20",
+    "@embedded-postgres/linux-x64": "19.0.0-beta.20"
+  }
+}

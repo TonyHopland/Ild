@@ -1652,6 +1652,7 @@ public class CheckConfigTests : IDisposable
         var checks = await new PreviewConfigLoader(new ServiceCollection().BuildServiceProvider().GetRunFiles())
             .LoadChecksAsync(root, TestContext.Current.CancellationToken);
 
-        Assert.Equal(["docs", "dotnet", "e2e", "frontend", "lint", "storybook"], checks.Keys.Order());
+        Assert.Equal(["docs", "dotnet", "e2e", "explore", "frontend", "lint", "storybook"], checks.Keys.Order());
+        Assert.Equal(["explore"], checks.Where(check => check.Value.OnDemand).Select(check => check.Key));
     }
 }

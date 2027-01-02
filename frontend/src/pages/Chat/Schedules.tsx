@@ -19,6 +19,7 @@ import { ROUTES } from "../../utils/constants";
 import { CRON_PRESETS, describeCron } from "../../utils/cronText";
 import { Switch } from "../Settings/controls";
 import ChatsBackButton from "./ChatsBackButton";
+import { logHubError } from "../../hooks/hubError";
 
 const SCOPES: { value: ChatScheduleRepositoryScope; label: string }[] = [
   { value: "All", label: "All repositories, including ones added later" },
@@ -578,11 +579,11 @@ export default function Schedules({ onShowList }: { onShowList?: () => void } = 
         await chatHub.invoke("SubscribeToChatInbox");
         await reload();
       } catch (err) {
-        console.error(err);
+        logHubError(err);
       }
     })();
     return () => {
-      void chatHub.invoke("UnsubscribeFromChatInbox")?.catch((err: unknown) => console.error(err));
+      void chatHub.invoke("UnsubscribeFromChatInbox")?.catch((err: unknown) => logHubError(err));
     };
   }, [chatHub.connectionState, chatHub.invoke, reload]);
 

@@ -492,7 +492,6 @@ export default function EditPanel({
         onDone();
       });
     } catch (error) {
-      console.error("Failed to save work item:", error);
       setSubmitError(
         `Failed to save: ${(error as { message?: string })?.message ?? "Unknown error"}`,
       );

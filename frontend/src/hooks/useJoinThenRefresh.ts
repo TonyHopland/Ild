@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useLatest } from "./useLatest";
 import type { SignalRConnection } from "./useSignalR";
+import { logHubError } from "./hubError";
 
 /**
  * Joins a hub group on every (re)connect of `hub` and then calls `refresh`, since
@@ -28,7 +29,7 @@ export function useJoinThenRefresh(
           ? invoke("SubscribeToChat", chatSessionId)
           : invoke("SubscribeToWorkItems"));
       } catch (err) {
-        console.error(err);
+        logHubError(err);
         return;
       }
       if (!cancelled) refresh();
@@ -36,7 +37,7 @@ export function useJoinThenRefresh(
     return () => {
       cancelled = true;
       if (chatSessionId !== null) {
-        void invoke("UnsubscribeFromChat", chatSessionId)?.catch((err) => console.error(err));
+        void invoke("UnsubscribeFromChat", chatSessionId)?.catch((err) => logHubError(err));
       }
     };
   }, [connectionState, invokeRef, chatSessionId, refresh]);

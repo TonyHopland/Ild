@@ -57,3 +57,6 @@ core.*
 ## Vite+ cache and hooks
 .pnpm-store/
 .vite-hooks/
+
+## Bombadil traces of the `explore` check
+explore/traces/

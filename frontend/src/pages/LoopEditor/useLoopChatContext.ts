@@ -3,6 +3,7 @@ import { useSignalR } from "../../hooks/useSignalR";
 import { setOpenLoopProvider } from "../../utils/openLoopDocument";
 import { getCurrentChatSessionId, subscribeChatSessionId } from "../../services/chatSessionStore";
 import type { ChatLoopUpdatePayload, LoopTemplate, LoopTemplateExport } from "../../types";
+import { logHubError } from "../../hooks/hubError";
 
 /** The chat hub connection and the chat session the user is in. */
 export function useLoopChatSession() {
@@ -79,9 +80,9 @@ export function useLoopChatContext({
     if (chatConnectionState !== "connected" || !chatSessionId) return;
     // The server refuses a chat the caller does not own, so the invocation can
     // reject: log it rather than leaving an unhandled rejection.
-    void invokeChat("SubscribeToChat", chatSessionId)?.catch((err) => console.error(err));
+    void invokeChat("SubscribeToChat", chatSessionId)?.catch((err) => logHubError(err));
     return () => {
-      void invokeChat("UnsubscribeFromChat", chatSessionId)?.catch((err) => console.error(err));
+      void invokeChat("UnsubscribeFromChat", chatSessionId)?.catch((err) => logHubError(err));
     };
   }, [chatConnectionState, chatSessionId, invokeChat]);
 

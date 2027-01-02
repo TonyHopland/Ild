@@ -96,6 +96,7 @@ import { useSignalR } from "./useSignalR";
 import { authService } from "../services/auth";
 import { AUTH_UNAUTHORIZED_EVENT } from "../services/api";
 import { flushPromises } from "../test-support";
+import { CutByCacheError, logHubError } from "./hubError";
 
 beforeEach(() => {
   connectionState = "Disconnected";
@@ -488,6 +489,40 @@ describe("useSignalR after the hub has closed", () => {
     invokeMock.mockRejectedValueOnce(new Error("not connected"));
     await expect(result.current.invoke("SubscribeToRun", "run-1")).rejects.toThrow("not connected");
     unmount();
+  });
+
+  test("what fails because the page was cached is not logged, and what fails after the reconnect is", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    let failStart!: (error: unknown) => void;
+    startOutcomes = [() => new Promise<void>((_, reject) => (failStart = reject))];
+    const { result } = renderHook(() => useSignalR("/hubs/chat"));
+
+    // Left while connecting, and restored: the start fails on the socket the cache closed.
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    await act(async () => failStart("WebSocket is not in the OPEN state"));
+    invokeMock.mockRejectedValueOnce("WebSocket is not in the OPEN state");
+    await expect(
+      result.current.invoke("SubscribeToChat", "c1")?.catch((error: unknown) => {
+        logHubError(error);
+        throw error;
+      }),
+    ).rejects.toBeInstanceOf(CutByCacheError);
+    expect(logged).not.toHaveBeenCalled();
+
+    // Another failure of the cached page is still itself.
+    invokeMock.mockRejectedValueOnce(new Error("refused"));
+    await expect(result.current.invoke("SubscribeToChat", "c1")).rejects.toThrow("refused");
+
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(result.current.connectionState).toBe("connected");
+    invokeMock.mockRejectedValueOnce("WebSocket is not in the OPEN state");
+    await expect(result.current.invoke("SubscribeToChat", "c1")).rejects.toBe(
+      "WebSocket is not in the OPEN state",
+    );
+    startOutcomes = [() => Promise.reject(new Error("no server"))];
+    connectionState = "Disconnected";
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(logged).toHaveBeenCalledWith(new Error("no server"));
   });
 
   test("nothing starts the hub once the hook has unmounted", async () => {

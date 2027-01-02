@@ -113,6 +113,50 @@ vp run e2e e2e/<file>.spec.ts -g "<test title>" --trace on
 vp exec playwright show-trace e2e-artifacts/<test>/trace.zip   # needs a desktop
 ```
 
+### Random exploration
+
+The `explore` check lets [Bombadil](https://github.com/antithesishq/bombadil) click and type at random through a
+throwaway, seeded Ild for 10 minutes. It is on demand, not a gate, and is run only when a person asks for it, for example
+in a work item; agents do not run it on their own. Run it by name, `run_checks` with `checks: ["explore"]`. Like the
+browser tests it needs Chrome: `CHROME_PATH`, else `google-chrome` on `PATH`. It needs no `.env` and no running
+database, and leaves a preview running beside it alone.
+
+`explore/spec.ts` holds what is explored (the taskboard, the work item dialog and the loop editor) and the properties:
+Bombadil's defaults (no uncaught exception, unhandled rejection, console error or HTTP error page), and that the error
+boundary never shows, the page never scrolls sideways, a saved work item or loop is the same after a reload, the board
+agrees with the API once it settles, and the API answers the reads those last properties compare with.
+
+#### The `seeded` preview
+
+The check runs against a copy of the `seeded` profile of `ild.config.json`. To have it yourself, pick **seeded** in a work
+item's Preview panel, or call `start_preview` with `profileName: "seeded"`, and sign in as `admin` / `letmein`. It brings a
+PostgreSQL of its own (the binaries come from npm, pinned in `explore/package.json`), which is new and empty at every full
+start, and `explore/seed.mjs` fills it through the API with a repository, three loops and a few work items. The scheduler
+is paused, so nothing starts by itself, and there is no AI provider, so no agent can start.
+
+#### Reading a trace
+
+The check's log prints each violated property as it happens, with the actions around it, and names the trace file in
+`explore/traces/`, which git ignores. With `explore/install.sh` run:
+
+```bash
+explore/node_modules/.bin/bombadil browser inspect explore/traces/<name>.trace     # actions, screenshots and violations
+explore/node_modules/.bin/bombadil trace explore/traces/<name>.trace --json         # one object per state
+```
+
+To replay it, start `seeded` anew (the trace began on fresh data) and pass the trace to `--reproduce`, with the port of its
+`app` service:
+
+```bash
+explore/node_modules/.bin/bombadil browser test --headless --no-sandbox --reproduce explore/traces/<name>.trace \
+  --output-path explore/traces/replay.trace http://127.0.0.1:3100 explore/spec.ts
+```
+
+Do not count on a replay: it stops with `reproduction and original test diverged!` as soon as the page does not offer the
+recorded action, often within seconds. Write the screenshots out with
+`bombadil trace <trace> --state 40..50 --screenshots <directory>` and reproduce by hand. A violation says that a property
+failed, not that Ild is wrong; check the property against the screenshots first.
+
 ## Database migrations
 
 Migrations are scaffolded from model changes, which `MigrationRuleTests` checks:
