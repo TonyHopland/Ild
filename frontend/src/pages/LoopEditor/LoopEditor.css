@@ -1956,7 +1956,8 @@
 /* A run's path: what it visited stays at full strength, the rest is dimmed. */
 .react-flow[data-highlighting="path"] .loop-node:not([data-hl]),
 .react-flow[data-highlighting="path"] .loop-edge:not([data-hl]),
-.react-flow[data-highlighting="path"] .loop-edge-label:not([data-hl]) {
+.react-flow[data-highlighting="path"] .loop-edge-label:not([data-hl]),
+.react-flow[data-highlighting="path"] .loop-group-collapsed:not([data-hl]) {
   opacity: 0.3;
 }
 
@@ -1966,6 +1967,14 @@
 
 .loop-node[data-hl="current"] {
   box-shadow: 0 0 0 3px var(--info);
+}
+
+.loop-group-collapsed[data-hl="visited"] {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 55%, transparent);
+}
+
+.loop-group-collapsed[data-hl="current"] {
+  box-shadow: 0 0 0 5px var(--info);
 }
 
 .loop-edge[data-hl="visited"] path {

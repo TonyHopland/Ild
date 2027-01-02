@@ -71,7 +71,7 @@ On a new install the empty taskboard shows a **Set up ILD** checklist: a code ho
 
 ![Loop Editor](docs/screenshots/LoopEditorExample.png)
 
-**Run timeline** — the Runs tab draws the path a run took on a map of its loop, with what it cost in dollars and tokens, and lists it node by node: open one to see what it was given and what it produced. A failed node can be retried or resumed, with a note to the agent.
+**Run timeline** — the Runs tab draws the path a run took on a map of its loop, whose node groups open and close there too, with what it cost in dollars and tokens, and lists it node by node: open one to see what it was given and what it produced. A failed node can be retried or resumed, with a note to the agent.
 
 ![Run timeline](docs/screenshots/RunTimeline.png)
 

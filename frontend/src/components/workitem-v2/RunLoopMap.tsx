@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -6,23 +6,42 @@ import {
   useReactFlow,
   useViewportStore,
   getViewportForBounds,
+  type Edge,
+  type Node,
+  type NodeChangeset,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "../../pages/LoopEditor/LoopEditor.css";
 import type { LoopRunNode } from "../../types";
 import { useFocusTrap } from "../../hooks/useFocusTrap";
-import { templateToEdges, templateToNodes } from "../../utils/loopGraphConverter";
+import {
+  groupNodesById,
+  isGroupNode,
+  layoutGroups,
+  storedPushes,
+  templateToEdges,
+  templateToNodes,
+  type LoopGroupData,
+} from "../../utils/loopGraphConverter";
+import {
+  closeGroupAndMoveBack,
+  collapsedBoxes,
+  displayLines,
+  openGroupWithRoom,
+} from "../../utils/loopGroups";
 import { LOOP_EDGE_TYPE } from "../../utils/edgeUtils";
 import LoopNodeComponent from "../LoopNodeComponent";
 import LoopEdgeComponent from "../LoopEdgeComponent";
+import LoopGroupNode from "../LoopGroupNode";
+import { LoopGroupActionsContext } from "../loopGroupActions";
 import { LoopHighlightLayer, LoopHighlightProvider } from "../LoopHighlightLayer";
 import type { HighlightPath } from "../loopHighlight";
 import type { VersionGraph } from "./useWorkItemDetail";
 
-const nodeTypes = { loopNode: LoopNodeComponent };
+const nodeTypes = { loopNode: LoopNodeComponent, loopGroup: LoopGroupNode };
 const edgeTypes = { [LOOP_EDGE_TYPE]: LoopEdgeComponent };
 // Low enough that the visited part of a wide loop still fits the map on a phone.
-const MIN_ZOOM = 0.2;
+const MIN_ZOOM = 0.1;
 
 /** How many times each node was visited: the entries the run recorded, or the count an entry carries if higher. */
 export function visitCounts(runNodes: readonly LoopRunNode[]): Map<string, number> {
@@ -36,9 +55,72 @@ export function visitCounts(runNodes: readonly LoopRunNode[]): Map<string, numbe
 }
 
 /**
+ * The lines to draw for `nodes`, and the run's path over what is drawn: a closed group's box stands
+ * for its members, as the one at now while the run is at any of them.
+ */
+export function shownPath(
+  nodes: Node[],
+  edges: Edge[],
+  runNodes: readonly LoopRunNode[],
+  currentNodeId: string | null,
+): { edges: Edge[]; path: HighlightPath } {
+  const boxOf = collapsedBoxes(nodes);
+  const shownAs = (id: string) => boxOf.get(id) ?? id;
+  const visited = visitCounts(runNodes);
+  const taken = new Set(runNodes.map((node) => node.incomingEdgeId));
+  const lines = displayLines(nodes, edges);
+  return {
+    edges: lines.edges,
+    path: {
+      nodes: [...new Set([...visited.keys()].map(shownAs))],
+      edges: lines.edges
+        .filter((line) => (lines.merged.get(line.id) ?? [line.id]).some((id) => taken.has(id)))
+        .map((line) => line.id),
+      current: currentNodeId && visited.has(currentNodeId) ? shownAs(currentNodeId) : null,
+    },
+  };
+}
+
+/** The map's groups, open or closed. Only this view changes; nothing is saved. */
+function useMapGroups(graph: VersionGraph) {
+  const read = () => ({
+    graph,
+    nodes: templateToNodes(graph),
+    pushes: storedPushes(graph.nodes),
+  });
+  const [state, setState] = useState(read);
+  if (state.graph !== graph) setState(read());
+
+  const toggle = useCallback((groupId: string) => {
+    setState((current) => {
+      const frame = groupNodesById(current.nodes).get(groupId);
+      if (!frame) return current;
+      const pushes = new Map(current.pushes);
+      const change = (frame.data as LoopGroupData).collapsed
+        ? openGroupWithRoom
+        : closeGroupAndMoveBack;
+      return { ...current, nodes: change(current.nodes, groupId, pushes), pushes };
+    });
+  }, []);
+  // A frame follows the measured size of its members.
+  const onNodesChange = useCallback((changes: NodeChangeset) => {
+    setState((current) => ({
+      ...current,
+      nodes: layoutGroups(changes.applyTo(current.nodes)),
+    }));
+  }, []);
+  const actions = useMemo(() => ({ toggle }), [toggle]);
+
+  return { nodes: state.nodes, actions, onNodesChange };
+}
+
+type MapGroups = ReturnType<typeof useMapGroups>;
+
+/**
  * Fits the visited nodes once the map has a size and its nodes are measured, and again whenever
- * either changes. The Runs tab mounts its map while still hidden, and `fitView` cannot be asked
- * again later: it waits for a node change, which this read-only map never makes.
+ * either changes, also when opening or closing a group moves them. The Runs tab mounts its map
+ * while still hidden, and `fitView` cannot be asked again later: it waits for a node change, which
+ * this read-only map may never make.
  */
 function FitWhenShown({
   visited,
@@ -51,25 +133,35 @@ function FitWhenShown({
   const width = useViewportStore((state) => state.width);
   const height = useViewportStore((state) => state.height);
   // Not useNodesInitialized: it is only worked out again when the nodes themselves change.
-  const measured = useNodesStore((state) =>
-    visited.every((id) => !!state.nodeLookup.get(id)?.measured.width),
-  );
+  // Read from the store, which is behind the props until React Flow has taken them in.
+  const places = useNodesStore((state) => {
+    const found = visited.map((id) => state.nodeLookup.get(id));
+    if (!found.every((node) => node?.measured.width)) return "";
+    return found
+      .map((node) => {
+        const { x, y } = node!.internals.positionAbsolute;
+        return `${x},${y},${node!.measured.width},${node!.measured.height}`;
+      })
+      .join(" ");
+  });
   const { getNodesBounds, setViewport } = useReactFlow();
   useEffect(() => {
-    if (moved.current || !measured || width === 0 || height === 0) return;
+    if (moved.current || !places || width === 0 || height === 0) return;
     const bounds = getNodesBounds([...visited]);
     void setViewport(getViewportForBounds(bounds, width, height, MIN_ZOOM, 1, "40px"));
-  }, [visited, moved, measured, width, height, getNodesBounds, setViewport]);
+  }, [visited, moved, places, width, height, getNodesBounds, setViewport]);
   return null;
 }
 
 function Canvas({
   graph,
+  groups,
   runNodes,
   currentNodeId,
   onSelectNode,
 }: {
   graph: VersionGraph;
+  groups: MapGroups;
   runNodes: readonly LoopRunNode[];
   currentNodeId: string | null;
   onSelectNode: (nodeId: string) => void;
@@ -77,56 +169,50 @@ function Canvas({
   const counts = useMemo(() => visitCounts(runNodes), [runNodes]);
   const nodes = useMemo(
     () =>
-      templateToNodes(graph, { groups: false }).map((node) => ({
-        ...node,
-        data: { ...node.data, visits: counts.get(node.id) },
-      })),
-    [graph, counts],
+      groups.nodes.map((node) =>
+        isGroupNode(node) ? node : { ...node, data: { ...node.data, visits: counts.get(node.id) } },
+      ),
+    [groups.nodes, counts],
   );
-  const edges = useMemo(() => templateToEdges(graph), [graph]);
-  const path = useMemo<HighlightPath>(() => {
-    const known = new Set(edges.map((edge) => edge.id));
-    return {
-      nodes: [...counts.keys()],
-      edges: [
-        ...new Set(
-          runNodes.flatMap((node) =>
-            node.incomingEdgeId && known.has(node.incomingEdgeId) ? [node.incomingEdgeId] : [],
-          ),
-        ),
-      ],
-      current: currentNodeId && counts.has(currentNodeId) ? currentNodeId : null,
-    };
-  }, [edges, counts, runNodes, currentNodeId]);
-  const visited = useMemo(() => [...counts.keys()], [counts]);
+  const allEdges = useMemo(() => templateToEdges(graph), [graph]);
+  const { edges, path } = useMemo(
+    () => shownPath(groups.nodes, allEdges, runNodes, currentNodeId),
+    [groups.nodes, allEdges, runNodes, currentNodeId],
+  );
+  // Keyed by its ids, so that measuring a node does not count as a change of what to fit.
+  const visitedKey = JSON.stringify(path.nodes);
+  const visited = useMemo(() => JSON.parse(visitedKey) as string[], [visitedKey]);
   const moved = useRef(false);
 
   return (
     <ReactFlowProvider>
-      <LoopHighlightProvider>
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          minZoom={MIN_ZOOM}
-          // Programmatic moves carry no event.
-          onMove={(event) => {
-            if (event) moved.current = true;
-          }}
-          nodesDraggable={false}
-          nodesConnectable={false}
-          elementsSelectable={false}
-          edgesFocusable={false}
-          proOptions={{ hideAttribution: true }}
-          onNodeClick={(_, node) => {
-            if (counts.has(node.id)) onSelectNode(node.id);
-          }}
-        >
-          <FitWhenShown visited={visited} moved={moved} />
-          <LoopHighlightLayer path={path} />
-        </ReactFlow>
-      </LoopHighlightProvider>
+      <LoopGroupActionsContext.Provider value={groups.actions}>
+        <LoopHighlightProvider>
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            onNodesChange={groups.onNodesChange}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            minZoom={MIN_ZOOM}
+            // Programmatic moves carry no event.
+            onMove={(event) => {
+              if (event) moved.current = true;
+            }}
+            nodesDraggable={false}
+            nodesConnectable={false}
+            elementsSelectable={false}
+            edgesFocusable={false}
+            proOptions={{ hideAttribution: true }}
+            onNodeClick={(_, node) => {
+              if (counts.has(node.id)) onSelectNode(node.id);
+            }}
+          >
+            <FitWhenShown visited={visited} moved={moved} />
+            <LoopHighlightLayer path={path} />
+          </ReactFlow>
+        </LoopHighlightProvider>
+      </LoopGroupActionsContext.Provider>
     </ReactFlowProvider>
   );
 }
@@ -134,7 +220,8 @@ function Canvas({
 /**
  * Read-only map of the loop version a run was pinned to: the nodes the run visited and the lines it
  * took are marked, the node it is at now stands apart, and a node visited more than once carries
- * its count. It is fitted to the visited part and can be zoomed, panned and opened larger.
+ * its count. Groups show as in the Loop Editor and can be opened and closed. It is fitted to the
+ * visited part and can be zoomed, panned and enlarged.
  */
 export default function RunLoopMap({
   graph,
@@ -151,6 +238,7 @@ export default function RunLoopMap({
   const expandRef = useRef<HTMLButtonElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   useFocusTrap(expanded, overlayRef, { returnTo: expandRef });
+  const groups = useMapGroups(graph);
 
   useEffect(() => {
     if (!expanded) return;
@@ -174,10 +262,11 @@ export default function RunLoopMap({
           className="btn btn-sm btn-secondary wiv2-run-map-expand"
           onClick={() => setExpanded(true)}
         >
-          Expand
+          Enlarge
         </button>
         <Canvas
           graph={graph}
+          groups={groups}
           runNodes={runNodes}
           currentNodeId={currentNodeId}
           onSelectNode={onSelectNode}
@@ -202,6 +291,7 @@ export default function RunLoopMap({
             </button>
             <Canvas
               graph={graph}
+              groups={groups}
               runNodes={runNodes}
               currentNodeId={currentNodeId}
               onSelectNode={(nodeId) => {

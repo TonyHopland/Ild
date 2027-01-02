@@ -42,31 +42,71 @@ export const graph: VersionGraph = {
   ],
 };
 
-const labelOf = (nodeId: string) => graph.nodes.find((n) => n.id === nodeId)!.label;
+const member = (
+  group: { id: string; name: string },
+  node: { id: string; type: NodeType; label: string },
+  x: number,
+  y: number,
+) => ({ ...node, config: { __pos: { x, y }, __group: { ...group, collapsed: true } } });
+
+const development = { id: "dev", name: "Development" };
+const spare = { id: "spare", name: "Spare" };
+
+// start → plan → [build → test] → cleanup, both groups closed. Either member that fails goes to
+// cleanup: two lines the closed box draws as one.
+export const groupedGraph: VersionGraph = {
+  nodes: [
+    graph.nodes[0]!,
+    graph.nodes[1]!,
+    member(development, { id: "build", type: NodeType.AI, label: "Build" }, 440, 60),
+    member(development, { id: "test", type: NodeType.Cmd, label: "Run tests" }, 660, 60),
+    {
+      id: "cleanup",
+      type: NodeType.Cleanup,
+      label: "Cleanup",
+      config: { __pos: { x: 800, y: 60 } },
+    },
+    member(spare, { id: "unused", type: NodeType.AI, label: "Never visited" }, 440, 260),
+  ],
+  edges: [
+    ...graph.edges.filter((edge) => ["e-start", "e-plan", "e-build", "e-side"].includes(edge.id)),
+    {
+      id: "e-give-up",
+      sourceNodeId: "build",
+      targetNodeId: "cleanup",
+      edgeType: EdgeType.OnFailure,
+    },
+    { id: "e-fail", sourceNodeId: "test", targetNodeId: "cleanup", edgeType: EdgeType.OnFailure },
+  ],
+};
 
 /** The run's visits in order: each is a node and the status it ended with. */
-export function visits(...steps: [string, LoopRunNodeStatus][]): LoopRunNode[] {
-  const seen = new Map<string, number>();
-  return steps.map(([nodeId, status], i) => {
-    const count = (seen.get(nodeId) ?? 0) + 1;
-    seen.set(nodeId, count);
-    const into = i > 0 ? steps[i - 1][0] : null;
-    const edge = graph.edges.find((e) => e.sourceNodeId === into && e.targetNodeId === nodeId);
-    return {
-      id: `rn-${i + 1}`,
-      nodeId,
-      nodeLabel: labelOf(nodeId),
-      status,
-      effectiveInput: null,
-      output: null,
-      error: status === LoopRunNodeStatus.Failed ? "2 tests failed" : null,
-      startedAt: "2026-06-01T10:00:00Z",
-      completedAt: status === LoopRunNodeStatus.Running ? null : "2026-06-01T10:05:00Z",
-      executionCount: count,
-      incomingEdgeId: edge?.id ?? null,
-    } as LoopRunNode;
-  });
-}
+export const visitsOf =
+  (of: VersionGraph) =>
+  (...steps: [string, LoopRunNodeStatus][]): LoopRunNode[] => {
+    const seen = new Map<string, number>();
+    return steps.map(([nodeId, status], i) => {
+      const count = (seen.get(nodeId) ?? 0) + 1;
+      seen.set(nodeId, count);
+      const into = i > 0 ? steps[i - 1][0] : null;
+      const edge = of.edges.find((e) => e.sourceNodeId === into && e.targetNodeId === nodeId);
+      return {
+        id: `rn-${i + 1}`,
+        nodeId,
+        nodeLabel: of.nodes.find((n) => n.id === nodeId)!.label,
+        status,
+        effectiveInput: null,
+        output: null,
+        error: status === LoopRunNodeStatus.Failed ? "2 tests failed" : null,
+        startedAt: "2026-06-01T10:00:00Z",
+        completedAt: status === LoopRunNodeStatus.Running ? null : "2026-06-01T10:05:00Z",
+        executionCount: count,
+        incomingEdgeId: edge?.id ?? null,
+      } as LoopRunNode;
+    });
+  };
+
+export const visits = visitsOf(graph);
 
 export function runOf(overrides: Partial<LoopRun>): LoopRun {
   return {

@@ -10,25 +10,28 @@ import {
   type LoopRun,
   type WorkItem,
 } from "../../types";
-import { graph, runOf, visits, workItem } from "../../test-fixtures/runs";
+import { graph, groupedGraph, runOf, visits, visitsOf, workItem } from "../../test-fixtures/runs";
+import type { VersionGraph } from "./useWorkItemDetail";
 
 const S = LoopRunNodeStatus;
 
 interface Scenario {
   run: LoopRun;
   workItem: WorkItem;
+  loop?: VersionGraph;
+  width?: number;
 }
 
-function Runs({ run, workItem: item }: Scenario) {
+function Runs({ run, workItem: item, loop = graph, width = 960 }: Scenario) {
   return (
     // Like the modal: a tab panel in a column of fixed height, so a tall detail has to scroll.
-    <div style={{ width: 960, height: 520, display: "flex", flexDirection: "column" }}>
+    <div style={{ width, height: 520, display: "flex", flexDirection: "column" }}>
       <section className="wiv2-tabpanel">
         <RunsPanel
           workItem={item}
           runs={[run]}
           progressText=""
-          readVersionGraph={() => Promise.resolve(graph)}
+          readVersionGraph={() => Promise.resolve(loop)}
           onCleanupBacklog={fn()}
           onDeleteRun={fn()}
           onCancelRun={fn()}
@@ -58,8 +61,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 // The map draws after React Flow has measured its nodes, which takes a moment in a cold browser.
-const mapReady = async (root: HTMLElement) => {
-  await waitFor(() => expect(root.querySelectorAll(".wiv2-run-map .loop-node")).toHaveLength(6));
+const mapReady = async (root: HTMLElement, shown = graph.nodes.length) => {
+  await waitFor(() =>
+    expect(root.querySelectorAll(".wiv2-run-map .loop-node")).toHaveLength(shown),
+  );
   await waitFor(() =>
     expect(root.querySelector(".wiv2-run-map .react-flow")).toHaveAttribute(
       "data-highlighting",
@@ -201,21 +206,21 @@ export const WentThroughACycle: Story = {
     await waitFor(() => expect(Number(getComputedStyle(dimmed).opacity)).toBeLessThan(0.5));
     // No retry on a run that ended.
     await expect(within(canvasElement).queryByRole("button", { name: /retry/i })).toBeNull();
-    // Expanding opens the same map larger.
-    await userEvent.click(within(canvasElement).getByRole("button", { name: "Expand" }));
+    // Enlarging opens the same map larger.
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Enlarge" }));
     await expect(await within(canvasElement).findByRole("dialog")).toBeInTheDocument();
   },
 };
 
-/** The enlarged map is a modal: focus moves into it, Tab stays inside, and focus returns to Expand however it closes. */
+/** The enlarged map is a modal: focus moves into it, Tab stays inside, and focus returns to Enlarge however it closes. */
 export const EnlargedMap: Story = {
   args: WentThroughACycle.args,
   play: async ({ canvasElement }) => {
     await mapReady(canvasElement);
     const canvas = within(canvasElement);
-    const expand = canvas.getByRole("button", { name: "Expand" });
+    const enlarge = canvas.getByRole("button", { name: "Enlarge" });
 
-    await userEvent.click(expand);
+    await userEvent.click(enlarge);
     const dialog = await canvas.findByRole("dialog");
     const close = within(dialog).getByRole("button", { name: "Close map" });
     // The enlarged canvas fills the overlay.
@@ -230,19 +235,19 @@ export const EnlargedMap: Story = {
     await userEvent.tab({ shift: true });
     await expect(dialog.contains(document.activeElement)).toBe(true);
 
-    // Escape closes it, and focus goes back to Expand.
+    // Escape closes it, and focus goes back to Enlarge.
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(canvas.queryByRole("dialog")).toBeNull());
-    await expect(expand).toHaveFocus();
+    await expect(enlarge).toHaveFocus();
 
     // So does Close map.
-    await userEvent.click(expand);
+    await userEvent.click(enlarge);
     await userEvent.click(await canvas.findByRole("button", { name: "Close map" }));
     await waitFor(() => expect(canvas.queryByRole("dialog")).toBeNull());
-    await expect(expand).toHaveFocus();
+    await expect(enlarge).toHaveFocus();
 
     // And so does clicking the dimmed page around it.
-    await userEvent.click(expand);
+    await userEvent.click(enlarge);
     const shown = await canvas.findByRole("dialog");
     const backdrop = shown.parentElement!;
     await expect(backdrop).toHaveClass("modal-overlay");
@@ -252,10 +257,10 @@ export const EnlargedMap: Story = {
       coords: { clientX: 2, clientY: 2 },
     });
     await waitFor(() => expect(canvas.queryByRole("dialog")).toBeNull());
-    await expect(expand).toHaveFocus();
+    await expect(enlarge).toHaveFocus();
 
     // And so does clicking a node.
-    await userEvent.click(expand);
+    await userEvent.click(enlarge);
     const open = await canvas.findByRole("dialog");
     await waitFor(() => expect(open.querySelectorAll(".loop-node")).toHaveLength(6));
     const build = [...open.querySelectorAll<HTMLElement>(".loop-node")].find((n) =>
@@ -263,7 +268,79 @@ export const EnlargedMap: Story = {
     )!;
     await userEvent.click(build);
     await waitFor(() => expect(canvas.queryByRole("dialog")).toBeNull());
-    await expect(expand).toHaveFocus();
+    await expect(enlarge).toHaveFocus();
+  },
+};
+
+const groupedVisits = visitsOf(groupedGraph);
+const throughClosedGroups: Story["args"] = {
+  loop: groupedGraph,
+  workItem: workItem({}),
+  run: runOf({
+    currentNodeId: "test",
+    nodes: groupedVisits(
+      ["start", S.Succeeded],
+      ["plan", S.Succeeded],
+      ["build", S.Succeeded],
+      ["test", S.Running],
+    ),
+  }),
+};
+
+const boxRole = (root: HTMLElement, groupId: string) =>
+  root
+    .querySelector(`.wiv2-run-map [data-testid='loop-group-${groupId}']`)!
+    .getAttribute("data-hl");
+
+/** The run is inside a closed group: its box is the current one, and an unvisited box is dimmed. */
+export const ClosedGroups: Story = {
+  args: throughClosedGroups,
+  play: async ({ canvasElement }) => {
+    // Start, Plan and Cleanup; the other nodes are inside the two boxes.
+    await mapReady(canvasElement, 3);
+    await expect(boxRole(canvasElement, "dev")).toBe("current");
+    await expect(boxRole(canvasElement, "spare")).toBeNull();
+    const spareBox = canvasElement.querySelector("[data-testid='loop-group-spare']")!;
+    await waitFor(() => expect(Number(getComputedStyle(spareBox).opacity)).toBeLessThan(0.5));
+    await expect(within(canvasElement).getByText("Development")).toBeVisible();
+  },
+};
+
+/** A clicked box opens in the map: its nodes carry the marks, the path stays, and it closes again. */
+export const OpenedGroup: Story = {
+  args: throughClosedGroups,
+  play: async ({ canvasElement }) => {
+    await mapReady(canvasElement, 3);
+    const canvas = within(canvasElement);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Expand group Development" }));
+
+    await waitFor(() => expect(nodesMarked(canvasElement, "current")).toEqual(["Run tests"]));
+    await expect(nodesMarked(canvasElement, "visited")).toEqual(["Start", "Plan", "Build"]);
+    await expect(boxRole(canvasElement, "dev")).toBeNull();
+    await expect(canvasElement.querySelector(".wiv2-run-map .react-flow")).toHaveAttribute(
+      "data-highlighting",
+      "path",
+    );
+    await expect(canvas.getByRole("button", { name: "Collapse group Development" })).toBeVisible();
+  },
+};
+
+/** On a phone the closed box is tapped as a whole. */
+export const ClosedGroupsOnAPhone: Story = {
+  args: { ...throughClosedGroups, width: 390 },
+  globals: { viewport: { value: "phone", isRotated: false } },
+  parameters: {
+    viewport: {
+      options: { phone: { name: "Phone", styles: { width: "390px", height: "844px" } } },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await mapReady(canvasElement, 3);
+    await userEvent.click(canvasElement.querySelector("[data-testid='loop-group-dev']")!);
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll(".wiv2-run-map .loop-node")).toHaveLength(5),
+    );
   },
 };
 

@@ -34,6 +34,8 @@ export function LoopHighlightLayer({ path = null }: { path?: HighlightPath | nul
   useEffect(() => store.setSelectedNode(selectedNode), [store, selectedNode]);
   useEffect(() => store.setSuppressed(dragging || drawing), [store, dragging, drawing]);
   useEffect(() => store.setPath(path), [store, path]);
+  // Opening or closing a group focuses its button; its lines must not take the path's place.
+  const onPath = path !== null;
 
   useEffect(() => {
     if (!canvas) return;
@@ -46,7 +48,10 @@ export function LoopHighlightLayer({ path = null }: { path?: HighlightPath | nul
     const unsubscribe = store.subscribe(apply);
     const nodeIdOf = (target: EventTarget | null) =>
       (target as Element | null)?.closest?.(".react-flow__node")?.getAttribute("data-id") ?? null;
-    const onFocusIn = (event: Event) => store.setFocusNode(nodeIdOf(event.target));
+    const onFocusIn = (event: Event) => {
+      if (onPath && (event.target as Element).closest(".react-flow__node-loopGroup")) return;
+      store.setFocusNode(nodeIdOf(event.target));
+    };
     const onFocusOut = (event: Event) => {
       if (nodeIdOf(event.target)) store.setFocusNode(null);
     };
@@ -58,7 +63,7 @@ export function LoopHighlightLayer({ path = null }: { path?: HighlightPath | nul
       canvas.removeEventListener("focusout", onFocusOut);
       canvas.removeAttribute("data-highlighting");
     };
-  }, [canvas, store]);
+  }, [canvas, store, onPath]);
 
   // The layer for highlighted lines sits between React Flow's lines and its nodes, so a
   // highlighted line is drawn above the other lines but never over a node.

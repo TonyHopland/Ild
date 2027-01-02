@@ -1,4 +1,4 @@
-import { graph, visits, runOf, workItem } from "../src/test-fixtures/runs";
+import { graph, groupedGraph, runOf, visits, visitsOf, workItem } from "../src/test-fixtures/runs";
 import { makeRequest } from "../src/test-support.requests";
 import { EdgeType, LoopRunNodeStatus, LoopRunStatus, NodeType, WorkItemStatus } from "../src/types";
 import type { Locator, Page } from "playwright/test";
@@ -574,9 +574,74 @@ test.describe("work item dialog, Runs", () => {
     },
   );
 
-  test("Expand opens and closes the large map", async ({ page }) => {
+  test(
+    "a tapped box opens with room made for it, and a node in it can be selected",
+    { tag: "@phone" },
+    async ({ server, page }) => {
+      server.loops[0] = { ...server.loops[0], ...groupedGraph };
+      server.runs[0] = {
+        ...server.runs[0],
+        nodes: visitsOf(groupedGraph)(
+          ["start", LoopRunNodeStatus.Succeeded],
+          ["plan", LoopRunNodeStatus.Succeeded],
+          ["build", LoopRunNodeStatus.Succeeded],
+          ["test", LoopRunNodeStatus.Failed],
+          ["cleanup", LoopRunNodeStatus.Succeeded],
+        ),
+      };
+      await page.clock.install();
+      await page.reload();
+      await page.getByRole("tab", { name: /^Runs \(1\)/ }).click();
+      const map = page.getByRole("group", { name: "Loop map of this run" });
+      const group = map.getByTestId("loop-group-dev");
+      const marked = map.locator(".loop-edge[data-hl=visited]");
+      await expect(group).toHaveAttribute("data-hl", "visited");
+      await expect(marked).toHaveCount(3);
+
+      const phone = page.viewportSize()!.width < 768;
+      const press = (target: Locator) => (phone ? target.tap() : target.click());
+      await press(group);
+      await expect(group).toHaveClass(/loop-group-expanded/);
+      // A pointer left over a line would highlight it instead of the path.
+      await page.mouse.move(0, 0);
+      // Everything that is not a member lies clear of the opened frame.
+      const others = map.locator(
+        '.react-flow__node:is([data-id=start], [data-id=plan], [data-id=cleanup], [data-id="group:spare"])',
+      );
+      await expect(others).toHaveCount(4);
+      await expect
+        .poll(async () => {
+          const frame = await box(group);
+          const under: string[] = [];
+          for (const other of await others.all()) {
+            const b = await box(other);
+            if (
+              b.x < frame.x + frame.width &&
+              frame.x < b.x + b.width &&
+              b.y < frame.y + frame.height &&
+              frame.y < b.y + b.height
+            )
+              under.push((await other.textContent())!);
+          }
+          return under;
+        })
+        .toEqual([]);
+      // Fitted again to what the run visited, and the lines into and inside the group are marked.
+      await expectInside(map.locator(".loop-node[data-hl]"), map);
+      await expect(marked).toHaveCount(4);
+
+      const row = page.locator(".wiv2-node").filter({ hasText: "Run tests" });
+      await expect(row).not.toBeInViewport({ ratio: 1 });
+      // Two taps within half a second are a double tap, which zooms.
+      await page.clock.fastForward(1000);
+      await press(map.locator(".loop-node").filter({ hasText: "Run tests" }));
+      await expect(row).toBeInViewport({ ratio: 1 });
+    },
+  );
+
+  test("Enlarge opens and closes the large map", async ({ page }) => {
     const enlarged = page.getByRole("dialog", { name: "Loop map of this run, enlarged" });
-    await page.getByRole("button", { name: "Expand" }).click();
+    await page.getByRole("button", { name: "Enlarge" }).click();
     const large = await box(enlarged);
     expect(large.width).toBeGreaterThan(page.viewportSize()!.width * 0.8);
     expect(large.height).toBeGreaterThan(page.viewportSize()!.height * 0.8);

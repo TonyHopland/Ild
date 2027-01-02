@@ -19,9 +19,8 @@ import {
   forgetMovedPushes,
   groupableIds,
   groupDragsToMembers,
-  makeRoom,
-  makeRoomForOpenGroups,
-  moveBack,
+  openGroupWithRoom,
+  closeGroupAndMoveBack,
   type RoomPushes,
   restoreLayout,
   type LayoutUndo,
@@ -107,17 +106,10 @@ export function useLoopGroups({
 
   const shownEdges = useMemo(() => displayEdges(nodes, edges), [nodes, edges]);
 
-  // The nodes with the group opened. Its frame is larger than its box, so what
-  // it would cover is pushed aside, just far enough, and put back on closing.
-  // Nothing else moves; Tidy up is its own button.
-  const openGroup = useCallback((groupId: string): Node[] => {
-    const opened = updateGroup(nodesRef.current, groupId, { collapsed: false });
-    const room = makeRoom(opened, groupId);
-    // A closed group has nothing to put back, so this is always a fresh record.
-    if (Object.keys(room.pushes).length > 0) roomPushes.current.set(groupId, room.pushes);
-    else roomPushes.current.delete(groupId);
-    return room.nodes;
-  }, []);
+  const openGroup = useCallback(
+    (groupId: string) => openGroupWithRoom(nodesRef.current, groupId, roomPushes.current),
+    [],
+  );
 
   const closeGroup = useCallback(
     (groupId: string): Node[] => {
@@ -132,11 +124,7 @@ export function useLoopGroups({
         ),
       );
       setSelectedEdge((current) => (current && touches(current) ? null : current));
-      const closed = updateGroup(nodesRef.current, groupId, { collapsed: true });
-      const pushes = roomPushes.current.get(groupId);
-      roomPushes.current.delete(groupId);
-      // Putting things back can leave one under a group that is still open.
-      return makeRoomForOpenGroups(pushes ? moveBack(closed, pushes) : closed, roomPushes.current);
+      return closeGroupAndMoveBack(nodesRef.current, groupId, roomPushes.current);
     },
     [setEdges],
   );
