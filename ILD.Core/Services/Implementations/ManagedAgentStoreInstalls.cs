@@ -45,7 +45,7 @@ public sealed partial class ManagedAgentService
             Change(agent, record => record with
             {
                 Selected = installed,
-                Previous = record.Selected == installed ? null : record.Selected,
+                Previous = record.Selected == installed ? record.Previous : record.Selected,
                 ManifestUrl = manifestUrl,
             });
         }

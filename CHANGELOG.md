@@ -103,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Pressing Update when an agent's newest version is already installed no longer removes Roll back.**
 - **Answer buttons in the Action tab no longer vanish and come back while a run waits for you.**
 - **Feedback given when rejecting a pull request now reaches the run whole, however long it is.**
 - **Blocks, restores and agent rollbacks now hold under bad timing, and sharing errors stay on screen.**

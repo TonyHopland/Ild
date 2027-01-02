@@ -101,15 +101,18 @@ public sealed partial class ManagedAgentService
 
         /// <summary>
         /// Names the install that was active before a swap as the one a rollback returns to (and the
-        /// one kept for runs launched from it), or clears the marker when that install is gone or is
-        /// the same version as the new one.
+        /// one kept for runs launched from it), or clears the marker when that install is gone. Installing
+        /// the active version again leaves the marker as it is.
         /// </summary>
         private void RecordPrevious(ManagedAgent agent, string? previousVersionId, string versionId)
         {
             var markerPath = ManagedAgentInstall.PreviousFile(owner._dataRoot, agent);
+            if (previousVersionId is not null && InstalledVersionIn(agent, previousVersionId) is { } previousVersion
+                && previousVersion == InstalledVersionIn(agent, versionId))
+                return;
+
             if (previousVersionId is null || previousVersionId == versionId
-                || !File.Exists(ManagedAgentInstall.BinaryIn(ManagedAgentInstall.VersionDir(owner._dataRoot, agent, previousVersionId), agent))
-                || (InstalledVersionIn(agent, previousVersionId) is { } previousVersion && previousVersion == InstalledVersionIn(agent, versionId)))
+                || !File.Exists(ManagedAgentInstall.BinaryIn(ManagedAgentInstall.VersionDir(owner._dataRoot, agent, previousVersionId), agent)))
             {
                 TryDeleteFile(markerPath);
                 return;

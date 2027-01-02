@@ -94,6 +94,20 @@ public sealed class ManagedAgentStoreTests : IDisposable
         Assert.Equal(AutoUpdateResult.HeldBack, await _service.AutoUpdateAsync(_agent.Key, "2.0.0", _ct));
     }
 
+    // As after an automatic update, with Update then pressed on a page that still offers it.
+    [Fact]
+    public async Task Installing_the_selected_version_again_keeps_the_one_a_rollback_returns_to()
+    {
+        await _service.AutoUpdateAsync(_agent.Key, "1.0.0", _ct);
+        await _service.AutoUpdateAsync(_agent.Key, "2.0.0", _ct);
+
+        await _service.UpdateAsync(_agent.Key, _ct);
+
+        Assert.Equal(new ManagedAgentVersions("2.0.0", "1.0.0"), Record());
+        Assert.Contains((_agent.Key, "1.0.0"), RunAgent.Kept(_dataRoot));
+        Assert.Equal("1.0.0", (await _service.RollbackAsync(_agent.Key, ct: _ct)).InstalledVersion);
+    }
+
     [Fact]
     public async Task A_release_agent_is_recorded_at_the_version_the_store_installed()
     {
